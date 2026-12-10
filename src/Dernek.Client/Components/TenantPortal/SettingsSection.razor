@@ -1,0 +1,223 @@
+@using Microsoft.JSInterop
+@using global::Dernek.Data.Tenancy
+@inject IJSRuntime JS
+@inject TenantContextInitializer TenantInit
+@inject ITenantContext TenantContext
+@inject IDigitalEnterpriseService DigitalService
+@inject IOrganizationProfileService ProfileService
+
+<div class="settings-workspace">
+    @if (string.IsNullOrEmpty(Section))
+    {
+        <header class="settings-header">
+            <div class="settings-header-copy"><span class="settings-eyebrow">Dernek Yönetimi</span><h1>Ayarlar</h1><p>Çalışma alanınız ve dijital hizmetlerinizi yönetin.</p></div>
+        </header>
+        <div class="settings-search">
+            <UiIcon Name="search" /><input type="search" placeholder="Ayarlarda ara" aria-label="Ayarlarda ara" @bind-value="_query" @bind-value:event="oninput" />
+            @if (!string.IsNullOrWhiteSpace(_query)) { <button class="ui-icon-btn" type="button" aria-label="Aramayı temizle" @onclick='() => _query = ""'><UiIcon Name="close" /></button> }
+        </div>
+        @if (string.IsNullOrWhiteSpace(_query))
+        {
+            <a class="settings-profile" href="@AppRoutes.AssociationSettingPath("organization")">
+                <span class="settings-avatar"><UiIcon Name="account_balance" /></span>
+                <span class="settings-profile-copy"><strong>@(_organizationName ?? TenantContext.TenantName ?? "Dernek")</strong><small>Dernek çalışma alanı · @(TenantContext.TenantSlug ?? "—")</small></span>
+                <UiIcon Name="chevron_right" />
+            </a>
+        }
+        @foreach (var group in SettingsCatalog.Groups)
+        {
+            var items = SettingsCatalog.Items.Where(item => item.Group == group.Id && Matches(item)).ToList();
+            if (items.Count > 0)
+            {
+                <UiSettingsGroup Title="@group.Title">
+                    @foreach (var item in items)
+                    {
+                        <UiSettingsRow Title="@item.Title" Description="@item.Description" Icon="@item.Icon" Tone="@item.Tone" Href="@AppRoutes.AssociationSettingPath(item.Id)" />
+                    }
+                </UiSettingsGroup>
+            }
+        }
+        @if (!SettingsCatalog.Items.Any(Matches)) { <div class="ui-empty"><UiIcon Name="search_off" /><strong>Ayar bulunamadı</strong><p>Başka bir arama yapın.</p></div> }
+    }
+    else if (SettingsCatalog.Find(Section) is { } item)
+    {
+        <header class="settings-header settings-header-detail">
+            <a href="@AppRoutes.AssociationSettings" class="settings-back" aria-label="Ayarlara dön"><UiIcon Name="chevron_left" /><span>Ayarlar</span></a>
+            <h1>@item.Title</h1><p>@item.Description</p>
+        </header>
+        <UiAlert Text="@_message" />
+        <UiAlert Text="@_error" IsError="true" />
+        @switch (Section)
+        {
+            case "appearance":
+                <UiSettingsGroup Title="Görünüm" Footer="Bu tercihler bu tarayıcıda saklanır.">
+                    <UiSettingsRow Title="Koyu Tema" Description="@(_dark ? "Koyu tema etkin" : "Açık tema etkin")" Icon="dark_mode" Tone="purple">
+                        <Trailing><UiSwitch Value="@_dark" ValueChanged="ChangeThemeAsync" Label="Koyu tema" HideLabel="true" /></Trailing>
+                    </UiSettingsRow>
+                </UiSettingsGroup>
+                <UiSettingsGroup Title="Yazı Boyutu" Footer="Seçiminiz tüm paneldeki yazı boyutlarını günceller.">
+                    @foreach (var font in FontItems)
+                    {
+                        <button type="button" class="settings-option" aria-pressed="@(_fontScale == font.Value ? "true" : "false")" @onclick="() => ChangeFontAsync(font.Value)">
+                            <span>@font.Text</span><span class="muted small">@font.Value px</span>
+                            @if (_fontScale == font.Value) { <span class="settings-check"><UiIcon Name="check" /></span> }
+                        </button>
+                    }
+                </UiSettingsGroup>
+                break;
+            case "currency":
+                <UiSettingsGroup Title="Rapor Para Birimi" Footer="Raporlarda ve panellerde tercih edilen para birimi. Kayıtların gerçek para birimi değişmez.">
+                    @foreach (var currency in Enum.GetValues<CurrencyCode>())
+                    {
+                        <button type="button" class="settings-option" aria-pressed="@(_currency == currency ? "true" : "false")" @onclick="() => ChangeCurrencyAsync(currency)">
+                            <span>@currency</span>
+                            @if (_currency == currency) { <span class="settings-check"><UiIcon Name="check" /></span> }
+                        </button>
+                    }
+                </UiSettingsGroup>
+                break;
+            case "organization":
+                <OrganizationProfileSection />
+                break;
+            case "social-profiles":
+                <OrganizationProfileSection SocialProfiles="true" />
+                break;
+            case "telegram":
+                <TelegramSettingsSection />
+                break;
+            case "content":
+                <DigitalSection />
+                break;
+            default:
+                <UiSettingsGroup Title="Kanal Durumu" Footer="Kanal etkinliği derneğiniz için kaydedilir. Metrikler mevcut kanal kayıtlarından gelir.">
+                    @if (_loading) { <div class="settings-row"><span class="muted">Kanal bilgileri yükleniyor…</span></div> }
+                    else if (_channels.Count == 0) { <div class="settings-row"><span class="muted">Bu hizmet için kayıtlı kanal bulunmuyor.</span></div> }
+                    @foreach (var channel in _channels)
+                    {
+                        <UiSettingsRow Title="@channel.ChannelName" Description="@channel.PrimaryFeature" Icon="@item.Icon" Tone="@item.Tone">
+                            <Trailing><UiSwitch Value="@channel.Enabled" ValueChanged="v => ChangeChannelAsync(channel, v)" Disabled="@_busy" Label="@channel.ChannelName" HideLabel="true" /></Trailing>
+                        </UiSettingsRow>
+                    }
+                </UiSettingsGroup>
+                @foreach (var channel in _channels)
+                {
+                    <UiSettingsGroup Title="@($"{channel.ChannelName} · Performans")">
+                        <UiSettingsRow Title="Aktif Kullanıcı" Icon="group" Tone="blue"><Trailing>@channel.ActiveUsers.ToString("N0")</Trailing></UiSettingsRow>
+                        <UiSettingsRow Title="Dönüşüm" Icon="trending_up" Tone="green"><Trailing>%@channel.ConversionRatePct</Trailing></UiSettingsRow>
+                        <UiSettingsRow Title="Çalışma Süresi" Icon="schedule" Tone="teal"><Trailing>%@channel.UptimePct</Trailing></UiSettingsRow>
+                    </UiSettingsGroup>
+                }
+                @if (Section == "website")
+                {
+                    <UiSettingsGroup Title="Web ve Sosyal Medya">
+                        <UiSettingsRow Title="Web & Sosyal Medya Profilleri" Description="Web sitesi ve sosyal medya bağlantılarını güncelle" Icon="share" Tone="teal" Href="@AppRoutes.AssociationSettingPath("social-profiles")" />
+                    </UiSettingsGroup>
+                }
+                @if (Section == "payments")
+                {
+                    <UiSettingsGroup Title="İşlemler" Footer="Bağış kayıtları ve makbuzlar Bağış Yönetimi bölümünde tutulur.">
+                        <UiSettingsRow Title="Bağış Yönetimi" Description="Bağış kayıtlarını görüntüle veya yeni kayıt oluştur" Icon="receipt_long" Tone="green" Href="@AppRoutes.AssociationModulePath("donations")" />
+                    </UiSettingsGroup>
+                }
+                @if (Section == "member-portal")
+                {
+                    <UiSettingsGroup Title="Portal">
+                        <UiSettingsRow Title="Üye Portalı Girişi" Description="Üye giriş sayfasını aç" Icon="open_in_new" Tone="blue" Href="@AppRoutes.MemberLogin" />
+                    </UiSettingsGroup>
+                }
+                break;
+        }
+    }
+    else
+    {
+        <header class="settings-header"><h1>Ayar bulunamadı</h1><a href="@AppRoutes.AssociationSettings">Ayarlara dön</a></header>
+    }
+</div>
+
+@code {
+    [Parameter] public string Section { get; set; } = "";
+    [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
+    private string _query = "", _fontScale = "16", _message = "", _error = "";
+    private string? _organizationName;
+    private CurrencyCode _currency = CurrencyCode.TRY;
+    private bool _dark, _loading, _busy;
+    private List<DigitalChannelMetric> _channels = [];
+    private static readonly UiSelect.SelectItem[] FontItems = [new("16", "Standart"), new("18", "Büyük"), new("20", "Çok büyük")];
+    private bool Matches(SettingsItem item) => ErpLogic.ContainsTr(item.Title + " " + item.Description, _query);
+
+    private DigitalPlatform? Platform => Section switch
+    {
+        "website" => DigitalPlatform.SeoEngine,
+        "mobile" => DigitalPlatform.MobileApp,
+        "member-portal" => DigitalPlatform.WebPortal,
+        "payments" => DigitalPlatform.OnlinePayment,
+        _ => null
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInit.ApplyAsync();
+        if (Actions is not null) _currency = Actions.Currency;
+        if (string.IsNullOrEmpty(Section) && TenantContext.TenantId.HasValue)
+        {
+            try { _organizationName = (await ProfileService.GetAsync()).Details.Name; }
+            catch (Exception) { _organizationName = TenantContext.TenantName; }
+        }
+        if (Platform is { } platform)
+        {
+            _loading = true;
+            try { _channels = (await DigitalService.ListChannelsAsync()).Where(c => c.Platform == platform).ToList(); }
+            catch (Exception) { _error = "Kanal bilgileri yüklenemedi."; }
+            finally { _loading = false; }
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || Section is not ("appearance" or "currency")) return;
+        try
+        {
+            var preferences = await JS.InvokeAsync<BrowserPreferences?>("dernekUi.getPreferences");
+            if (preferences is not null)
+            {
+                _fontScale = preferences.FontScale;
+                _dark = preferences.Dark;
+                if (Enum.TryParse<CurrencyCode>(preferences.Currency, out var currency)) _currency = currency;
+                StateHasChanged();
+            }
+        }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private async Task ChangeFontAsync(string font)
+    {
+        try { await JS.InvokeVoidAsync("dernekUi.setFontScale", int.Parse(font)); _fontScale = font; _message = "Yazı boyutu güncellendi."; }
+        catch (JSException) { _error = "Yazı boyutu kaydedilemedi."; }
+    }
+    private async Task ChangeThemeAsync(bool dark)
+    {
+        try { await JS.InvokeVoidAsync("dernekUi.setDark", dark); _dark = dark; _message = "Tema güncellendi."; }
+        catch (JSException) { _error = "Tema kaydedilemedi."; }
+    }
+    private async Task ChangeCurrencyAsync(CurrencyCode currency)
+    {
+        try
+        {
+            if (Actions is not null) await Actions.SetCurrency(currency);
+            _currency = currency;
+            _message = "Rapor para birimi güncellendi.";
+        }
+        catch (JSException) { _error = "Para birimi kaydedilemedi."; }
+    }
+    private async Task ChangeChannelAsync(DigitalChannelMetric channel, bool enabled)
+    {
+        if (_busy || channel.Enabled == enabled) return;
+        _busy = true;
+        _error = "";
+        try { await DigitalService.SetChannelEnabledAsync(channel.Id, enabled); channel.Enabled = enabled; _message = "Kanal durumu güncellendi."; }
+        catch (Exception) { _error = "Kanal durumu kaydedilemedi."; }
+        finally { _busy = false; }
+    }
+    private sealed record BrowserPreferences(string FontScale, bool Dark, string Currency);
+}

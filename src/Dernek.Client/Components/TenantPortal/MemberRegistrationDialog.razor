@@ -1,0 +1,114 @@
+@inject IMemberService MemberService
+@inject TenantContextInitializer TenantInit
+@inject ComplianceService Compliance
+
+<RecordFormDialog Visible="@Visible" Title="Yeni Üye Kaydı (DERBİS)" Icon="person_add" SaveLabel="Üyeyi Kaydet" Error="@_error" Loading="@_loading" Saving="@_saving" OnClose="OnClose" OnSave="SaveAsync" FooterNote="* işaretli alanlar zorunludur." Description="Üye sicili, iletişim, üyelik ve aidat bilgilerini tek bir kayıt halinde oluşturun.">
+    <RecordFormSection Title="Kayıt türü" Icon="assignment">
+        <UiSwitch Label="Başvuru olarak kaydet; kurul kararı bekleniyor" @bind-Value="_pendingApplication" />
+        @if (_pendingApplication)
+        {
+            <UiTextField Label="Başvuru tarihi" Required="true" Type="date" @bind-Value="_applicationDate" />
+            <UiSelect Label="Arşivdeki başvuru belgesi" Items="@ApplicationItems" Required="true" @bind-Value="_applicationDocument" />
+            <small>Başvurular aktif üye siciline yalnız kurul kararı ile aktarılır.</small>
+        }
+    </RecordFormSection>
+    <RecordFormSection Title="Kimlik bilgileri" Icon="badge">
+        <div class="record-form-grid">
+            <UiSelect Label="Üye Tipi" Items="EnumSelect.Of<MemberType>()" @bind-Value="_memberType" />
+            <UiTextField Label="@(_memberType == nameof(MemberType.Corporate) ? "Kurum / Şirket Ünvanı" : "Ad Soyad")" Required="true" @bind-Value="_fullName" />
+            <UiTextField Label="TC / Vergi No" Required="true" HelperText="11 haneli T.C. kimlik no veya 10 haneli vergi no." @bind-Value="_tc" />
+            @if (_memberType != nameof(MemberType.Corporate))
+            {
+                <UiTextField Label="Doğum Tarihi" Type="date" @bind-Value="_birthDate" />
+                <UiTextField Label="Uyruk" @bind-Value="_nationality" />
+                <UiTextField Label="Meslek" @bind-Value="_profession" />
+            }
+        </div>
+    </RecordFormSection>
+    <RecordFormSection Title="İletişim ve adres" Icon="contact_mail">
+        <div class="record-form-grid">
+            <UiTextField Label="E-Posta" Required="true" Type="email" @bind-Value="_email" />
+            <UiTextField Label="Telefon" Required="true" Type="tel" @bind-Value="_phone" />
+            <UiTextField Label="İl" Required="true" @bind-Value="_city" />
+            <UiTextField Label="İlçe" @bind-Value="_district" />
+            <div class="record-form-span"><UiTextField Label="Adres (DERBİS üye defteri)" Required="true" @bind-Value="_address" /></div>
+        </div>
+    </RecordFormSection>
+    <RecordFormSection Title="Üyelik ve yönetim kurulu" Icon="account_balance">
+        <div class="record-form-grid">
+            <UiSelect Label="Şube" Required="true" Items="@BranchItems" @bind-Value="_branch" />
+            <UiTextField Label="Komisyon / Görev" @bind-Value="_commission" />
+            <UiTextField Label="Yönetim Kurulu Karar No" @bind-Value="_boardNo" />
+            <UiTextField Label="Yönetim Kurulu Karar Tarihi" Type="date" @bind-Value="_boardDate" />
+            <UiSelect Label="Referans Üye" Items="@ReferenceItems" @bind-Value="_referenceMember" />
+        </div>
+    </RecordFormSection>
+    <RecordFormSection Title="Aidat bilgileri" Icon="payments">
+        <div class="record-form-grid">
+            <UiTextField Label="Yıllık Aidat" Type="number" Required="true" @bind-Value="_amount" />
+            <UiSelect Label="Para Birimi" Items="EnumSelect.Of<CurrencyCode>()" @bind-Value="_currency" />
+            <UiSelect Label="Aidat Dönemi" Items="EnumSelect.Of<DuesPeriod>()" @bind-Value="_duesPeriod" />
+        </div>
+        <div class="record-form-option"><UiSwitch Label="Aidat tahsilat talebi oluştur" Disabled="@_pendingApplication" @bind-Value="_collectNow" /><small>Seçiliyse finans bölümünde ödeme mutabakatı bekleyen kayıt açılır.</small></div>
+    </RecordFormSection>
+    <RecordFormSection Title="Onaylar" Icon="verified_user" Description="Aydınlatma ve isteğe bağlı izinler farklı işlemlerdir.">
+        <div class="record-form-options">
+            <UiSwitch Label="KVKK aydınlatması yapıldı (rıza değildir)" @bind-Value="_kvkk" />
+            <UiSwitch Label="Dernek tüzüğü onayı alındı" @bind-Value="_bylaw" />
+            <UiSwitch Label="Dijital bildirim onayı alındı (isteğe bağlı)" @bind-Value="_digital" />
+        </div>
+    </RecordFormSection>
+</RecordFormDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; } = true;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    private bool _pendingApplication;
+    private string _applicationDate = DateTime.Today.ToString("yyyy-MM-dd"), _applicationDocument = "";
+    private List<ComplianceService.EvidenceInfo> _applicationFiles = [];
+    private IEnumerable<UiSelect.SelectItem> ApplicationItems => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_applicationFiles.Select(d => new UiSelect.SelectItem(d.Id.ToString(), d.Title)));
+    private bool _loading = true, _saving, _collectNow, _kvkk, _bylaw, _digital;
+    private string _error = "", _fullName = "", _email = "", _phone = "", _tc = "", _birthDate = "", _nationality = "T.C.", _profession = "";
+    private string _city = "", _district = "", _address = "", _branch = "", _commission = "", _boardNo = "", _boardDate = "", _referenceMember = "", _amount = "";
+    private string _memberType = nameof(MemberType.Individual), _currency = nameof(CurrencyCode.TRY), _duesPeriod = nameof(DuesPeriod.Annual);
+    private List<Branch> _branches = [];
+    private List<Member> _members = [];
+    private IEnumerable<UiSelect.SelectItem> BranchItems => new[] { new UiSelect.SelectItem("", "Şube seçiniz") }.Concat(_branches.Select(b => new UiSelect.SelectItem(b.Name, b.Name)));
+    private IEnumerable<UiSelect.SelectItem> ReferenceItems => new[] { new UiSelect.SelectItem("", "Referans yok") }.Concat(_members.Select(m => new UiSelect.SelectItem(m.FullName, $"{m.FullName} ({m.Code})")));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await TenantInit.ApplyAsync();
+            _branches = await MemberService.ListBranchesAsync();
+            _members = await MemberService.ListAsync();
+            try { _applicationFiles = await Compliance.ListEvidenceAsync(); } catch (UnauthorizedAccessException) { }
+            _branch = _branches.FirstOrDefault(b => b.Type == BranchType.Headquarters)?.Name ?? _branches.FirstOrDefault()?.Name ?? "";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving || _loading) return;
+        _saving = true; _error = "";
+        try
+        {
+            if (string.IsNullOrWhiteSpace(_branch)) throw new InvalidOperationException("Şube seçiniz.");
+            var isCorporate = _memberType == nameof(MemberType.Corporate);
+            await TenantInit.ApplyAsync();
+            await MemberService.AddAsync(new NewMemberDto(
+                _fullName, _email, _phone, EnumSelect.Parse<MemberType>(_memberType), _branch,
+                RecordFormValues.Money(_amount, "Yıllık aidat", true), EnumSelect.Parse<CurrencyCode>(_currency),
+                _tc, isCorporate ? null : RecordFormValues.OptionalDate(_birthDate, "Doğum tarihi"), isCorporate ? "" : _nationality, isCorporate ? "" : _profession,
+                _city, _district, _address, _commission, EnumSelect.Parse<DuesPeriod>(_duesPeriod), _collectNow,
+                _boardNo, RecordFormValues.OptionalDate(_boardDate, "Karar tarihi"), _referenceMember, _kvkk, _bylaw, _digital, _pendingApplication, _pendingApplication && Guid.TryParse(_applicationDocument, out var document) ? document : null, _pendingApplication ? RecordFormValues.OptionalDate(_applicationDate, "Başvuru tarihi") : null));
+            await OnSaved.InvokeAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _saving = false; }
+    }
+}

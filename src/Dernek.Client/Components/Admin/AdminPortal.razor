@@ -1,0 +1,216 @@
+@inject IAdminService AdminService
+@inject IAutomationService AutomationService
+@inject TenantContextInitializer TenantInit
+
+<PortalShell WorkspaceTitle="Platform Süper Yönetici" RoleLabel="Platform Admin" UserName="@_user?.Name" NavItems="@NavItems.ToArray()">
+    <UiAlert Text="@_error" IsError="true" />
+    <UiAlert Text="@_message" />
+
+    @if (Module == "overview" && _dashboard is not null)
+    {
+        <PageHeader Eyebrow="Süper Yönetici" Title="Platform Yönetim Merkezi" Subtitle="Tüm dernekler, sistem geneli hareketler ve otomasyon tek merkezden.">
+            <Actions>
+                <UiButton Variant="Outlined" Href="@AppRoutes.AdminDonors" Icon="groups">Tüm Bağışçılar</UiButton>
+                <UiButton Variant="Outlined" Href="@AppRoutes.AdminMovements" Icon="receipt_long">Tüm Hareketler (@_movements.Count)</UiButton>
+            </Actions>
+        </PageHeader>
+        <div class="kpi-grid">
+            <KpiCard Title="Kayıtlı Dernek / Vakıf" Icon="account_balance" Value="@_dashboard.TenantCount.ToString()" Subtitle="@($"{_dashboard.ActiveTenants} aktif lisans")" />
+            <KpiCard Title="Sistem Geneli Üye" Icon="group" Value="@_dashboard.TotalMembers.ToString("N0")" Subtitle="@($"Ortalama aidat uyumu %{_dashboard.AvgCompliancePct}")" AccentClass="green" />
+            <KpiCard Title="Aylık Toplam Fon Hacmi" Icon="payments" Value="@UiFormat.MoneyTry(_dashboard.MonthlyVolumeTry)" Subtitle="Tüm bağlı dernekler toplamı" AccentClass="orange" />
+            <KpiCard Title="Onay Bekleyen İşlem" Icon="pending_actions" Value="@_dashboard.PendingMovements.ToString()" Subtitle="Sistem geneli mutabakat" AccentClass="red" />
+        </div>
+        <div class="form-row dashboard-columns">
+            <UiCard Title="Bağlı Dernek & Vakıflar" Icon="account_balance" Flush="true">
+                @foreach (var t in _tenants)
+                {
+                    <div class="listrow">
+                        <Avatar Name="@t.Tenant.Name" />
+                        <div style="flex:1;min-width:0">
+                            <div style="font-weight:500">@t.Tenant.Name</div>
+                            <div class="small muted">DERBİS @t.Tenant.DerbisCode · @t.Tenant.City · @t.MemberCount üye</div>
+                        </div>
+                        <StatusBadge Text="@DisplayNames.Of(t.Tenant.Status)" />
+                        <form method="post" action="/auth/admin-enter-tenant/@t.Tenant.Id" data-enhance="false" style="display:inline">
+                            <UiButton Type="submit" Variant="Tonal" Small="true" Icon="arrow_forward">Panele Geç</UiButton>
+                        </form>
+                    </div>
+                }
+            </UiCard>
+            <UiCard Title="Son Hareketler" Icon="receipt_long" Flush="true">
+                @foreach (var m in _movements.Take(5))
+                {
+                    <div class="listrow">
+                        <span class="avatar" style="background:@(m.Entry.Direction == FlowDirection.In ? "var(--ui-ok)" : "var(--ui-error)")"><UiIcon Name="@(m.Entry.Direction == FlowDirection.In ? "arrow_downward" : "arrow_upward")" /></span>
+                        <div style="flex:1;min-width:0">
+                            <div style="font-weight:500">@m.Entry.Description</div>
+                            <div class="small muted">@m.TenantName · @UiFormat.Date(m.Entry.Date)</div>
+                        </div>
+                        <b>@UiFormat.MoneyTry(m.Entry.Amount)</b>
+                    </div>
+                }
+            </UiCard>
+        </div>
+    }
+    else if (Module == "associations")
+    {
+        <PageHeader Eyebrow="Platform Admin" Title="Tüm Dernek & Vakıflar" Subtitle="Kiracılar, DERBİS sicilleri, lisans planları ve yönetici erişimi." />
+        <UiGrid TItem="TenantListItem" Schema="GridSchemas.Associations" Title="Dernekler" Icon="account_balance" Items="@FilteredTenants" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Dernek, DERBİS, şehir veya başkan ara...">
+            <ToolbarActions>
+                <UiSegmented Value="@_statusFilter" ValueChanged="v => _statusFilter = v" Options="@([new UiSegmented.Option("Tümü", "Tümü"), new UiSegmented.Option("Aktif", "Aktif"), new UiSegmented.Option("İncelemede", "İncelemede")])" />
+            </ToolbarActions>
+            <RowTemplate Context="t">
+                <td><b>@t.Tenant.Name</b><br /><span class="muted small">@t.Tenant.President · @t.Tenant.City</span></td>
+                <td><span class="muted">@t.Tenant.DerbisCode</span><br />@DisplayNames.Of(t.Tenant.Plan)</td>
+                <td class="num">@t.MemberCount.ToString("N0")</td>
+                <td class="num">@UiFormat.MoneyTry(t.MonthlyVolumeTry)</td>
+                <td><StatusBadge Text="@DisplayNames.Of(t.Tenant.Status)" /></td>
+                <td style="text-align:right">
+                    <UiButton Variant="Text" Small="true" OnClick="() => _inspected = t">İncele</UiButton>
+                    <form method="post" action="/auth/admin-enter-tenant/@t.Tenant.Id" data-enhance="false" style="display:inline">
+                        <UiButton Type="submit" Variant="Tonal" Small="true">Panele Geç</UiButton>
+                    </form>
+                </td>
+            </RowTemplate>
+        </UiGrid>
+
+        <UiDrawer Open="_inspected is not null" Title="@(_inspected?.Tenant.Name ?? "")" Subtitle="@(_inspected is null ? "" : $"DERBİS {_inspected.Tenant.DerbisCode} · {_inspected.Tenant.City}")" OnClose="() => _inspected = null">
+            @if (_inspected is not null)
+            {
+                <UiCard Flush="true">
+                    <div class="listrow"><span class="muted grow">Dernek Başkanı</span><b>@_inspected.Tenant.President</b></div>
+                    <div class="listrow"><span class="muted grow">Şube Sayısı</span><b>@_inspected.BranchCount</b></div>
+                    <div class="listrow"><span class="muted grow">Üye Sayısı</span><b>@_inspected.MemberCount</b></div>
+                    <div class="listrow"><span class="muted grow">Aidat Uyumu</span><b>%@_inspected.DuesCompliancePct</b></div>
+                    <div class="listrow"><span class="muted grow">Lisans Planı</span><b>@DisplayNames.Of(_inspected.Tenant.Plan)</b></div>
+                    <div class="listrow"><span class="muted grow">Durum</span><StatusBadge Text="@DisplayNames.Of(_inspected.Tenant.Status)" /></div>
+                </UiCard>
+                <div class="mt">
+                    <form method="post" action="/auth/admin-enter-tenant/@_inspected.Tenant.Id" data-enhance="false">
+                        <UiButton Type="submit" Variant="Primary" Block="true" Icon="dashboard">Bu Derneğin ERP Paneline Geç</UiButton>
+                    </form>
+                    <div class="mt">
+                        <UiButton Variant="Outlined" Block="true" OnClick="ToggleStatusAsync">@(_inspected.Tenant.Status == TenantStatus.Active ? "İnceleme Moduna Al" : "Lisansı Aktifleştir")</UiButton>
+                    </div>
+                </div>
+            }
+        </UiDrawer>
+    }
+    else if (Module == "donors")
+    {
+        <AdminDonorsSection />
+    }
+    else if (Module == "donations")
+    {
+        <AdminDonationsSection />
+    }
+    else if (Module == "movements")
+    {
+        <PageHeader Eyebrow="Platform Admin" Title="Tüm Dernek Hareketleri" Subtitle="Bağlı tüm derneklerin bağış, aidat, hibe ve nakdi yardım hareketleri (nakit defterinden)." />
+        <UiGrid TItem="GlobalMovementItem" Schema="GridSchemas.GlobalMovements" Title="Küresel Defter" Icon="receipt_long" Items="@FilteredMovements" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Hareket, dernek veya tür ara...">
+            <ToolbarActions>
+                <UiSegmented Value="@_statusFilter" ValueChanged="v => _statusFilter = v" Options="@([new UiSegmented.Option("Tümü", "Tümü"), new UiSegmented.Option("Onaylandı", "Onaylandı"), new UiSegmented.Option("Beklemede", "Beklemede")])" />
+            </ToolbarActions>
+            <RowTemplate Context="m">
+                <td><b>@m.Entry.Description</b><br /><span class="muted small">@m.Entry.Code · @UiFormat.Date(m.Entry.Date)</span></td>
+                <td>@m.TenantName</td>
+                <td>@(m.Donation?.RecordedByName ?? "—")</td>
+                <td>@DisplayNames.Of(m.Entry.Category)</td>
+                <td class="num">@(m.Entry.Direction == FlowDirection.In ? "+" : "-")@UiFormat.Money(m.Entry.Amount, m.Entry.Currency)</td>
+                <td><StatusBadge Text="@DisplayNames.Of(m.Entry.Status)" /></td>
+                <td style="text-align:right">
+                    @if (m.Entry.Status == MovementStatus.Pending)
+                    {
+                        <UiButton Variant="Tonal" Small="true" Icon="check" OnClick="() => ApproveAsync(m.Entry.Id)">Onayla</UiButton>
+                    }
+                    else { <span class="muted small">Kayıtlı</span> }
+                </td>
+            </RowTemplate>
+        </UiGrid>
+    }
+    else
+    {
+        <PageHeader Eyebrow="Platform Admin" Title="Sistem Geneli Otomasyon & Denetim" Subtitle="Tüm kiracılar için çalışan görevler ve güvenlik denetim kayıtları." />
+        <UiCard Title="Otomasyon Kuralları" Icon="bolt" Flush="true" Class="mb">
+            @foreach (var rule in _automations)
+            {
+                <div class="listrow">
+                    <div style="flex:1;min-width:12rem">
+                        <div style="font-weight:500">@rule.Title</div>
+                        <div class="small muted">@rule.Trigger · @rule.ActionSummary · Son: @rule.LastRun (@rule.ExecutionsCount işlem)</div>
+                    </div>
+                    <UiButton Variant="Text" Small="true" Icon="play_arrow" Disabled="@(!rule.Enabled)" OnClick="() => RunAsync(rule.Id)">Çalıştır</UiButton>
+                    <UiSwitch Label="@rule.Title" HideLabel="true" Value="@rule.Enabled" ValueChanged="() => ToggleAutomationAsync(rule.Id)" />
+                </div>
+            }
+        </UiCard>
+        <UiCard Title="Sistem Denetim Kayıtları" Icon="shield" Flush="true">
+            @foreach (var log in _audit.Take(10))
+            {
+                <div class="listrow">
+                    <div style="flex:1;min-width:0"><div>@log.Action</div><div class="small muted">@log.ModuleLabel · @log.Actor</div></div>
+                    <span class="muted small">@UiFormat.DateTimeLabel(log.CreatedAtUtc)</span>
+                </div>
+            }
+        </UiCard>
+    }
+</PortalShell>
+
+@code {
+    [Parameter] public string Module { get; set; } = "overview";
+
+    private PortalUserInfo? _user;
+    private PlatformDashboard? _dashboard;
+    private List<TenantListItem> _tenants = [];
+    private List<GlobalMovementItem> _movements = [];
+    private List<AutomationRule> _automations = [];
+    private List<AuditLogEntry> _audit = [];
+    private string _query = "", _statusFilter = "Tümü", _error = "", _message = "";
+    private TenantListItem? _inspected;
+
+    private static readonly PortalShell.PortalNavItem[] NavItems =
+    [
+        new("/admin", "Sistem Özeti", "dashboard", "Platform"),
+        new("/admin/associations", "Tüm Dernekler", "account_balance", "Platform"),
+        new(AppRoutes.AdminDonors, "Tüm Bağışçılar", "groups", "Platform"),
+        new(AppRoutes.AdminDonations, "Bağış Hareketleri", "volunteer_activism", "Platform"),
+        new("/admin/movements", "Dernek Hareketleri", "receipt_long", "Platform"),
+        new("/admin/automation", "Otomasyon & Denetim", "shield", "Platform"),
+    ];
+
+    private IEnumerable<TenantListItem> FilteredTenants =>
+        _tenants.Where(t => (_statusFilter == "Tümü" || DisplayNames.Of(t.Tenant.Status) == _statusFilter)
+            && (ErpLogic.ContainsTr(t.Tenant.Name, _query) || ErpLogic.ContainsTr(t.Tenant.City, _query) || ErpLogic.ContainsTr(t.Tenant.DerbisCode, _query) || ErpLogic.ContainsTr(t.Tenant.President, _query)));
+
+    private IEnumerable<GlobalMovementItem> FilteredMovements =>
+        _movements.Where(m => (_statusFilter == "Tümü" || DisplayNames.Of(m.Entry.Status) == _statusFilter)
+            && (ErpLogic.ContainsTr(m.Entry.Description, _query) || ErpLogic.ContainsTr(m.TenantName, _query) || ErpLogic.ContainsTr(DisplayNames.Of(m.Entry.Category), _query)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await TenantInit.ApplyAsync();
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try
+        {
+            if (Module is "donors" or "donations") return;
+            _dashboard = await AdminService.GetDashboardAsync();
+            _tenants = await AdminService.ListTenantsAsync();
+            _movements = await AdminService.ListGlobalMovementsAsync();
+            _automations = await AutomationService.ListAsync();
+            _audit = await AutomationService.RecentAuditAsync(20);
+            if (_inspected is not null)
+                _inspected = _tenants.FirstOrDefault(t => t.Tenant.Id == _inspected.Tenant.Id) ?? _inspected;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task ApproveAsync(Guid id) { try { await AdminService.ApproveMovementAsync(id); _message = "Hareket onaylandı."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task ToggleStatusAsync() { if (_inspected is null) return; await AdminService.ToggleTenantStatusAsync(_inspected.Tenant.Id); _message = "Dernek durumu güncellendi."; await ReloadAsync(); }
+    private async Task ToggleAutomationAsync(Guid id) { await AutomationService.ToggleAsync(id); await ReloadAsync(); }
+    private async Task RunAsync(Guid id) { await AutomationService.RunAsync(id); _message = "Otomasyon çalıştırıldı."; await ReloadAsync(); }
+}

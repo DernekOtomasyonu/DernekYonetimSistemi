@@ -1,0 +1,235 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@inject TenantContextInitializer TenantInit
+@inject AccessManagementService AccessManagement
+@inject global::Dernek.Data.Tenancy.ITenantContext TenantContext
+
+<PortalShell WorkspaceTitle="@WorkspaceTitle" RoleLabel="@(_user?.IsImpersonating == true ? "Dernek Paneli (Admin görünümü)" : "Dernek Yöneticisi")" UserName="@_user?.Name" NavItems="@VisibleNavItems" CompactNavigation="true">
+    <ToolbarActions>
+        @if (_user?.IsImpersonating == true)
+        {
+            <form method="post" action="/auth/exit-impersonation" data-enhance="false" style="display:inline">
+                <UiButton Type="submit" Variant="Outlined" Small="true" Icon="admin_panel_settings">Admin Paneline Dön</UiButton>
+            </form>
+        }
+    </ToolbarActions>
+    <ChildContent>
+    <UiAlert Text="@_quickMessage" />
+    @if (!CanOpen(Slug))
+    {
+        <PageHeader Title="Yetkili Çalışma Alanı" Subtitle="Bu ekran için yeterli yetkiniz bulunmuyor. Menüden yetkili olduğunuz işlemleri seçiniz." />
+    }
+    else
+    {
+    <CascadingValue @key="(Slug, SettingsPage, _savedTick)" Value="@Actions">
+        @switch (Slug)
+        {
+            case "overview":
+                <OverviewSection Currency="@_currency" /> break;
+            case "membership-lifecycle":
+                <MembershipLifecycleSection /> break;
+            case "members-dues":
+            case "members-donors":
+                <MembersSection Slug="@Slug" Currency="@_currency" /> break;
+            case "branches":
+                <BranchesSection /> break;
+            case "dues-cashflow":
+                <CashflowSection Currency="@_currency" /> break;
+            case "projects-events":
+                <ProjectsSection /> break;
+            case "sacrifice-management":
+                <QurbaniSection /> break;
+            case "social-aid":
+                <SocialAidSection /> break;
+            case "donations":
+                <DonationsSection Currency="@_currency" /> break;
+            case "cash-aid":
+                <CashAidsSection /> break;
+            case "in-kind-aid":
+                <InventorySection /> break;
+            case "sustainable-aid":
+                <SustainableSection /> break;
+            case "campaigns-funding":
+                <CampaignsSection /> break;
+            case "settings":
+                <SettingsSection Section="@SettingsPage" /> break;
+            case "human-resources":
+                <TeamManagementSection /> break;
+            case "governance":
+                <GovernanceSection /> break;
+            case "official-registers":
+                <RegistersSection /> break;
+            case "official-receipts":
+                <OfficialReceiptsSection /> break;
+            case "document-archive":
+                <EvidenceArchive /> break;
+            case "telegram-videos":
+                <TelegramVideosSection /> break;
+            case "access-management":
+                <AccessManagementSection /> break;
+            case "regulatory-forms":
+                <RegulatoryFormsSection /> break;
+            case "privacy-requests":
+            case "privacy-retention":
+                <PrivacyOperationsSection @key="Slug" Slug="@Slug" /> break;
+            case "compliance":
+            case "internal-audit":
+            case "privacy":
+                <ComplianceSection @key="Slug" Slug="@Slug" /> break;
+            case "accounting-periods":
+            case "bank-reconciliation":
+                <AccountingOperationsSection @key="Slug" Slug="@Slug" /> break;
+            case "accounting":
+            case "crm":
+            case "integrations":
+            case "productivity":
+                <EnterpriseSection Slug="@Slug" /> break;
+            default:
+                <OverviewSection Currency="@_currency" /> break;
+        }
+    </CascadingValue>
+    }
+
+    @if (_quickOpen && CanOpen(Slug))
+    {
+        @switch (_quickKind)
+        {
+            case "member": <MemberRegistrationDialog OnClose="CloseQuickAction" OnSaved="OnQuickSaved" /> break;
+            case "donation": <DonationRegistrationDialog OnClose="CloseQuickAction" OnSaved="OnQuickSaved" /> break;
+            case "kurban": <SacrificeRegistrationDialog OnClose="CloseQuickAction" OnSaved="OnQuickSaved" /> break;
+            case "cashaid": <CashAidRegistrationDialog OnClose="CloseQuickAction" OnSaved="OnQuickSaved" /> break;
+        }
+    }
+    </ChildContent>
+</PortalShell>
+
+@code {
+    [Parameter] public string Slug { get; set; } = "overview";
+    [Parameter] public string SettingsPage { get; set; } = "";
+
+    public sealed record PortalActions(Func<string, Task> OpenQuickAction, CurrencyCode Currency, Func<CurrencyCode, Task> SetCurrency);
+
+    private PortalUserInfo? _user;
+    private bool _quickOpen;
+    private string _quickKind = "donation";
+    private CurrencyCode _currency = CurrencyCode.TRY;
+    private int _savedTick;
+    private string _quickMessage = "";
+
+    private PortalActions Actions => new(OpenQuickAction, _currency, SetCurrencyAsync);
+    private string WorkspaceTitle => TenantContext.TenantName ?? "Dernek Paneli";
+
+    private TenantAccessProfile? _accessProfile;
+    private bool CanOpen(string slug)
+    {
+        var p = _accessProfile;
+        if (p is null) return true;
+        return slug switch
+        {
+            "members-dues" or "members-donors" or "membership-lifecycle" or "branches" => p.Membership,
+            "donations" or "dues-cashflow" or "projects-events" or "cash-aid" or "sacrifice-management" or "campaigns-funding" => p.Finance,
+            "accounting" or "accounting-periods" or "bank-reconciliation" => p.Accounting,
+            "governance" or "official-registers" or "official-receipts" or "compliance" or "regulatory-forms" or "internal-audit" => p.Compliance,
+            "privacy" or "privacy-requests" or "privacy-retention" => p.Privacy,
+            "document-archive" => p.Archive,
+            "access-management" => p.AccessManagement,
+            _ => p.AccessManagement
+        };
+    }
+    private PortalShell.PortalNavItem[] VisibleNavItems => NavItems.Where(n => CanOpen(n.Href == AppRoutes.AssociationHome ? "overview" : n.Href.Split('/').Last())).ToArray();
+
+    private static readonly List<PortalShell.PortalNavItem> NavItems = BuildNav();
+
+    private static List<PortalShell.PortalNavItem> BuildNav()
+    {
+        var list = new List<PortalShell.PortalNavItem>();
+        void Add(string id, string label, string? group = null)
+        {
+            var module = ModuleCatalog.ById(id);
+            var href = id == "overview" ? AppRoutes.AssociationHome : AppRoutes.AssociationModulePath(id);
+            list.Add(new PortalShell.PortalNavItem(href, label, module.Icon, group));
+        }
+        Add("overview", "Genel Bakış");
+        Add("members-dues", "Üyeler ve Aidatlar");
+        Add("donations", "Bağışlar");
+        Add("dues-cashflow", "Finans");
+        Add("projects-events", "Projeler ve Etkinlikler");
+        Add("productivity", "Takvim ve Görevler");
+        Add("membership-lifecycle", "Üyelik Başvuruları", "Dernek Yönetimi");
+        Add("members-donors", "Bağışçılar", "Dernek Yönetimi");
+        Add("branches", "Şubeler", "Dernek Yönetimi");
+        Add("human-resources", "Dernek Ekibi", "Dernek Yönetimi");
+        Add("governance", "Kurumsal Yönetim", "Dernek Yönetimi");
+        Add("social-aid", "Sosyal Yardımlar", "Yardım ve Kampanyalar");
+        Add("cash-aid", "Nakdi Yardımlar", "Yardım ve Kampanyalar");
+        Add("in-kind-aid", "Ayni Yardımlar", "Yardım ve Kampanyalar");
+        Add("sustainable-aid", "Sürdürülebilir Yardımlar", "Yardım ve Kampanyalar");
+        Add("sacrifice-management", "Kurban", "Yardım ve Kampanyalar");
+        Add("campaigns-funding", "Kampanyalar", "Yardım ve Kampanyalar");
+        Add("accounting", "Muhasebe", "Diğer Araçlar");
+        Add("accounting-periods", "Hesap Planı ve Dönemler", "Diğer Araçlar");
+        Add("bank-reconciliation", "Banka Mutabakatı", "Diğer Araçlar");
+        Add("crm", "İş Ortakları (CRM)", "Diğer Araçlar");
+        Add("telegram-videos", "Telegram Videoları", "Diğer Araçlar");
+        Add("integrations", "Entegrasyonlar", "Diğer Araçlar");
+        Add("official-registers", "Defter ve Tasdik Arşivi", "Diğer Araçlar");
+        Add("official-receipts", "Alındı Belgeleri", "Diğer Araçlar");
+        Add("document-archive", "Belge Arşivi", "Diğer Araçlar");
+        Add("compliance", "Mevzuat ve Resmî Kayıtlar", "Diğer Araçlar");
+        Add("regulatory-forms", "Beyanname ve Bildirim", "Diğer Araçlar");
+        Add("internal-audit", "İç Denetim", "Diğer Araçlar");
+        Add("privacy", "KVKK Yönetimi", "Diğer Araçlar");
+        Add("privacy-requests", "İlgili Kişi Başvuruları", "Diğer Araçlar");
+        Add("privacy-retention", "Saklama ve İmha", "Diğer Araçlar");
+        Add("access-management", "Yetki ve Denetim", "Diğer Araçlar");
+        Add("settings", "Ayarlar");
+        return list;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await TenantInit.ApplyAsync();
+        _accessProfile = await AccessManagement.MyProfileAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var saved = await JS.InvokeAsync<string?>("dernekUi.getCurrency");
+            if (Enum.TryParse<CurrencyCode>(saved, out var currency) && currency != _currency)
+            {
+                _currency = currency;
+                StateHasChanged();
+            }
+        }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private async Task SetCurrencyAsync(CurrencyCode currency)
+    {
+        await JS.InvokeVoidAsync("dernekUi.setCurrency", currency.ToString());
+        _currency = currency;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // The action originates in a child section, so render the owner of the dialog explicitly.
+    private Task OpenQuickAction(string kind) => InvokeAsync(() =>
+    {
+        _quickKind = kind;
+        _quickMessage = "";
+        _quickOpen = true;
+        StateHasChanged();
+    });
+
+    private void CloseQuickAction() => _quickOpen = false;
+
+    private void OnQuickSaved()
+    {
+        _quickOpen = false;
+        _quickMessage = "Kayıt başarıyla oluşturuldu.";
+        _savedTick++;
+    }
+}

@@ -1,0 +1,5 @@
+<div class="article-content article-readonly" role="document">@((MarkupString)ArticleContent.ToHtml(Value))</div>
+
+@code {
+    [Parameter] public string? Value { get; set; }
+}

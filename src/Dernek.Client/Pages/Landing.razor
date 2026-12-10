@@ -1,0 +1,102 @@
+@page "/"
+@inject IAdminService AdminService
+
+<PublicHeader />
+<div class="landing-hero">
+    <div style="max-width:72rem;margin:0 auto">
+        <div class="small" style="letter-spacing:.14em;font-weight:500">5253 SAYILI KANUN · DERBİS UYUMLU STK OTOMASYONU</div>
+        <h1>Dernek ve Vakıf Operasyonlarını<br />Tek Otomasyonda Yönetin.</h1>
+        <p>Platform süper yönetimi, derneklere özel kurban, sosyal yardım ve proje ERP çalışma alanı ile kayıtlı üyeler için şeffaflık portalını tek sistemde birleştirin.</p>
+        <div class="row mt">
+            <UiButton Variant="Primary" Href="@AppRoutes.AssociationLogin" Icon="arrow_forward" Style="background:#fff;color:var(--ui-primary)">Platforma Giriş Yap</UiButton>
+            <UiButton Variant="Outlined" Href="@AppRoutes.AdminLogin" Style="color:#fff;border-color:#fff">Admin Panelini İncele</UiButton>
+            <UiButton Variant="Text" Href="@AppRoutes.MemberLogin" Style="color:#fff">Üye Portalı</UiButton>
+        </div>
+    </div>
+</div>
+
+@if (_dashboard is not null)
+{
+    <div class="section" style="padding-top:1.6rem;padding-bottom:0">
+        <div class="kpi-grid">
+            <KpiCard Title="Aktif Dernek / Vakıf" Icon="account_balance" Value="@_dashboard.TenantCount.ToString()" Subtitle="@($"{_dashboard.ActiveTenants} aktif lisans")" />
+            <KpiCard Title="Sistem Geneli Üye" Icon="group" Value="@_dashboard.TotalMembers.ToString("N0")" Subtitle="@($"Ortalama aidat uyumu %{_dashboard.AvgCompliancePct}")" AccentClass="green" />
+            <KpiCard Title="İşlenen Fon & Bağış Hacmi" Icon="payments" Value="@ErpLogic.FormatMoney(_dashboard.MonthlyVolumeTry, CurrencyCode.TRY)" Subtitle="Tüm bağlı dernekler toplamı" AccentClass="orange" />
+            <KpiCard Title="Onay Bekleyen İşlem" Icon="pending_actions" Value="@_dashboard.PendingMovements.ToString()" Subtitle="Sistem geneli mutabakat" AccentClass="red" />
+        </div>
+    </div>
+}
+
+<div class="section" id="architecture">
+    <div class="eyebrow" style="color:var(--ui-primary);font-size:.8rem;font-weight:500;letter-spacing:.08em">01 · ÜÇ KATMANLI YETKİ MİMARİSİ</div>
+    <h2>Her Rol İçin İzole ve Amaca Özel Çalışma Alanı</h2>
+    <p class="muted" style="max-width:44rem">Süper yönetici tüm dernek hareketlerini denetlerken, her dernek yalnızca kendi üye ve finans verilerini görür; kayıtlı üyeler ise kendi portalından aidat, kurban videoları ve proje toplamlarına ulaşır.</p>
+    <div class="kpi-grid" style="margin-top:1.4rem">
+        <UiCard Title="Platform Admin Paneli" Icon="admin_panel_settings">
+            <p class="small muted">ROL 01 · EN ÜST YETKİ</p>
+            <p>Sisteme bağlı tüm dernek ve vakıfları, bağış ve nakit hareketlerini, DERBİS senkronizasyon durumlarını ve küresel otomasyon motorunu tek merkezden yönetin.</p>
+            <UiButton Variant="Outlined" Href="@AppRoutes.AdminLogin" Icon="login">Admin Olarak Giriş Yap</UiButton>
+        </UiCard>
+        <UiCard Title="Dernek ERP Çalışma Alanı" Icon="account_balance">
+            <p class="small muted">ROL 02 · DERNEK YÖNETİMİ (MERCHANT)</p>
+            <p>Derneğin kendi üyeleri, kurban dönemleri, sosyal yardımlar, sabit/esnek proje bağışları, muhasebe, CRM ve İK süreçleri için izole yönetim ekranı.</p>
+            <UiButton Variant="Outlined" Href="@AppRoutes.AssociationLogin" Icon="login">Dernek Paneline Gir</UiButton>
+        </UiCard>
+        <UiCard Title="Üye & Bağışçı Portalı" Icon="person">
+            <p class="small muted">ROL 03 · KAYITLI ÜYE (USER)</p>
+            <p>Kayıtlı üyenin QR kimlik kartı, kurban kesim video ve fotoğrafları, açık projelerdeki canlı bağış toplamları ve tek tık aidat ödeme ekranı.</p>
+            <UiButton Variant="Outlined" Href="@AppRoutes.MemberLogin" Icon="login">Üye Portalına Gir</UiButton>
+        </UiCard>
+    </div>
+</div>
+
+<div class="section" id="modules" style="border-top:1px solid var(--ui-divider)">
+    <div class="eyebrow" style="color:var(--ui-primary);font-size:.8rem;font-weight:500;letter-spacing:.08em">02 · KAPSAMLI MODÜL EKOSİSTEMİ</div>
+    <h2>Uçtan Uca Entegre Dernek Modülleri</h2>
+    <div class="kpi-grid" style="margin-top:1.2rem">
+        @foreach (var (mod, idx) in ModuleCatalog.Modules.Where(m => m.Id != "overview").Select((m, i) => (m, i)))
+        {
+            <UiCard>
+                <div class="row">
+                    <span class="avatar" style="width:2.2rem;height:2.2rem"><UiIcon Name="@mod.Icon" /></span>
+                    <div>
+                        <div style="font-weight:500">@(idx + 1). @mod.Label</div>
+                        <div class="small muted">@mod.ShortDesc</div>
+                    </div>
+                </div>
+            </UiCard>
+        }
+    </div>
+</div>
+
+<div class="section" id="automation" style="border-top:1px solid var(--ui-divider)">
+    <UiCard Title="Otomasyon Motoru" Icon="bolt">
+        <div class="row">
+            <div style="flex:1;min-width:16rem">
+                <p>Zamanlanmış aidat hatırlatmaları, bağış sonrası otomatik makbuz ve yevmiye fişleri, kritik stok uyarıları ve TCMB kur senkronizasyonu.</p>
+                <p class="muted small">Kurban video ve görsellerini bağışçılara tek tıkla iletme · Sabit ve esnek proje bağışlarını şeffaf raporlama</p>
+            </div>
+            <UiButton Variant="Primary" Href="@AppRoutes.AssociationLogin" Icon="play_arrow">Otomasyonu Başlat</UiButton>
+        </div>
+    </UiCard>
+</div>
+
+<footer style="border-top:1px solid var(--ui-divider);padding:1.4rem">
+    <div class="row" style="max-width:72rem;margin:0 auto">
+        <b>Hallet</b><span class="muted small">· Dernek, Vakıf ve STK Otomasyon Altyapısı · .NET 11 Blazor + EF Core (PostgreSQL / SQL Server)</span>
+        <span style="flex:1"></span>
+        <UiButton Variant="Text" Href="@AppRoutes.AdminLogin" Small="true">Admin Girişi</UiButton>
+        <UiButton Variant="Text" Href="@AppRoutes.AssociationLogin" Small="true">Dernek Girişi</UiButton>
+        <UiButton Variant="Text" Href="@AppRoutes.MemberLogin" Small="true">Üye Portalı</UiButton>
+    </div>
+</footer>
+
+@code {
+    private PlatformDashboard? _dashboard;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _dashboard = await AdminService.GetDashboardAsync(); }
+        catch { _dashboard = null; }
+    }
+}

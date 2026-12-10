@@ -1,0 +1,104 @@
+@inject AccountingService Service
+@inject ComplianceService Compliance
+@inject IFinanceService Finance
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Title="@Title" Subtitle="@Subtitle">
+    <Actions>
+        @if (Slug == "bank-reconciliation") { <UiButton Variant="Primary" Icon="upload_file" OnClick='() => Open("import")'>Ekstre İçe Aktar</UiButton> }
+        else { <UiButton Variant="Outlined" Icon="calculate" OnClick='() => Open("mapping")'>Hesap Eşlemesi</UiButton><UiButton Variant="Primary" Icon="add" OnClick='() => Open("period")'>Dönem Aç</UiButton> }
+    </Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" /><UiAlert Text="@_message" />
+@if (Slug == "bank-reconciliation")
+{
+    <UiGrid TItem="BankStatement" Schema="@StatementSchema" Items="@_statements" Title="Banka Ekstreleri" Icon="account_balance">
+        <RowTemplate Context="s"><td>@AccountName(s.FinanceAccountId)</td><td>@UiFormat.Date(s.StartDateUtc) – @UiFormat.Date(s.EndDateUtc)</td><td>@s.OpeningBalance.ToString("N2")</td><td>@s.ClosingBalance.ToString("N2")</td><td><StatusBadge Text="@(s.ReconciledAtUtc.HasValue ? "Kapalı" : "Açık")" /></td><td><UiButton Variant="Text" Small="true" OnClick="() => SelectAsync(s)">Hareketler</UiButton></td></RowTemplate>
+    </UiGrid>
+    @if (_selected is { } statement)
+    {
+        <UiGrid TItem="BankStatementLine" Schema="@LineSchema" Items="@_lines" Title="@($"Ekstre: {AccountName(statement.FinanceAccountId)}")" Icon="receipt_long">
+            <ToolbarActions>@if (!statement.ReconciledAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="FinalizeAsync">Mutabakatı Kapat</UiButton> }</ToolbarActions>
+            <RowTemplate Context="r"><td>@UiFormat.Date(r.DateUtc)</td><td>@r.Reference</td><td>@r.Description</td><td>@r.Amount.ToString("N2")</td><td>@(r.MatchedCashflowId.HasValue ? "Eşleşti" : "Bekliyor")</td><td>@if (!r.MatchedCashflowId.HasValue && !statement.ReconciledAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="() => OpenMatch(r)">Eşleştir</UiButton> }</td></RowTemplate>
+        </UiGrid>
+    }
+}
+else
+{
+    <UiGrid TItem="PostingAccount" Schema="@MappingSchema" Items="@_mappings" Title="Muhasebe Hesap Eşlemeleri" Icon="calculate">
+        <RowTemplate Context="a"><td>@PurposeLabel(a.Purpose)</td><td>@a.AccountCode</td><td>@a.AccountName</td><td><UiButton Variant="Text" Small="true" OnClick="() => EditMapping(a)">Düzenle</UiButton></td></RowTemplate>
+    </UiGrid>
+    <UiGrid TItem="AccountingPeriod" Schema="@PeriodSchema" Items="@_periods" Title="Mali Dönemler" Icon="calendar_month">
+        <RowTemplate Context="p"><td>@p.Year</td><td>@(p.ClosedAtUtc.HasValue ? "Kapalı" : "Açık")</td><td>@(p.ClosingDebitTry?.ToString("N2") ?? "—")</td><td>@(p.ClosingCreditTry?.ToString("N2") ?? "—")</td><td>@if (!p.ClosedAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="() => OpenClose(p)">Dönemi Kapat</UiButton> }</td></RowTemplate>
+    </UiGrid>
+}
+<RecordFormDialog Visible="@_open" Title="@DialogTitle" Icon="description" SaveLabel="Kaydet" Error="@_error" OnClose="() => _open = false" OnSave="SaveAsync" Saving="@_saving">
+    <RecordFormSection Title="İşlem bilgileri" Icon="description">
+        @if (_mode == "mapping")
+        {
+            <UiSelect Label="Kullanım amacı" Items="@Purposes" @bind-Value="_purpose" />
+            <UiTextField Label="Hesap kodu" @bind-Value="_code" Required="true" /><UiTextField Label="Hesap adı" @bind-Value="_name" Required="true" />
+            <small>Derneğin mali müşavirce belirlenen hesap kodlarını giriniz. Eşleme yalnız yeni fişlere uygulanır.</small>
+        }
+        else if (_mode == "period" || _mode == "close")
+        {
+            <UiTextField Label="Dönem yılı" Type="number" @bind-Value="_year" Required="true" />
+        }
+        else if (_mode == "import")
+        {
+            <UiSelect Label="Banka hesabı" Items="@Accounts" @bind-Value="_account" Required="true" />
+            <UiTextField Label="İlk gün" Type="date" @bind-Value="_start" /><UiTextField Label="Son gün" Type="date" @bind-Value="_end" />
+            <UiTextField Label="Açılış bakiyesi" @bind-Value="_opening" Required="true" /><UiTextField Label="Kapanış bakiyesi" @bind-Value="_closing" Required="true" />
+            <InputFile OnChange="ReadCsvAsync" accept=".csv,text/csv" />
+            <small>@(!string.IsNullOrEmpty(_csv) ? "CSV dosyası okundu." : "Henüz CSV seçilmedi.")</small>
+            <small>Başlık: date;reference;amount;description. Tarih yyyy-MM-dd, para ondalık nokta; gider eksi. Dosyayı bankadan alınan asıl belgeyle karşılaştırınız.</small>
+        }
+        else if (_mode == "match")
+        {
+            <p>@_line?.Reference — @_line?.Amount</p>
+            <UiSelect Label="Birebir eşleşen onaylı hareket" Items="@Matches" @bind-Value="_movement" Required="true" />
+        }
+        @if (_mode is "mapping" or "close" or "import") { <UiSelect Label="Arşivdeki dayanak belge" Items="@Files" @bind-Value="_evidence" Required="true" /> }
+    </RecordFormSection>
+</RecordFormDialog>
+
+@code {
+    [Parameter] public string Slug { get; set; } = "";
+    private string Title => Slug == "bank-reconciliation" ? "Banka Mutabakatı" : "Hesap Planı ve Mali Dönemler";
+    private string Subtitle => Slug == "bank-reconciliation" ? "Belgeli ekstreler, birebir hareket eşleştirme ve bağımsız kapanış." : "Dernek hesap eşlemeleri ile dönem açılış, kontrol ve kapanış.";
+    private List<BankStatement> _statements = []; private List<BankStatementLine> _lines = []; private List<PostingAccount> _mappings = []; private List<AccountingPeriod> _periods = [];
+    private List<FinanceAccount> _accounts = []; private List<CashflowEntry> _flows = []; private List<ComplianceService.EvidenceInfo> _files = [];
+    private BankStatement? _selected; private BankStatementLine? _line;
+    private bool _open, _saving;
+    private string _error = "", _message = "", _mode = "", _purpose = "Cash", _code = "", _name = "", _year = DateTime.Today.Year.ToString(), _evidence = "", _account = "", _start = "", _end = "", _opening = "0", _closing = "0", _csv = "", _movement = "";
+    private string DialogTitle => _mode switch { "mapping" => "Hesap Eşlemesi", "period" => "Dönem Aç", "close" => "Dönem Kapat", "import" => "Ekstre İçe Aktar", _ => "Hareketi Eşleştir" };
+    private string AccountName(Guid id) => _accounts.FirstOrDefault(a => a.Id == id)?.Name ?? "—";
+    private static string PurposeLabel(PostingPurpose p) => p switch { PostingPurpose.Cash => "Kasa", PostingPurpose.Bank => "Banka / ödeme", PostingPurpose.DonationIncome => "Bağış geliri", PostingPurpose.DuesIncome => "Aidat geliri", PostingPurpose.OtherIncome => "Diğer gelir", PostingPurpose.AidExpense => "Yardım gideri", _ => "Diğer gider" };
+    private static IEnumerable<UiSelect.SelectItem> Purposes => Enum.GetValues<PostingPurpose>().Select(x => new UiSelect.SelectItem(x.ToString(), PurposeLabel(x)));
+    private IEnumerable<UiSelect.SelectItem> Accounts => new[] { new UiSelect.SelectItem("", "Hesap seçiniz") }.Concat(_accounts.Where(x => x.Kind != FinanceAccountKind.Cash && x.Active).Select(x => new UiSelect.SelectItem(x.Id.ToString(), $"{x.Name} ({x.Currency})")));
+    private IEnumerable<UiSelect.SelectItem> Files => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_files.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title)));
+    private IEnumerable<UiSelect.SelectItem> Matches => new[] { new UiSelect.SelectItem("", "Hareket seçiniz") }.Concat(_flows.Where(f => _line != null && f.Status == MovementStatus.Approved && f.FinanceAccountId == _line.FinanceAccountId && f.PaymentReference == _line.Reference && f.Date.Date == _line.DateUtc.Date && (f.Direction == FlowDirection.In ? f.Amount : -f.Amount) == _line.Amount).Select(f => new UiSelect.SelectItem(f.Id.ToString(), $"{f.Code} — {f.Description}")));
+    private static UiGridSchema<PostingAccount> MappingSchema { get; } = new(x=>x.Id,[new("Amaç",x=>PurposeLabel(x.Purpose),x=>PurposeLabel(x.Purpose)),new("Kod",x=>x.AccountCode,x=>x.AccountCode),new("Ad",x=>x.AccountName,x=>x.AccountName),new("İşlem",null,null,Action:true)]);
+    private static UiGridSchema<AccountingPeriod> PeriodSchema { get; } = new(x=>x.Id,[new("Yıl",x=>x.Year,x=>x.Year),new("Durum",x=>x.ClosedAtUtc.HasValue,x=>x.ClosedAtUtc.HasValue?"Kapalı":"Açık"),new("Borç",x=>x.ClosingDebitTry,x=>x.ClosingDebitTry),new("Alacak",x=>x.ClosingCreditTry,x=>x.ClosingCreditTry),new("İşlem",null,null,Action:true)]);
+    private UiGridSchema<BankStatement> StatementSchema => new(x=>x.Id,[new("Hesap",x=>AccountName(x.FinanceAccountId),x=>AccountName(x.FinanceAccountId)),new("Dönem",x=>x.StartDateUtc,x=>$"{x.StartDateUtc:yyyy-MM-dd} – {x.EndDateUtc:yyyy-MM-dd}"),new("Açılış",x=>x.OpeningBalance,x=>x.OpeningBalance),new("Kapanış",x=>x.ClosingBalance,x=>x.ClosingBalance),new("Durum",x=>x.ReconciledAtUtc.HasValue,x=>x.ReconciledAtUtc.HasValue?"Kapalı":"Açık"),new("İşlem",null,null,Action:true)]);
+    private static UiGridSchema<BankStatementLine> LineSchema { get; } = new(x=>x.Id,[new("Tarih",x=>x.DateUtc,x=>x.DateUtc),new("Referans",x=>x.Reference,x=>x.Reference),new("Açıklama",x=>x.Description,x=>x.Description),new("Tutar",x=>x.Amount,x=>x.Amount),new("Durum",x=>x.MatchedCashflowId.HasValue,x=>x.MatchedCashflowId.HasValue?"Eşleşti":"Bekliyor"),new("İşlem",null,null,Action:true)]);
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync() { try { _files = await Compliance.ListEvidenceAsync(); if (Slug == "bank-reconciliation") { _accounts = await Finance.ListAccountsAsync(); _statements = await Service.ListStatementsAsync(); _flows = await Finance.ListCashflowAsync(); if (_selected != null) await SelectAsync(_statements.Single(s=>s.Id==_selected.Id)); } else { _mappings = await Service.ListPostingAccountsAsync(); _periods = await Service.ListPeriodsAsync(); } } catch(Exception ex) { _error=ex.Message; } }
+    private async Task SelectAsync(BankStatement s) { _selected=s; _lines=await Service.ListStatementLinesAsync(s.Id); }
+    private void Open(string mode) { _mode=mode; _error=_evidence=_code=_name=_account=_csv=_movement=""; _start=_end=DateTime.Today.ToString("yyyy-MM-dd"); _open=true; }
+    private void EditMapping(PostingAccount a) { Open("mapping"); _purpose=a.Purpose.ToString(); _code=a.AccountCode; _name=a.AccountName; _evidence=a.EvidenceDocumentId.ToString(); }
+    private void OpenClose(AccountingPeriod p) { Open("close"); _year=p.Year.ToString(); }
+    private void OpenMatch(BankStatementLine r) { Open("match"); _line=r; }
+    private async Task ReadCsvAsync(InputFileChangeEventArgs e) { try { using var reader=new StreamReader(e.File.OpenReadStream(1_000_000)); _csv=await reader.ReadToEndAsync(); } catch(Exception ex){_error=ex.Message;} }
+    private async Task FinalizeAsync() { try { if (_selected!=null) await Service.FinalizeStatementAsync(_selected.Id); _message="Mutabakat kapatıldı."; await ReloadAsync(); } catch(Exception ex){_error=ex.Message;} }
+    private async Task SaveAsync()
+    {
+        if(_saving)return; _saving=true;
+        try { if(_mode=="mapping") await Service.ConfigurePostingAccountAsync(Enum.Parse<PostingPurpose>(_purpose),_code,_name,Guid.Parse(_evidence));
+            else if(_mode=="period") await Service.OpenPeriodAsync(int.Parse(_year));
+            else if(_mode=="close") await Service.ClosePeriodAsync(int.Parse(_year),Guid.Parse(_evidence));
+            else if(_mode=="import") await Service.ImportStatementAsync(Guid.Parse(_account),Guid.Parse(_evidence),DateTime.Parse(_start),DateTime.Parse(_end),decimal.Parse(_opening,System.Globalization.CultureInfo.GetCultureInfo("tr-TR")),decimal.Parse(_closing,System.Globalization.CultureInfo.GetCultureInfo("tr-TR")),_csv);
+            else if(_line!=null) await Service.MatchAsync(_line.Id,Guid.Parse(_movement));
+            _open=false; _message="İşlem kaydedildi."; await ReloadAsync(); } catch(Exception ex){_error=ex.Message;} finally{_saving=false;}
+    }
+}

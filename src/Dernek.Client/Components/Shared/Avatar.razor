@@ -1,0 +1,13 @@
+<span class="avatar" title="@Name">@Initials</span>
+
+@code {
+    [Parameter] public string Name { get; set; } = "?";
+    private string Initials
+    {
+        get
+        {
+            var parts = (Name ?? "?").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return parts.Length == 0 ? "?" : string.Concat(parts.Take(2).Select(p => char.ToUpperInvariant(p[0])));
+        }
+    }
+}

@@ -1,0 +1,201 @@
+@inject IMemberPortalService MemberPortalService
+@inject IMemberService MemberService
+@inject IFinanceService FinanceService
+@inject IProjectService ProjectService
+@inject TenantContextInitializer TenantInit
+
+<PortalShell WorkspaceTitle="Üye Portalı" RoleLabel="Kayıtlı Üye" UserName="@(_member?.FullName ?? _user?.Name)" NavItems="@NavItems.ToArray()">
+    <UiAlert Text="@_error" IsError="true" />
+    <UiAlert Text="@_message" />
+
+    @if (Section == "home")
+    {
+        <PageHeader Eyebrow="Üye Portalı" Title="Üye Sayfam" Subtitle="Dijital kimliğiniz, aidat durumunuz ve bağış geçmişiniz." />
+        @if (_member is not null)
+        {
+            <div class="form-row" style="grid-template-columns:1.2fr 1fr;align-items:start">
+                <QrCard Member="_member" />
+                <UiCard Title="Aidat Durumu" Icon="payments">
+                    <div class="row mb"><StatusBadge Text="@DisplayNames.Of(_member.DuesStatus)" /><span class="muted small">@(_member.VotingEligible ? "Oy hakkınız aktif" : "Aidat sonrası oy hakkınız aktifleşir")</span></div>
+                    <div class="listrow" style="padding-left:0"><span class="muted grow">Yıllık aidat</span><b>@UiFormat.Money(_member.AnnualDuesAmount, _member.Currency)</b></div>
+                    <div class="listrow" style="padding-left:0"><span class="muted grow">Son ödeme</span><b>@UiFormat.Date(_member.LastPaymentDate)</b></div>
+                    <div class="listrow" style="padding-left:0"><span class="muted grow">Üyelik</span><b>@UiFormat.Date(_member.JoinedDate) · @DisplayNames.Of(_member.MemberType)</b></div>
+                    @if (_member.DuesStatus != DuesStatus.Paid)
+                    {
+                        <div class="mt"><UiButton Variant="Primary" Icon="paid" Block="true" OnClick="PayDuesAsync">Aidat Talebi Oluştur</UiButton></div>
+                    }
+                </UiCard>
+            </div>
+            <div class="kpi-grid mt">
+                <KpiCard Title="Bağışlarım" Icon="volunteer_activism" Value="@_myDonations.Count.ToString()" Subtitle="@($"Toplam {UiFormat.MoneyTry(_myDonations.Where(d => d.Status == DonationStatus.Approved).Sum(d => d.ConfirmedAmountTry ?? ErpLogic.ConvertCurrency(d.Amount, d.Currency, CurrencyCode.TRY)))}")" />
+                <KpiCard Title="Kurbanlarım" Icon="pets" Value="@_myQurbani.Count.ToString()" Subtitle="@($"{_myQurbani.Sum(q => q.Shares)} hisse")" AccentClass="orange" />
+                <KpiCard Title="Komisyon" Icon="groups" Value="@(_member.Commission ?? "-")" Subtitle="@_member.Branch" AccentClass="green" />
+            </div>
+        }
+    }
+    else if (Section == "transparency")
+    {
+        <PageHeader Eyebrow="Üye Portalı" Title="Kurban & Projeler" Subtitle="Kurban kesim videolarınız ve açık projelerdeki canlı fon toplamları." />
+        <UiCard Title="Kurbanlarım" Icon="pets" Flush="true" Class="mb">
+            @foreach (var q in _myQurbani)
+            {
+                <div class="listrow">
+                    <span class="avatar"><UiIcon Name="pets" /></span>
+                    <div style="flex:1;min-width:10rem">
+                        <div style="font-weight:500">@q.MediaTitle</div>
+                        <div class="small muted">@q.CertificateNo · @q.Country · @q.Shares hisse · @UiFormat.Date(q.SlaughterDate)</div>
+                    </div>
+                    <StatusBadge Text="@DisplayNames.Of(q.MediaStatus)" />
+                    <UiButton Variant="Tonal" Small="true" Icon="smart_display" OnClick="() => _viewing = q">İzle</UiButton>
+                </div>
+            }
+            @if (_myQurbani.Count == 0) { <div class="ui-empty">Kurban kaydınız bulunmuyor</div> }
+        </UiCard>
+
+        <PageHeader Eyebrow="Şeffaflık" Title="Açık Projeler" Subtitle="Sabit/esnek fon durumu canlı görüntülenir." />
+        <div class="kpi-grid">
+            @foreach (var p in _projects)
+            {
+                <UiCard Title="@p.Title" Icon="event">
+                    <div class="mt"><UiProgress Value="@p.ProgressPct" Label="@($"{UiFormat.MoneyTry(p.SpentTry)} / {UiFormat.MoneyTry(p.BudgetTry)}")" /></div>
+                    <div class="row mt">
+                        <StatusBadge Text="@DisplayNames.Of(p.Status)" />
+                        <span style="flex:1"></span>
+                        <UiButton Variant="Text" Small="true" Icon="person_add" OnClick="() => JoinAsync(p.Id)">Katıl (@p.Participants)</UiButton>
+                        <UiButton Variant="Primary" Small="true" OnClick="() => _contribute = p">Bağış Yap</UiButton>
+                    </div>
+                </UiCard>
+            }
+        </div>
+        <QurbaniMediaDialog Record="_viewing" OnClose="() => _viewing = null" />
+        <ContributeDialog Visible="_contribute is not null" Title="@($"Bağış: {_contribute?.Title}")" OnClose="() => _contribute = null" OnConfirm="args => ConfirmContributeAsync(args)" />
+    }
+    else if (Section == "payments")
+    {
+        <PageHeader Eyebrow="Üye Portalı" Title="Aidat & Bağışlarım" Subtitle="Makbuzlarınız ve ödeme geçmişiniz.">
+            <Actions><UiButton Variant="Primary" Icon="volunteer_activism" OnClick="() => _donateOpen = true">Bağış Yap</UiButton></Actions>
+        </PageHeader>
+        @if (_member is not null && _member.DuesStatus != DuesStatus.Paid)
+        {
+            <UiCard Title="Aidat Borcu" Icon="payments" Class="mb">
+                <div class="row"><span style="flex:1">Yıllık aidatınız: <b>@UiFormat.Money(_member.AnnualDuesAmount, _member.Currency)</b></span>
+                <UiButton Variant="Primary" Icon="paid" OnClick="PayDuesAsync">Ödeme Talebi</UiButton></div>
+            </UiCard>
+        }
+        <UiGrid TItem="Donation" Schema="GridSchemas.MemberDonations" Title="Bağış Geçmişim" Icon="receipt_long" Items="@_myDonations" EmptyTitle="Bağış kaydınız yok" EmptyText="Bağış Yap butonuyla ilk bağışınızı oluşturun.">
+            <RowTemplate Context="d">
+                <td><b>@d.Campaign</b></td>
+                <td>@DisplayNames.Of(d.Channel)</td>
+                <td class="num">@UiFormat.Money(d.Amount, d.Currency)</td>
+                <td>@UiFormat.Date(d.Date)</td>
+                <td><span class="muted">@d.ReceiptNo</span></td>
+                <td><StatusBadge Text="@DisplayNames.Of(d.Status)" /></td>
+            </RowTemplate>
+        </UiGrid>
+        @if (_donateOpen && _member is not null)
+        {
+            <DonationRegistrationDialog MemberId="@_member.Id" MemberName="@_member.FullName" OnClose="() => _donateOpen = false" OnSaved="OnDonationSavedAsync" />
+        }
+    }
+    else
+    {
+        <PageHeader Eyebrow="Üye Portalı" Title="Profil & KVKK" Subtitle="Kişisel bilgileriniz ve iletişim onaylarınız." />
+        @if (_member is not null)
+        {
+            <UiCard Title="Profil Bilgileri" Icon="person">
+                <div class="form-row">
+                    <UiTextField Label="Ad Soyad" @bind-Value="_fullName" Disabled="true" />
+                    <UiTextField Label="E-Posta" Type="email" @bind-Value="_email" />
+                    <UiTextField Label="Telefon" @bind-Value="_phone" />
+                    <UiTextField Label="Meslek" @bind-Value="_profession" />
+                    <UiTextField Label="İl" @bind-Value="_city" />
+                    <UiTextField Label="İlçe" @bind-Value="_district" />
+                </div>
+                <UiTextField Label="Adres" @bind-Value="_address" />
+                <UiSwitch Label="KVKK aydınlatma kaydım var (rıza değildir)" @bind-Value="_kvkk" />
+                <UiSwitch Label="Dijital bildirim (e-posta/SMS) almak istiyorum" @bind-Value="_digital" />
+                <UiButton Variant="Primary" Icon="save" OnClick="SaveProfileAsync">Profili Kaydet</UiButton>
+            </UiCard>
+        }
+    }
+</PortalShell>
+
+@code {
+    [Parameter] public string Section { get; set; } = "home";
+
+    private static readonly PortalShell.PortalNavItem[] NavItems =
+    [
+        new("/member", "Üye Sayfam", "qr_code_2", "Üye"),
+        new("/member/sacrifices-projects", "Kurban & Projeler", "pets", "Üye"),
+        new("/member/payments", "Aidat & Bağışlarım", "receipt_long", "Üye"),
+        new("/member/profile", "Profil & KVKK", "person", "Üye"),
+    ];
+
+    private PortalUserInfo? _user;
+    private Member? _member;
+    private List<Donation> _myDonations = [];
+    private List<QurbaniRecord> _myQurbani = [];
+    private List<ProjectEvent> _projects = [];
+    private QurbaniRecord? _viewing;
+    private ProjectEvent? _contribute;
+    private bool _donateOpen;
+    private string _error = "", _message = "";
+    private string _fullName = "", _email = "", _phone = "", _profession = "", _city = "", _district = "", _address = "";
+    private bool _kvkk, _digital;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await TenantInit.ApplyAsync();
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try
+        {
+            if (_user?.MemberId is { } mid)
+            {
+                _member = await MemberPortalService.GetMyMemberAsync(mid);
+                if (_member is not null)
+                {
+                    _myDonations = await MemberPortalService.MyDonationsAsync(_member.Id);
+                    _myQurbani = await MemberPortalService.MyQurbaniAsync(_member.Id, _member.FullName);
+                    _fullName = _member.FullName; _email = _member.Email; _phone = _member.Phone;
+                    _profession = _member.Profession ?? ""; _city = _member.City ?? ""; _district = _member.District ?? "";
+                    _address = _member.Address ?? ""; _kvkk = _member.KvkkConsent; _digital = _member.DigitalNoticeConsent;
+                }
+            }
+            _projects = await ProjectService.ListAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task OnDonationSavedAsync() { _donateOpen = false; _message = "Bağışınız kaydedildi."; await ReloadAsync(); }
+
+    private async Task PayDuesAsync()
+    {
+        if (_member is null) return;
+        await MemberService.CollectDuesAsync(_member.Id);
+        _message = "Aidat talebiniz kaydedildi; ödeme teyidi bekleniyor.";
+        await ReloadAsync();
+    }
+
+    private async Task JoinAsync(Guid id) { await ProjectService.IncrementParticipantAsync(id); await ReloadAsync(); }
+
+    private async Task ConfirmContributeAsync(ContributeDialog.ContributionInput args)
+    {
+        if (_contribute is null || _member is null) return;
+        await ProjectService.ContributeForMemberAsync(_contribute.Id, args.AmountTry, args.Mode, _member.Id);
+        _contribute = null; _message = "Bağışınız kaydedildi.";
+        await ReloadAsync();
+    }
+
+    private async Task SaveProfileAsync()
+    {
+        if (_member is null) return;
+        await MemberService.UpdateProfileAsync(_member.Id, _phone, _email, _city, _district, _address, _profession, _kvkk, _digital);
+        _message = "Profil güncellendi.";
+        await ReloadAsync();
+    }
+}

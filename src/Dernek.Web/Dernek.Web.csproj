@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Dernek.Domain\Dernek.Domain.csproj" />
+    <ProjectReference Include="..\Dernek.Persistence.PostgreSql\Dernek.Persistence.PostgreSql.csproj" />
+    <ProjectReference Include="..\Dernek.Persistence.SqlServer\Dernek.Persistence.SqlServer.csproj" />
+      <ProjectReference Include="..\Dernek.Common\Dernek.Common.csproj" />
+      <ProjectReference Include="..\Dernek.Data\Dernek.Data.csproj" />
+      <ProjectReference Include="..\Dernek.Business\Dernek.Business.csproj" />
+      <ProjectReference Include="..\Dernek.Client\Dernek.Client.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+  </PropertyGroup>
+
+</Project>

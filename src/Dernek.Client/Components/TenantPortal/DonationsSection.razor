@@ -1,0 +1,17 @@
+@inject IFinanceService FinanceService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Bağış Yönetimi" Subtitle="Şartlı/şartsız bağış kayıtları, işlem referansı ve ödeme mutabakatı.">
+    <Actions><UiButton Variant="Primary" Icon="volunteer_activism" OnClick='() => (Actions?.OpenQuickAction("donation") ?? Task.CompletedTask)'>Yeni Bağış</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<DonationHistoryGrid Items="@_items" />
+<p><a href="/association/modules/official-receipts">Resmî alındı belgesi ilişkilendirme ve tahsilat yetkileri</a></p>
+@code {
+    [Parameter] public CurrencyCode Currency { get; set; } = CurrencyCode.TRY;
+    [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
+    private List<Donation> _items = [];
+    private string _error = "";
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); _error = ""; try { _items = await FinanceService.ListDonationsAsync(); } catch (Exception ex) { _error = ex.Message; } }
+}

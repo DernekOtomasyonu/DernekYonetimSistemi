@@ -1,0 +1,67 @@
+@inject ComplianceService Service
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Title="Genel Kurul ve Yönetim Kurulu" Subtitle="Toplantı çağrısı, gündem, katılım, tutanak, karar ve bildirim kanıtları.">
+    <Actions><UiButton Variant="Primary" Icon="add" OnClick='() => Open("schedule")'>Yeni Toplantı</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiGrid TItem="GovernanceMeeting" Schema="@MeetingSchema" Items="@_meetings" Title="Toplantılar" Icon="groups">
+    <RowTemplate Context="m"><td>@m.Title<br /><small>@(m.Kind == GovernanceMeetingKind.Board ? "Yönetim Kurulu" : "Genel Kurul")</small></td><td>@UiFormat.Date(m.MeetingDateUtc)</td><td>@m.Location</td><td>@m.AttendeeCount / @m.EligibleCount (gereken @m.RequiredQuorum)</td><td>@(m.MinutesEvidenceId.HasValue ? "Tutanak kayıtlı" : "Bekliyor")</td><td>@(m.NoticeDateUtc.HasValue ? UiFormat.Date(m.NoticeDateUtc.Value) : "—")</td><td><UiButton Variant="Text" Small="true" OnClick="() => SelectAsync(m)">Ayrıntı</UiButton></td></RowTemplate>
+</UiGrid>
+@if (_selected is { } m)
+{
+    <UiCard Title="@m.Title">
+        <UiArticleView Value="@m.Agenda" />
+        <div class="row">@if (!m.MinutesEvidenceId.HasValue) { <UiButton Variant="Outlined" OnClick='() => Open("minutes")'>Tutanak Kaydet</UiButton> }
+            @if (m.MinutesEvidenceId.HasValue && !m.NoticeEvidenceId.HasValue) { <UiButton Variant="Outlined" OnClick='() => Open("decision")'>Karar Kaydet</UiButton><UiButton Variant="Outlined" OnClick='() => Open("notice")'>Bildirim Kaydet</UiButton> }</div>
+    </UiCard>
+    <UiGrid TItem="GovernanceDecision" Schema="@DecisionSchema" Items="@_decisions" Title="Kurul Kararları" Icon="description">
+        <RowTemplate Context="d"><td>@d.DecisionNumber</td><td>@ArticleContent.PlainText(d.Description)</td><td>@d.VotesFor</td><td>@d.VotesAgainst</td><td>@d.Abstained</td><td>@(d.Adopted ? "Kabul" : "Ret")</td></RowTemplate>
+    </UiGrid>
+}
+<RecordFormDialog Visible="@_open" Title="@FormTitle" Icon="description" SaveLabel="Kaydet" Error="@_error" OnClose="() => _open = false" OnSave="SaveAsync">
+    <RecordFormSection Title="Belgeye dayalı işlem" Icon="description">
+        @if (_mode == "schedule")
+        {
+            <UiSelect Label="Kurul türü" Items="@Kinds" @bind-Value="_kind" /><UiTextField Label="Toplantı başlığı" @bind-Value="_title" Required="true" />
+            <UiTextField Label="Toplantı tarihi" Type="date" @bind-Value="_date" /><UiTextField Label="Çağrı tarihi" Type="date" @bind-Value="_invitation" />
+            <UiTextField Label="Toplantı yeri" @bind-Value="_location" /><UiRichTextEditor Label="Gündem" @bind-Value="_description" />
+            <UiTextField Label="Katılım hakkı olan kişi sayısı" Type="number" @bind-Value="_eligible" /><UiTextField Label="Tüzük/mevzuata göre gereken yeter sayı" Type="number" @bind-Value="_quorum" />
+        }
+        else if (_mode == "minutes")
+        {
+            <UiTextField Label="Katılan kişi sayısı" Type="number" @bind-Value="_attendees" /><UiTextField Label="Divan / toplantı başkanı" @bind-Value="_chair" />
+            <UiSelect Label="Hazirun belgesi" Items="@Files" @bind-Value="_attendance" Required="true" />
+        }
+        else if (_mode == "decision")
+        {
+            <UiTextField Label="Karar numarası" @bind-Value="_number" /><UiRichTextEditor Label="Karar metni" @bind-Value="_description" />
+            <UiTextField Label="Kabul oyu" Type="number" @bind-Value="_yes" /><UiTextField Label="Ret oyu" Type="number" @bind-Value="_no" /><UiTextField Label="Çekimser" Type="number" @bind-Value="_abstain" />
+            <UiSwitch Label="Tutanağa göre karar kabul edildi" @bind-Value="_adopted" />
+        }
+        else { <UiTextField Label="Bildirim tarihi" Type="date" @bind-Value="_date" /> }
+        <UiSelect Label="Arşivdeki dayanak belge" Items="@Files" @bind-Value="_evidence" Required="true" />
+    </RecordFormSection>
+</RecordFormDialog>
+@code {
+    private List<GovernanceMeeting> _meetings = []; private List<GovernanceDecision> _decisions = []; private List<ComplianceService.EvidenceInfo> _files = [];
+    private GovernanceMeeting? _selected; private bool _open, _adopted;
+    private string _mode = "", _kind = "GeneralAssembly", _title = "", _date = "", _invitation = "", _location = "", _description = "", _eligible = "", _quorum = "", _attendees = "", _chair = "", _attendance = "", _number = "", _yes = "0", _no = "0", _abstain = "0", _evidence = "", _error = "", _message = "";
+    private string FormTitle => _mode switch { "schedule" => "Toplantı Çağrısı", "minutes" => "Katılım ve Tutanak", "decision" => "Kurul Kararı", _ => "Bildirim Kanıtı" };
+    private static UiSelect.SelectItem[] Kinds => [new("GeneralAssembly", "Genel Kurul"), new("Board", "Yönetim Kurulu")];
+    private IEnumerable<UiSelect.SelectItem> Files => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_files.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title)));
+    private static UiGridSchema<GovernanceMeeting> MeetingSchema { get; } = new(m => m.Id, [new("Toplantı", m => m.Title, m => m.Title), new("Tarih", m => m.MeetingDateUtc, m => m.MeetingDateUtc), new("Yer", m => m.Location, m => m.Location), new("Katılım", m => m.AttendeeCount, m => m.AttendeeCount),new("Tutanak", m => m.MinutesEvidenceId.HasValue, m => m.MinutesEvidenceId.HasValue ? "Kayıtlı" : "Bekliyor"),new("Bildirim", m => m.NoticeDateUtc, m => m.NoticeDateUtc),new("İşlem", null, null, Action: true)]);
+    private static UiGridSchema<GovernanceDecision> DecisionSchema { get; } = new(d => d.Id, [new("Karar no", d => d.DecisionNumber, d => d.DecisionNumber),new("Metin", d => ArticleContent.PlainText(d.Description), d => ArticleContent.PlainText(d.Description)),new("Kabul", d => d.VotesFor, d => d.VotesFor),new("Ret", d => d.VotesAgainst, d => d.VotesAgainst),new("Çekimser", d => d.Abstained, d => d.Abstained),new("Sonuç", d => d.Adopted, d => d.Adopted ? "Kabul" : "Ret")]);
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync() { try { _meetings = await Service.MeetingsAsync(); _files = await Service.ListEvidenceAsync(); if (_selected != null) await SelectAsync(_meetings.Single(x => x.Id == _selected.Id)); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SelectAsync(GovernanceMeeting meeting) { try { _selected = meeting; _decisions = await Service.DecisionsAsync(meeting.Id); } catch (Exception ex) { _error = ex.Message; } }
+    private void Open(string mode) { _mode = mode; _title = _location = _description = _number = _evidence = _attendance = _error = ""; _date = _invitation = DateTime.Today.ToString("yyyy-MM-dd"); _adopted = false; _open = true; }
+    private async Task SaveAsync()
+    {
+        try { var doc = Guid.Parse(_evidence); if (_mode == "schedule") await Service.ScheduleMeetingAsync(Enum.Parse<GovernanceMeetingKind>(_kind), _title, DateTime.Parse(_date), DateTime.Parse(_invitation), _location, _description, int.Parse(_eligible), int.Parse(_quorum), doc);
+            else if (_selected is { } m) { if (_mode == "minutes") await Service.RecordMeetingMinutesAsync(m.Id, int.Parse(_attendees), _chair, Guid.Parse(_attendance), doc); else if (_mode == "decision") await Service.RecordDecisionAsync(m.Id, _number, _description, int.Parse(_yes), int.Parse(_no), int.Parse(_abstain), _adopted, doc); else await Service.RecordMeetingNoticeAsync(m.Id, DateTime.Parse(_date), doc); }
+            _open = false; _message = "Kurumsal kayıt tamamlandı."; await ReloadAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

@@ -1,0 +1,96 @@
+using Dernek.Business.Services;
+using Dernek.Common.Enums;
+using Dernek.Common.Security;
+using Dernek.Data.Persistence;
+using Dernek.Data.Tenancy;
+using Dernek.Domain.Entities;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Dernek.Tests;
+
+/// <summary>
+/// Multitenant query filter + auth dogrulamasi (Sqlite in-memory; model provider-bagimsiz).
+/// Ayni DbContext orneginde TenantContext degistirildiginde filtrenin guncel degeri okudugu da test edilir.
+/// </summary>
+public class TenantIsolationTests : IDisposable
+{
+    private readonly SqliteConnection _connection;
+    private readonly Tenant _t1 = new() { Code = "ASSOC-01", Name = "Hallet", Slug = "hallet", City = "İstanbul" };
+    private readonly Tenant _t2 = new() { Code = "ASSOC-02", Name = "Anadolu", Slug = "anadolu", City = "Ankara" };
+
+    public TenantIsolationTests()
+    {
+        _connection = new SqliteConnection("Data Source=:memory:");
+        _connection.Open();
+        using var db = CreateContext(new TenantContext());
+        db.Database.EnsureCreated();
+        db.Tenants.AddRange(_t1, _t2);
+        db.Members.AddRange(
+            new Member { TenantId = _t1.Id, Code = "UYE-1", FullName = "Hallet Üyesi", Email = "a@hallet.org" },
+            new Member { TenantId = _t1.Id, Code = "UYE-2", FullName = "Hallet Üyesi 2", Email = "b@hallet.org" },
+            new Member { TenantId = _t2.Id, Code = "UYE-1", FullName = "Anadolu Üyesi", Email = "a@anadolu.org" });
+        db.Users.AddRange(
+            new AppUser { Code = "USR-1", Email = "admin@hallet.org", PasswordHash = PasswordHasher.Hash("sifre1"), FullName = "Hallet Admin", Role = UserRole.TenantAdmin, TenantId = _t1.Id },
+            new AppUser { Code = "USR-2", Email = "super@hallet.org", PasswordHash = PasswordHasher.Hash("sifre2"), FullName = "Süper", Role = UserRole.PlatformAdmin, TenantId = null });
+        db.SaveChanges();
+    }
+
+    private DernekDbContext CreateContext(ITenantContext tenantContext)
+    {
+        var options = new DbContextOptionsBuilder<DernekDbContext>()
+            .UseSqlite(_connection)
+            .Options;
+        return new DernekDbContext(options, tenantContext);
+    }
+
+    [Fact]
+    public async Task TenantContext_FiltersMembersPerTenant()
+    {
+        var ctx1 = new TenantContext(); ctx1.Set(_t1.Id, "hallet", "Hallet");
+        using var db1 = CreateContext(ctx1);
+        var m1 = await db1.Members.AsNoTracking().ToListAsync();
+        Assert.Equal(2, m1.Count);
+        Assert.All(m1, m => Assert.Equal(_t1.Id, m.TenantId));
+
+        var ctx2 = new TenantContext(); ctx2.Set(_t2.Id, "anadolu", "Anadolu");
+        using var db2 = CreateContext(ctx2);
+        var m2 = await db2.Members.AsNoTracking().ToListAsync();
+        Assert.Single(m2);
+        Assert.Equal(_t2.Id, m2[0].TenantId);
+    }
+
+    [Fact]
+    public async Task PlatformAdmin_NullTenant_SeesAll()
+    {
+        using var db = CreateContext(new TenantContext());
+        Assert.Equal(3, await db.Members.AsNoTracking().CountAsync());
+    }
+
+    [Fact]
+    public async Task SameContext_TenantSwitch_ChangesFilter()
+    {
+        var ctx = new TenantContext(); ctx.Set(_t1.Id, "hallet", "Hallet");
+        using var db = CreateContext(ctx);
+        Assert.Equal(2, await db.Members.AsNoTracking().CountAsync());
+
+        ctx.Set(_t2.Id, "anadolu", "Anadolu");
+        Assert.Equal(1, await db.Members.AsNoTracking().CountAsync());
+    }
+
+    [Fact]
+    public async Task AuthService_TenantLogin_WrongTenantFails()
+    {
+        var ctx = new TenantContext();
+        using var db = CreateContext(ctx);
+        var auth = new AuthService(db);
+
+        Assert.NotNull(await auth.LoginTenantAsync(_t1.Id, "admin@hallet.org", "sifre1", UserRole.TenantAdmin));
+        Assert.Null(await auth.LoginTenantAsync(_t2.Id, "admin@hallet.org", "sifre1", UserRole.TenantAdmin));
+        Assert.Null(await auth.LoginTenantAsync(_t1.Id, "admin@hallet.org", "yanlis", UserRole.TenantAdmin));
+        Assert.NotNull(await auth.LoginPlatformAdminAsync("super@hallet.org", "sifre2"));
+        Assert.Null(await auth.LoginPlatformAdminAsync("admin@hallet.org", "sifre1"));
+    }
+
+    public void Dispose() => _connection.Dispose();
+}

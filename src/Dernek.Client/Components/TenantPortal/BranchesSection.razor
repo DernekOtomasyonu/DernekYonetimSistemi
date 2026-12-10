@@ -1,0 +1,88 @@
+@inject IMemberService MemberService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Üye & Şube" Title="Şube & Temsilcilikler" Subtitle="Genel merkez, yurt içi şubeler ve uluslararası ülke ofisleri.">
+    <Actions><UiButton Variant="Primary" Icon="add" OnClick="OpenBranch">Yeni Şube</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiGrid TItem="Branch" Schema="GridSchemas.Branches" Title="Şubeler" Icon="account_balance" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Şube, şehir veya sorumlu ara...">
+    <RowTemplate Context="b">
+        <td><b>@b.Name</b><br /><span class="muted small">@b.City · @b.Country</span></td>
+        <td>@DisplayNames.Of(b.Type)</td>
+        <td>@b.Manager</td>
+        <td class="num">@b.MemberCount.ToString("N0")</td>
+        <td class="num">@UiFormat.MoneyTry(b.MonthlyBudgetTry)</td>
+        <td><UiProgress Value="@(b.MonthlyBudgetTry == 0 ? 0 : (int)Math.Min(100, b.MemberCount))" /></td>
+        <td><StatusBadge Text="@DisplayNames.Of(b.Status)" /></td>
+    </RowTemplate>
+</UiGrid>
+
+<UiDialog Visible="@_open" Title="Yeni Şube Kaydı" Icon="account_balance" Wide="true" OnClose="CloseBranch" ShowDefaultFooter="false">
+    <UiAlert Text="@_formError" IsError="true" />
+    <div class="form-row">
+        <UiTextField Label="Şube Adı" Required="true" @bind-Value="_name" Disabled="@_saving" />
+        <UiSelect Label="Şube Türü" Items="EnumSelect.Of<BranchType>()" @bind-Value="_type" Disabled="@_saving" />
+        <UiTextField Label="Ülke" Required="true" @bind-Value="_country" Disabled="@_saving" />
+        <UiTextField Label="Şehir" Required="true" @bind-Value="_city" Disabled="@_saving" />
+        <UiTextField Label="Sorumlu" @bind-Value="_manager" Disabled="@_saving" />
+        <UiTextField Label="Aylık Bütçe (TL)" Type="number" @bind-Value="_budget" Disabled="@_saving" />
+        <UiSelect Label="Durum" Items="EnumSelect.Of<BranchStatus>()" @bind-Value="_status" Disabled="@_saving" />
+    </div>
+    <div class="ui-dialog-foot" style="border:0;padding:0">
+        <UiButton Variant="Text" Disabled="@_saving" OnClick="CloseBranch">Vazgeç</UiButton>
+        <UiButton Variant="Primary" Icon="save" Disabled="@_saving" OnClick="SaveBranchAsync">@(_saving ? "Kaydediliyor…" : "Şubeyi Kaydet")</UiButton>
+    </div>
+</UiDialog>
+
+@code {
+    private List<Branch> _branches = [];
+    private string _query = "", _error = "", _message = "", _formError = "";
+    private bool _open, _saving;
+    private string _name = "", _country = "Türkiye", _city = "", _manager = "", _budget = "0";
+    private string _type = nameof(BranchType.Branch), _status = nameof(BranchStatus.Active);
+
+    private void OpenBranch()
+    {
+        _name = _city = _manager = _formError = "";
+        _country = "Türkiye"; _budget = "0";
+        _type = nameof(BranchType.Branch); _status = nameof(BranchStatus.Active);
+        _open = true;
+    }
+
+    private void CloseBranch() { if (!_saving) _open = false; }
+
+    private async Task SaveBranchAsync()
+    {
+        if (_saving) return;
+        _saving = true; _formError = "";
+        try
+        {
+            const System.Globalization.NumberStyles styles = System.Globalization.NumberStyles.AllowDecimalPoint | System.Globalization.NumberStyles.AllowLeadingSign;
+            if (!decimal.TryParse(_budget, styles, System.Globalization.CultureInfo.InvariantCulture, out var budget)
+                && !decimal.TryParse(_budget, styles, System.Globalization.CultureInfo.GetCultureInfo("tr-TR"), out budget))
+                throw new InvalidOperationException("Geçerli bir bütçe giriniz.");
+            await TenantInit.ApplyAsync();
+            await MemberService.AddBranchAsync(new NewBranchDto(_name, _country, _city, EnumSelect.Parse<BranchType>(_type), _manager, budget, EnumSelect.Parse<BranchStatus>(_status)));
+            _open = false; _query = ""; _message = "Şube başarıyla kaydedildi.";
+            await ReloadAsync();
+        }
+        catch (Exception ex) { _formError = ex.Message; }
+        finally { _saving = false; }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInit.ApplyAsync();
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try { _branches = await MemberService.ListBranchesAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private IEnumerable<Branch> Filtered => _branches.Where(b => ErpLogic.ContainsTr(b.Name, _query) || ErpLogic.ContainsTr(b.City, _query) || ErpLogic.ContainsTr(b.Manager, _query));
+}

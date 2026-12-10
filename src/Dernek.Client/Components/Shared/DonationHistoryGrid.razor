@@ -1,0 +1,20 @@
+<UiGrid TItem="Donation" Schema="GridSchemas.Donations" Title="@Title" Icon="receipt_long" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı, proje, makbuz veya kaydeden ara..." EmptyTitle="Bağış kaydı yok">
+    <RowTemplate Context="d">
+        <td><b>@d.DonorName</b>@if (Donor.IsLegacyPlaceholder(d.DonorName)) { <br /><span class="small muted">Eski yer tutucu kayıt</span> }</td>
+        <td>@(d.DonorType ?? "Bilinmiyor")</td>
+        <td>@d.Campaign<br /><span class="muted small">@(d.FundingMode is null ? "" : DisplayNames.Of(d.FundingMode.Value))</span></td>
+        <td>@DisplayNames.Of(d.Channel)</td>
+        <td><StatusBadge Text="@DisplayNames.Of(d.Restriction)" /></td>
+        <td class="num">@UiFormat.Money(d.Amount, d.Currency)</td>
+        <td>@UiFormat.Date(d.Date)</td>
+        <td><span class="muted">@d.ReceiptNo</span>@if (d.OfficialReceiptNumber is not null) { <br /><span>Harici belge: @d.OfficialReceiptNumber</span> }</td>
+        <td>@(d.RecordedByName ?? "Bilinmiyor")@if (d.RecordedByName is not null) { <br /><span class="muted small">@d.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span> }</td>
+        <td><StatusBadge Text="@DisplayNames.Of(d.Status)" /></td>
+    </RowTemplate>
+</UiGrid>
+@code {
+    [Parameter] public string Title { get; set; } = "Bağış İşlemleri";
+    [Parameter] public IEnumerable<Donation> Items { get; set; } = [];
+    private string _query = "";
+    private IEnumerable<Donation> Filtered => Items.Where(i => ErpLogic.ContainsTr(i.DonorName, _query) || ErpLogic.ContainsTr(i.DonorType, _query) || ErpLogic.ContainsTr(i.Campaign, _query) || ErpLogic.ContainsTr(i.ReceiptNo, _query) || ErpLogic.ContainsTr(i.RecordedByName, _query));
+}

@@ -1,0 +1,152 @@
+@inject IDigitalEnterpriseService Service
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Kurumsal & Ayarlar" Title="@Module.Label" Subtitle="@Module.ShortDesc">
+    <Actions>@if (Slug == "productivity") { <UiButton Variant="Primary" Icon="add" OnClick="() => OpenTask(DateTime.Today)">Yeni Görev</UiButton> }</Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+
+@if (Slug == "accounting")
+{
+    <div class="record-form-grid">
+        <UiTextField Label="Başlangıç tarihi" Type="date" @bind-Value="_periodStart" />
+        <UiTextField Label="Bitiş tarihi" Type="date" @bind-Value="_periodEnd" />
+        <UiSwitch Label="Eski doğrulanmamış kayıtları ayrıca göster" @bind-Value="_includeLegacy" />
+    </div>
+    <div class="kpi-grid">
+        <KpiCard Title="Dönem Borç Toplamı" Icon="payments" Value="@UiFormat.MoneyTry(VerifiedLedger.Sum(x => x.DebitTry))" />
+        <KpiCard Title="Dönem Alacak Toplamı" Icon="account_balance" Value="@UiFormat.MoneyTry(VerifiedLedger.Sum(x => x.CreditTry))" />
+        <KpiCard Title="Denge Farkı" Icon="balance" Value="@UiFormat.MoneyTry(VerifiedLedger.Sum(x => x.DebitTry - x.CreditTry))" />
+    </div>
+    <UiGrid TItem="TrialBalanceRow" Schema="@TrialSchema" Title="Dahili Dönem Mizanı" Icon="calculate" Items="@TrialBalance">
+        <RowTemplate Context="t"><td>@t.Account</td><td>@t.Name</td><td class="num">@UiFormat.MoneyTry(t.Debit)</td><td class="num">@UiFormat.MoneyTry(t.Credit)</td><td class="num">@UiFormat.MoneyTry(Math.Max(0, t.Debit - t.Credit))</td><td class="num">@UiFormat.MoneyTry(Math.Max(0, t.Credit - t.Debit))</td></RowTemplate>
+    </UiGrid>
+    <small>Bu rapor ödeme kanıtı ile oluşturulan dahili fişleri içerir; resmî hesap planına göre mali müşavir kontrolü gerektirir.</small>
+    <UiGrid TItem="LedgerEntry" Schema="GridSchemas.Ledger" Title="Dahili Muhasebe Fişleri" Icon="calculate" Items="@PeriodLedger" EmptyTitle="Kayıt yok">
+        <RowTemplate Context="l">
+            <td><b>@l.VoucherNo</b></td>
+            <td>@UiFormat.Date(l.Date)</td>
+            <td>@l.AccountCode · @l.AccountName</td>
+            <td>@DisplayNames.Of(l.FundType)</td>
+            <td class="num">@UiFormat.MoneyTry(l.DebitTry)</td>
+            <td class="num">@UiFormat.MoneyTry(l.CreditTry)</td>
+            <td><StatusBadge Text="@(l.CashflowEntryId.HasValue ? "Dahili fiş" : "Eski kayıt")" /></td>
+        </RowTemplate>
+    </UiGrid>
+}
+else if (Slug == "crm")
+{
+    <div class="row mt"><UiButton Variant="Outlined" Icon="video_library" Href="/association/modules/telegram-videos">Telegram Video Gelen Kutusu</UiButton></div>
+    <UiGrid TItem="CrmContact" Schema="GridSchemas.Crm" Title="Partner Hunisi" Icon="hub" Items="@_crm" EmptyTitle="Kayıt yok">
+        <RowTemplate Context="c">
+            <td><b>@c.ContactName</b>@if(c.TelegramUserId.HasValue){<br/><small>Telegram · @c.TelegramUsername</small><br/><a href="@($"/association/modules/telegram-videos?contact={c.Id}")">Videoları</a>}</td>
+            <td>@c.Organization</td>
+            <td><StatusBadge Text="@DisplayNames.Of(c.Stage)" /></td>
+            <td>@c.Owner</td>
+            <td class="num">@UiFormat.MoneyTry(c.EstimatedValueTry)</td>
+            <td>@UiFormat.Date(c.NextFollowUp)</td>
+        </RowTemplate>
+    </UiGrid>
+}
+else if (Slug == "integrations")
+{
+    <UiCard Title="Bağlantılar" Icon="extension" Flush="true">
+        @foreach (var i in _integrations)
+        {
+            <div class="listrow">
+                <span class="avatar"><UiIcon Name="extension" /></span>
+                <div style="flex:1;min-width:12rem">
+                    <div style="font-weight:500">@i.Name</div>
+                    <div class="small muted">@DisplayNames.Of(i.Category) · @i.Description</div>
+                    <div class="small muted">@i.EndpointHint · Servis bağlantısı doğrulanmadı</div>
+                </div>
+                <StatusBadge Text="Entegrasyon kurulmadı" />
+            </div>
+        }
+        @if (_integrations.Count == 0) { <div class="ui-empty">Entegrasyon yok</div> }
+    </UiCard>
+}
+else
+{
+    <ProductivityCalendar Tasks="@_tasks" NewTask="OpenTask" ToggleTask="ToggleTaskAsync" />
+    <UiCard Title="İş Akışları" Icon="checklist" Flush="true">
+        @foreach (var t in _tasks)
+        {
+            <div class="listrow">
+                <UiSwitch Label="@($"{t.Title} tamamlandı")" HideLabel="true" Value="@t.Completed" ValueChanged="() => ToggleTaskAsync(t.Id)" />
+                <div style="flex:1;min-width:12rem">
+                    <div style="@(t.Completed ? "text-decoration:line-through" : "font-weight:500")">@t.Title</div>
+                    <div class="small muted">@t.Workflow · @t.Assignee · @UiFormat.Date(t.DueDate)</div>
+                </div>
+                <StatusBadge Text="@DisplayNames.Of(t.Priority)" />
+            </div>
+        }
+        @if (_tasks.Count == 0) { <div class="ui-empty">Görev yok</div> }
+    </UiCard>
+    <UiDialog Visible="_taskOpen" Title="Yeni Görev" Icon="checklist" OnClose="() => _taskOpen = false" ShowDefaultFooter="false">
+        <UiTextField Label="Görev Başlığı" @bind-Value="_taskTitle" />
+        <UiTextField Label="İş Akışı" @bind-Value="_taskWorkflow" />
+        <UiTextField Label="Sorumlu" @bind-Value="_taskAssignee" />
+        <div class="ui-field"><label for="task-date">Son tarih</label><input id="task-date" type="date" @bind="_taskDueDate" /></div>
+        <div class="ui-field"><label for="task-priority">Öncelik</label><select id="task-priority" @bind="_taskPriority"><option value="@TaskPriority.Normal">Normal</option><option value="@TaskPriority.High">Yüksek</option></select></div>
+        @if (!string.IsNullOrEmpty(_taskError)) { <div class="err" role="alert">@_taskError</div> }
+        <div class="ui-dialog-foot" style="border:0;padding:0">
+            <UiButton Variant="Text" OnClick="() => _taskOpen = false">Vazgeç</UiButton>
+            <UiButton Variant="Primary" Icon="save" OnClick="AddTaskAsync">Ekle</UiButton>
+        </div>
+    </UiDialog>
+}
+
+@code {
+    [Parameter] public string Slug { get; set; } = "accounting";
+    private ModuleCatalogItem Module => ModuleCatalog.ById(Slug);
+
+    private List<LedgerEntry> _ledger = [];
+    private bool _includeLegacy;
+    private string _periodStart = new DateTime(DateTime.Today.Year, 1, 1).ToString("yyyy-MM-dd"), _periodEnd = DateTime.Today.ToString("yyyy-MM-dd");
+    private IEnumerable<LedgerEntry> PeriodLedger => _ledger.Where(x => (_includeLegacy || x.CashflowEntryId.HasValue) && (!DateTime.TryParse(_periodStart, out var a) || x.Date.Date >= a.Date) && (!DateTime.TryParse(_periodEnd, out var b) || x.Date.Date <= b.Date));
+    private IEnumerable<LedgerEntry> VerifiedLedger => PeriodLedger.Where(x => x.CashflowEntryId.HasValue);
+    private sealed record TrialBalanceRow(string Account, string Name, decimal Debit, decimal Credit);
+    private IEnumerable<TrialBalanceRow> TrialBalance => VerifiedLedger.GroupBy(x => new { x.AccountCode, x.AccountName }).Select(g => new TrialBalanceRow(g.Key.AccountCode, g.Key.AccountName, g.Sum(x => x.DebitTry), g.Sum(x => x.CreditTry)));
+    private static UiGridSchema<TrialBalanceRow> TrialSchema { get; } = new(x => (x.Account, x.Name), [new("Hesap", x => x.Account, x => x.Account),new("Ad", x => x.Name, x => x.Name),new("Borç", x => x.Debit, x => x.Debit, true),new("Alacak", x => x.Credit, x => x.Credit, true),new("Borç bakiye", x => Math.Max(0, x.Debit-x.Credit), x => Math.Max(0, x.Debit-x.Credit), true),new("Alacak bakiye", x => Math.Max(0, x.Credit-x.Debit), x => Math.Max(0, x.Credit-x.Debit), true)]);
+    private List<CrmContact> _crm = [];
+    private List<IntegrationItem> _integrations = [];
+    private List<ProductivityTask> _tasks = [];
+    private bool _taskOpen;
+    private DateTime _taskDueDate = DateTime.Today;
+    private TaskPriority _taskPriority = TaskPriority.Normal;
+    private string _taskAssignee = "", _taskError = "";
+    private void OpenTask(DateTime date) { _taskDueDate = date; _taskTitle = _taskWorkflow = _taskAssignee = _taskError = ""; _taskPriority = TaskPriority.Normal; _taskOpen = true; }
+    private string _taskTitle = "", _taskWorkflow = "", _error = "", _message = "";
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try
+        {
+            _ledger = await Service.ListLedgerAsync();
+            _crm = await Service.ListCrmAsync();
+            _integrations = await Service.ListIntegrationsAsync();
+            _tasks = await Service.ListTasksAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task ToggleIntegrationAsync(Guid id) { await Service.ToggleIntegrationAsync(id); await ReloadAsync(); }
+    private async Task ToggleTaskAsync(Guid id) { try { await Service.ToggleTaskAsync(id); await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task AddTaskAsync()
+    {
+        _taskError = "";
+        try
+        {
+            await Service.AddTaskAsync(_taskTitle, _taskWorkflow, _taskDueDate, _taskAssignee, _taskPriority);
+            _taskOpen = false;
+            _message = "Görev eklendi.";
+            await ReloadAsync();
+        }
+        catch (Exception ex) { _taskError = ex.Message; }
+    }
+}

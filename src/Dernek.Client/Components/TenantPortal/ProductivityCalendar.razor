@@ -1,0 +1,157 @@
+@using System.Globalization
+
+<section class="calendar-panel" aria-label="Görev takvimi">
+    <header class="calendar-toolbar">
+        <div class="calendar-toolbar-title"><UiIcon Name="calendar_month" /><strong>Görev Takvimi</strong></div>
+        <div class="calendar-views" aria-label="Takvim görünümü">
+            @foreach (var view in Views)
+            {
+                <button type="button" aria-pressed="@(_view == view.Key ? "true" : "false")" @onclick="() => SetView(view.Key)">@view.Label</button>
+            }
+        </div>
+    </header>
+    <div class="calendar-navigation">
+        <div class="calendar-navigation-actions">
+            <button type="button" class="calendar-icon-button" aria-label="Önceki dönem" @onclick="() => Move(-1)"><UiIcon Name="chevron_left" /></button>
+            <button type="button" class="calendar-icon-button" aria-label="Sonraki dönem" @onclick="() => Move(1)"><UiIcon Name="chevron_right" /></button>
+            <button type="button" class="calendar-today-button" @onclick="Today">Bugün</button>
+        </div>
+        <h2 aria-live="polite">@PeriodTitle</h2>
+        <button type="button" class="calendar-add-button" @onclick="() => NewTask.InvokeAsync(_date)"><UiIcon Name="add" /> Görev ekle</button>
+    </div>
+    @if (_view == CalendarView.Year)
+    {
+        <div class="calendar-year">
+            @foreach (var month in Enumerable.Range(1, 12))
+            {
+                var first = new DateTime(_date.Year, month, 1);
+                <section class="calendar-mini-month">
+                    <button type="button" class="calendar-month-title" @onclick="() => OpenMonth(first)">@first.ToString("MMMM", Turkish) <span>@MonthCount(first)</span></button>
+                    <div class="calendar-mini-grid">
+                        @foreach (var day in Weekdays) { <span class="calendar-mini-weekday">@day[..1]</span> }
+                        @foreach (var day in MonthDays(first))
+                        {
+                            var items = ForDate(day);
+                            if (day.Month != month) { <span class="calendar-mini-outside"></span> }
+                            else
+                            {
+                                <button type="button" title="@($"{day:dd.MM.yyyy} · {items.Count} görev")" aria-label="@($"{day:dd.MM.yyyy}, {items.Count} görev")" class="calendar-mini-day @(day == TodayDate ? "is-today" : "")" @onclick="() => OpenDay(day)">
+                                    @day.Day @if (items.Count > 0) { <span class="calendar-mini-dot"></span> }
+                                </button>
+                            }
+                        }
+                    </div>
+                </section>
+            }
+        </div>
+    }
+    else if (_view == CalendarView.Day)
+    {
+        <div class="calendar-day-agenda">
+            <div class="calendar-agenda-heading"><span class="calendar-date-circle">@_date.Day</span><div><strong>@_date.ToString("dddd", Turkish)</strong><div class="small muted">@ForDate(_date).Count görev</div></div></div>
+            @if (ForDate(_date).Count == 0)
+            {
+                <div class="calendar-empty"><UiIcon Name="event_available" /><p>Bu tarihte planlanmış görev yok.</p><button type="button" class="calendar-add-button" @onclick="() => NewTask.InvokeAsync(_date)">Görev ekle</button></div>
+            }
+            @foreach (var task in ForDate(_date))
+            {
+                <button type="button" class="calendar-agenda-task @TaskClass(task)" @onclick="() => SelectTask(task)"><UiIcon Name="@(task.Completed ? "check_circle" : "schedule")" /><span><strong>@task.Title</strong><small>@task.Workflow · @task.Assignee</small></span><span class="calendar-task-priority">@DisplayNames.Of(task.Priority)</span></button>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="calendar-scroll">
+            <div class="calendar-week-head">
+                @foreach (var day in Weekdays) { <div>@day</div> }
+            </div>
+            <div class="calendar-days @(_view == CalendarView.Week ? "calendar-week" : "calendar-month")">
+                @foreach (var day in VisibleDays)
+                {
+                    var tasks = ForDate(day);
+                    <div class="calendar-cell @(day == TodayDate ? "is-today" : "") @(_view == CalendarView.Month && day.Month != _date.Month ? "is-outside" : "")">
+                        <div class="calendar-cell-head">
+                            <button type="button" class="calendar-day-number" aria-label="@($"{day:dd.MM.yyyy} günlük görünüm")" @onclick="() => OpenDay(day)">@day.Day</button>
+                            <button type="button" class="calendar-cell-add" aria-label="@($"{day:dd.MM.yyyy} görev ekle")" @onclick="() => NewTask.InvokeAsync(day)"><UiIcon Name="add" /></button>
+                        </div>
+                        @foreach (var task in tasks.Take(_view == CalendarView.Month ? 3 : int.MaxValue))
+                        {
+                            <button type="button" title="@task.Title" class="calendar-event @TaskClass(task)" @onclick="() => SelectTask(task)"><span class="calendar-event-dot"></span><span>@task.Title</span></button>
+                        }
+                        @if (_view == CalendarView.Month && tasks.Count > 3)
+                        {
+                            <button type="button" class="calendar-more" @onclick="() => OpenDay(day)">+@(tasks.Count - 3) görev</button>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    }
+    <footer class="calendar-footer">
+        <span><i class="calendar-legend-dot"></i> Planlanan</span><span><i class="calendar-legend-dot high"></i> Yüksek öncelik</span><span><i class="calendar-legend-dot completed"></i> Tamamlanan</span>
+        <span class="calendar-period-count">@PeriodTasks.Count() görev</span>
+    </footer>
+</section>
+
+<UiDialog Visible="@(_selectedTask is not null)" Title="Görev Ayrıntıları" Icon="event_note" OnClose="CloseTask" ShowDefaultFooter="false">
+    @if (_selectedTask is { } task)
+    {
+        <h3>@task.Title</h3>
+        <p class="muted">@task.Workflow</p>
+        <div class="calendar-detail-list"><span>Tarih</span><strong>@task.DueDate.ToString("dd MMMM yyyy", Turkish)</strong><span>Sorumlu</span><strong>@task.Assignee</strong><span>Öncelik</span><strong>@DisplayNames.Of(task.Priority)</strong><span>Durum</span><strong>@(task.Completed ? "Tamamlandı" : "Bekliyor")</strong></div>
+        <div class="ui-dialog-foot" style="border:0;padding:12px 0 0"><UiButton Variant="Text" OnClick="CloseTask">Kapat</UiButton><UiButton Variant="Primary" Icon="check" OnClick="ToggleSelectedAsync">@(task.Completed ? "Yeniden aç" : "Tamamla")</UiButton></div>
+    }
+</UiDialog>
+
+@code {
+    [Parameter] public IReadOnlyList<ProductivityTask> Tasks { get; set; } = [];
+    [Parameter] public EventCallback<DateTime> NewTask { get; set; }
+    [Parameter] public EventCallback<Guid> ToggleTask { get; set; }
+    private static readonly CultureInfo Turkish = CultureInfo.GetCultureInfo("tr-TR");
+    private static DateTime TodayDate => DateTime.Today;
+    private DateTime _date = TodayDate;
+    private CalendarView _view = CalendarView.Month;
+    private ProductivityTask? _selectedTask;
+    private Dictionary<DateTime, List<ProductivityTask>> _byDate = [];
+    // Takvimin zaman aralığı: günlük, haftalık, aylık ve yıllık.
+    private enum CalendarView { Day, Week, Month, Year }
+    private static readonly (CalendarView Key, string Label)[] Views = [(CalendarView.Day, "Gün"), (CalendarView.Week, "Hafta"), (CalendarView.Month, "Ay"), (CalendarView.Year, "Yıl")];
+    private static readonly string[] Weekdays = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
+    protected override void OnParametersSet() => _byDate = Tasks.GroupBy(t => t.DueDate.Date).ToDictionary(g => g.Key, g => g.OrderBy(t => t.Completed).ThenBy(t => t.Priority).ThenBy(t => t.Title).ToList());
+    private static DateTime WeekStart(DateTime date) => date.Date.AddDays(-((int)date.DayOfWeek + 6) % 7);
+    private static IEnumerable<DateTime> MonthDays(DateTime date)
+    {
+        var first = new DateTime(date.Year, date.Month, 1);
+        var start = WeekStart(first);
+        var end = first.AddMonths(1);
+        var days = (int)(end - start).TotalDays;
+        return Enumerable.Range(0, ((days + 6) / 7) * 7).Select(i => start.AddDays(i));
+    }
+    private IEnumerable<DateTime> VisibleDays => _view == CalendarView.Week ? Enumerable.Range(0, 7).Select(i => WeekStart(_date).AddDays(i)) : MonthDays(_date);
+    private List<ProductivityTask> ForDate(DateTime date) => _byDate.TryGetValue(date.Date, out var list) ? list : [];
+    private int MonthCount(DateTime month) => Tasks.Count(t => t.DueDate.Year == month.Year && t.DueDate.Month == month.Month);
+    private (DateTime Start, DateTime End) Period => _view switch
+    {
+        CalendarView.Day => (_date.Date, _date.Date.AddDays(1)),
+        CalendarView.Week => (WeekStart(_date), WeekStart(_date).AddDays(7)),
+        CalendarView.Month => (new DateTime(_date.Year, _date.Month, 1), new DateTime(_date.Year, _date.Month, 1).AddMonths(1)),
+        _ => (new DateTime(_date.Year, 1, 1), new DateTime(_date.Year + 1, 1, 1))
+    };
+    private IEnumerable<ProductivityTask> PeriodTasks => Tasks.Where(t => t.DueDate.Date >= Period.Start && t.DueDate.Date < Period.End);
+    private string PeriodTitle => _view switch
+    {
+        CalendarView.Day => _date.ToString("dd MMMM yyyy", Turkish),
+        CalendarView.Week => $"{WeekStart(_date).ToString("dd MMM", Turkish)} – {WeekStart(_date).AddDays(6).ToString("dd MMM yyyy", Turkish)}",
+        CalendarView.Month => _date.ToString("MMMM yyyy", Turkish),
+        _ => _date.Year.ToString(Turkish)
+    };
+    private void SetView(CalendarView view) => _view = view;
+    private void Today() => _date = TodayDate;
+    private void Move(int direction) => _date = _view switch { CalendarView.Day => _date.AddDays(direction), CalendarView.Week => _date.AddDays(direction * 7), CalendarView.Month => _date.AddMonths(direction), _ => _date.AddYears(direction) };
+    private void OpenDay(DateTime date) { _date = date; _view = CalendarView.Day; }
+    private void OpenMonth(DateTime date) { _date = date; _view = CalendarView.Month; }
+    private static string TaskClass(ProductivityTask task) => task.Completed ? "is-completed" : task.Priority == TaskPriority.High ? "is-high" : "";
+    private void SelectTask(ProductivityTask task) => _selectedTask = task;
+    private void CloseTask() => _selectedTask = null;
+    private async Task ToggleSelectedAsync() { if (_selectedTask is { } task) { await ToggleTask.InvokeAsync(task.Id); CloseTask(); } }
+}

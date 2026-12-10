@@ -1,0 +1,29 @@
+@* Dijital uye karti: QR benzeri desen kod'dan deterministik uretilir. Uye portali + uye detayi ortak kullanir. *@
+<div class="qr-card">
+    <div class="row">
+        <div style="flex:1;min-width:10rem">
+            <div class="small" style="opacity:.85">DİJİTAL ÜYE KARTI</div>
+            <div style="font-size:1.25rem;font-weight:500;margin:.3rem 0">@Member.FullName</div>
+            <div class="small" style="opacity:.9">@Member.Code · @DisplayNames.Of(Member.MemberType)</div>
+            <div class="small" style="opacity:.9">@Member.Branch</div>
+            <div class="mt"><StatusBadge Text="@DisplayNames.Of(Member.DuesStatus)" /></div>
+        </div>
+        <div class="qr-grid" aria-label="Üye QR kodu">
+            @foreach (var on in Cells) { <i class="@(on ? "on" : "")"></i> }
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Member Member { get; set; } = new();
+
+    private IReadOnlyList<bool> Cells
+    {
+        get
+        {
+            var seed = (Member.Code + Member.FullName).Sum(c => (int)c);
+            var rnd = new Random(seed * 31 + 7);
+            return Enumerable.Range(0, 81).Select(_ => rnd.Next(2) == 0).ToList();
+        }
+    }
+}

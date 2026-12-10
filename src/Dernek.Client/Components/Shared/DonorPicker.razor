@@ -1,0 +1,37 @@
+<div class="donor-picker">
+    <div class="form-row">
+        <UiTextField Label="Bağışçı ara" Placeholder="Ad, kurum veya sicil no" @bind-Value="_query" Disabled="@Disabled" />
+        <UiSelect Label="Bağışçı türü" Items="@TypeOptions" Value="@_type" ValueChanged="ChangeTypeAsync" Disabled="@Disabled" />
+    </div>
+    <UiSelect Label="Bağışçı" Items="@DonorOptions" Value="@Value" ValueChanged="ValueChanged" Disabled="@Disabled" Required="true" />
+    @if (Selected is { } donor)
+    {
+        <div class="donor-picker-selected"><UiIcon Name="@(donor.Type == "Bireysel" ? "person" : "business")" /><span><strong>@donor.Name</strong><small>@donor.Type · @donor.Code</small></span></div>
+    }
+    else if (EligibleDonors.Count() == 0)
+    {
+        <p class="small muted">Önce <a href="@AppRoutes.AssociationModulePath("members-donors")">bağışçı sicilinden yeni kayıt oluşturun.</a></p>
+    }
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<Donor> Donors { get; set; } = [];
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    private string _query = "", _type = "";
+    private IEnumerable<Donor> EligibleDonors => Donors.Where(d => !Donor.IsLegacyPlaceholder(d.Name));
+    private Donor? Selected => EligibleDonors.FirstOrDefault(d => d.Id.ToString() == Value);
+    private IEnumerable<UiSelect.SelectItem> TypeOptions => new[] { new UiSelect.SelectItem("", "Tümü") }
+        .Concat(EligibleDonors.Select(d => d.Type).Distinct().Order().Select(type => new UiSelect.SelectItem(type, type)));
+    private IEnumerable<UiSelect.SelectItem> DonorOptions =>
+        new[] { new UiSelect.SelectItem("", "Bağışçı seçiniz") }.Concat(EligibleDonors.Where(d =>
+            d.Id.ToString() == Value || ((_type == "" || d.Type == _type) &&
+            (ErpLogic.ContainsTr(d.Name, _query) || ErpLogic.ContainsTr(d.Code, _query))))
+            .OrderBy(d => d.Name).Select(d => new UiSelect.SelectItem(d.Id.ToString(), $"{d.Name} — {d.Type} ({d.Code})")));
+    private async Task ChangeTypeAsync(string type)
+    {
+        _type = type;
+        if (Selected is { } donor && type != "" && donor.Type != type) await ValueChanged.InvokeAsync("");
+    }
+}

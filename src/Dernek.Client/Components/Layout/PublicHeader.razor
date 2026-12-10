@@ -1,0 +1,10 @@
+@* Landing + login sayfalarinin ortak ust cubugu (Material app bar). *@
+<header class="ui-toolbar">
+    <span class="brand">Hallet</span>
+    <span style="flex:1"></span>
+    <nav class="row" aria-label="Girişler">
+        <UiButton Variant="Text" Href="@AppRoutes.AdminLogin">Admin</UiButton>
+        <UiButton Variant="Text" Href="@AppRoutes.AssociationLogin">Dernek</UiButton>
+        <UiButton Variant="Primary" Href="@AppRoutes.MemberLogin">Üye Girişi</UiButton>
+    </nav>
+</header>

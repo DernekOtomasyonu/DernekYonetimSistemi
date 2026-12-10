@@ -1,0 +1,117 @@
+@using global::Dernek.Client.Services
+@inject TenantContextInitializer TenantInit
+@inject NavigationManager Nav
+
+@* Tek portal iskeleti: Material toolbar + navigation drawer + mobil bottom tab bar.
+   Admin / Dernek / Üye portalları farkli nav icerigiyle AYNI bileşeni kullanir. *@
+<div class="ui-portal @(CompactNavigation ? "ui-portal--compact" : "")">
+    <aside id="portal-navigation" class="ui-drawer">
+        <div class="ui-drawer-head">
+            <div class="row">
+                <Avatar Name="@DisplayName" />
+                <div style="min-width:0">
+                    <div class="t" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">@DisplayName</div>
+                    <div class="s">@RoleLabel</div>
+                </div>
+                <span style="flex:1"></span>
+                <button type="button" class="ui-icon-btn" data-menu-close aria-label="Menüyü kapat"><UiIcon Name="close" /></button>
+            </div>
+            <div class="s mt" style="margin-top:.5rem">@WorkspaceTitle</div>
+        </div>
+        <nav class="ui-nav" aria-label="Portal menüsü">
+            @if (CompactNavigation)
+            {
+                @foreach (var item in NavItems.Where(n => string.IsNullOrEmpty(n.Group) && n.Href != AppRoutes.AssociationSettings))
+                {
+                    <a href="@item.Href" class="@(IsActive(item.Href) ? "active" : "")" aria-current="@(IsActive(item.Href) ? "page" : null)"><UiIcon Name="@item.Icon" /><span>@item.Label</span></a>
+                }
+                <div class="ui-nav-separator"></div>
+                @foreach (var group in NavItems.Where(n => !string.IsNullOrEmpty(n.Group)).GroupBy(n => n.Group))
+                {
+                    <details class="ui-nav-section" @key="group.Key" open="@group.Any(n => IsActive(n.Href))">
+                        <summary><span>@group.Key</span><UiIcon Name="expand_more" /></summary>
+                        <div class="ui-nav-section-items">
+                            @foreach (var item in group)
+                            {
+                                <a href="@item.Href" class="@(IsActive(item.Href) ? "active" : "")" aria-current="@(IsActive(item.Href) ? "page" : null)"><UiIcon Name="@item.Icon" /><span>@item.Label</span></a>
+                            }
+                        </div>
+                    </details>
+                }
+                <div class="ui-nav-separator"></div>
+                @foreach (var item in NavItems.Where(n => n.Href == AppRoutes.AssociationSettings))
+                {
+                    <a href="@item.Href" class="@(IsActive(item.Href) ? "active" : "")" aria-current="@(IsActive(item.Href) ? "page" : null)"><UiIcon Name="@item.Icon" /><span>@item.Label</span></a>
+                }
+            }
+            else
+            {
+            @foreach (var group in NavItems.GroupBy(n => n.Group ?? "", StringComparer.OrdinalIgnoreCase))
+            {
+                @if (!string.IsNullOrEmpty(group.Key)) { <div class="group">@group.Key</div> }
+                @foreach (var item in group)
+                {
+                    <a href="@item.Href" class="@(IsActive(item.Href) ? "active" : "")">
+                        <UiIcon Name="@item.Icon" /><span>@item.Label</span>
+                        @if (!string.IsNullOrEmpty(item.Badge)) { <span class="badge ui-badge">@item.Badge</span> }
+                    </a>
+                }
+            }
+            }
+        </nav>
+        <div class="ui-drawer-foot">
+            <div>Hallet · Dernek Otomasyonu</div>
+            <a href="/auth/logout" data-enhance-nav="false" class="ui-btn ui-btn--sm"><UiIcon Name="logout" /> Çıkış Yap</a>
+        </div>
+    </aside>
+
+    <button type="button" class="ui-menu-backdrop" data-menu-close aria-label="Menüyü kapat" tabindex="-1"></button>
+    <div class="ui-main">
+        <header class="ui-toolbar">
+            <button type="button" class="ui-icon-btn" data-menu-toggle aria-label="Menüyü aç veya kapat" aria-controls="portal-navigation" aria-expanded="false"><UiIcon Name="menu" /></button>
+            <span class="brand">Hallet</span>
+            <span class="ws-title">· @WorkspaceTitle</span>
+            <span class="spacer"></span>
+            @ToolbarActions
+            <a class="ui-icon-btn" data-enhance-nav="false" href="/auth/logout" aria-label="Çıkış"><UiIcon Name="logout" /></a>
+        </header>
+        <main class="ui-content">@ChildContent</main>
+        <nav class="ui-tabbar" aria-label="Hızlı menü">
+            @foreach (var item in NavItems.Take(5))
+            {
+                <a href="@item.Href" class="@(IsActive(item.Href) ? "active" : "")"><UiIcon Name="@item.Icon" /><span>@item.Label</span></a>
+            }
+        </nav>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool CompactNavigation { get; set; }
+    [Parameter] public string WorkspaceTitle { get; set; } = "";
+    [Parameter] public string RoleLabel { get; set; } = "";
+    [Parameter] public string? UserName { get; set; }
+    [Parameter] public IReadOnlyList<PortalNavItem> NavItems { get; set; } = [];
+    [Parameter] public RenderFragment? ToolbarActions { get; set; }
+    [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+
+    private PortalUserInfo? _user;
+    private string DisplayName => UserName ?? _user?.Name ?? "Kullanıcı";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = await TenantInit.ApplyAsync();
+    }
+
+    private bool IsActive(string href)
+    {
+        var current = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/');
+        var target = ("/" + href.Trim('/')).TrimEnd('/');
+        if (target.Length == 0) target = "";
+        var cur = current.TrimEnd('/');
+        if (target == "") return cur == "";
+        return cur.Equals(target, StringComparison.OrdinalIgnoreCase) ||
+            (target == AppRoutes.AssociationSettings && cur.StartsWith(target + "/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    public sealed record PortalNavItem(string Href, string Label, string Icon, string? Group = null, string? Badge = null);
+}

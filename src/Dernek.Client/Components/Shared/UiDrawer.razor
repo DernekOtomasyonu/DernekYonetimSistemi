@@ -1,0 +1,21 @@
+@if (Open)
+{
+    <div class="ui-overlay" style="justify-content:flex-end;padding:0" @onclick="OnClose">
+        <aside class="ui-drawer-panel" @onclick:stopPropagation="true" aria-label="@Title">
+            <div class="ui-dialog-head">
+                <span class="t">@Title</span>
+                <button type="button" class="ui-dialog-close" @onclick="OnClose" aria-label="Kapat" title="Kapat"><UiIcon Name="close" /></button>
+            </div>
+            @if (!string.IsNullOrEmpty(Subtitle)) { <div style="padding:.6rem 1.25rem;color:var(--ui-text2);border-bottom:1px solid var(--ui-divider)" class="small">@Subtitle</div> }
+            <div class="ui-dialog-body" style="flex:1">@ChildContent</div>
+        </aside>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Subtitle { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+}

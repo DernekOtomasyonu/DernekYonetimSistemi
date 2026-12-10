@@ -1,0 +1,82 @@
+using Dernek.Common.Enums;
+
+namespace Dernek.Domain.Entities;
+
+public class QurbaniRecord : TenantEntity
+{
+    public string DonorName { get; set; } = "";
+    public string DonorPhone { get; set; } = "";
+    public QurbaniPeriod Period { get; set; }
+    public QurbaniType QurbaniType { get; set; }
+    public string Country { get; set; } = "";
+    public string Region { get; set; } = "";
+    public int Shares { get; set; }
+    public decimal AmountTry { get; set; }
+    public CurrencyCode Currency { get; set; } = CurrencyCode.TRY;
+    public DateTime SlaughterDate { get; set; }
+    public SlaughterStatus SlaughterStatus { get; set; } = SlaughterStatus.Planned;
+    public MediaStatus MediaStatus { get; set; } = MediaStatus.Awaiting;
+    public string MediaTitle { get; set; } = "";
+    public string MediaVideoDuration { get; set; } = "";
+    public int MediaPhotoCount { get; set; }
+    public string? MediaSentAtLabel { get; set; }
+    public string FieldTeam { get; set; } = "";
+    public string CertificateNo { get; set; } = "";
+    public Guid? MemberId { get; set; }
+}
+
+public class SocialAidTracking : TenantEntity
+{
+    public AidKind AidKind { get; set; }
+    public string BeneficiaryOrGroup { get; set; } = "";
+    public string ProgramName { get; set; } = "";
+    public string Country { get; set; } = "";
+    public string Region { get; set; } = "";
+    public string QuantityOrAmountLabel { get; set; } = "";
+    public decimal AmountTry { get; set; }
+    public DateTime DeliveredDate { get; set; }
+    public string Caseworker { get; set; } = "";
+    public string ReceiptNo { get; set; } = "";
+    public ProofStatus ProofStatus { get; set; } = ProofStatus.PendingApproval;
+}
+
+public class CashAid : TenantEntity
+{
+    public string BeneficiaryName { get; set; } = "";
+    public int HouseholdSize { get; set; }
+    public CashAidProgram AidProgram { get; set; }
+    public string City { get; set; } = "";
+    public string? Country { get; set; }
+    public string? Region { get; set; }
+    public decimal AmountTry { get; set; }
+    public CashAidFrequency Frequency { get; set; } = CashAidFrequency.OneTime;
+    public string Caseworker { get; set; } = "";
+    public CashAidStatus Status { get; set; } = CashAidStatus.PendingApproval;
+}
+
+public class InKindInventory : TenantEntity
+{
+    public string ItemName { get; set; } = "";
+    public string Warehouse { get; set; } = "";
+    public string? Country { get; set; }
+    public string? Region { get; set; }
+    public InventoryCategory Category { get; set; }
+    public int StockQty { get; set; }
+    public string Unit { get; set; } = "adet";
+    public int ReservedQty { get; set; }
+    public string LotCode { get; set; } = "";
+    public DateTime ExpiryDate { get; set; }
+    public InventoryStatus Status { get; set; } = InventoryStatus.Sufficient;
+}
+
+public class SustainableProgram : TenantEntity
+{
+    public string Title { get; set; } = "";
+    public string? Country { get; set; }
+    public string Region { get; set; } = "";
+    public SustainableModel Model { get; set; }
+    public int BeneficiaryCount { get; set; }
+    public decimal MonthlyCommitmentTry { get; set; }
+    public int FundedPct { get; set; }
+    public SustainableStatus Status { get; set; } = SustainableStatus.Active;
+}

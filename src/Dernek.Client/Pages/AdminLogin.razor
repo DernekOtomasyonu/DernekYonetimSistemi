@@ -1,0 +1,9 @@
+@page "/admin/login"
+@attribute [ExcludeFromInteractiveRouting]
+@inject NavigationManager Nav
+
+<LoginForm Role="UserRole.PlatformAdmin" Error="@Error" DemoEmail="superadmin@hallet.org.tr" />
+
+@code {
+    private string Error => Nav.Uri.Contains("error=1") ? "E-posta veya şifre hatalı. Tekrar deneyin." : "";
+}

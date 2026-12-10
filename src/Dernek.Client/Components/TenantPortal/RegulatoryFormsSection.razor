@@ -1,0 +1,58 @@
+@inject RegulatoryFormService Service
+@inject ComplianceService Compliance
+@inject TenantContextInitializer TenantInit
+<PageHeader Title="Beyanname ve Bildirim Hazırlığı" Subtitle="Kaynaklı veri föyleri, eksik alanların belgeli tamamlanması, CSV çıktısı ve harici gönderim kanıtı.">
+    <Actions><UiButton Variant="Primary" Icon="add" OnClick='()=>Open("create")'>Hazırlık Föyü Oluştur</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" /><UiAlert Text="@_message" />
+<UiGrid TItem="RegulatoryForm" Schema="@FormSchema" Items="@_forms" Title="Hazırlık Föyleri" Icon="description">
+    <RowTemplate Context="f"><td>@Label(f.Kind)</td><td>@f.Year</td><td>@f.SubjectReference</td><td>@StatusLabel(f.Status)</td><td>@f.ExternalSubmissionReference</td><td><UiButton Small="true" Variant="Text" OnClick="()=>SelectAsync(f)">Alanlar</UiButton></td></RowTemplate>
+</UiGrid>
+@if(_selected is { } form)
+{
+    <UiCard Title="@Label(form.Kind)">
+        <p>Bu çıktı resmî formun yerine geçmez. <a href="@form.SourceUrl" target="_blank" rel="noopener noreferrer">Resmî kaynak</a> üzerinden son hâlini kontrol ediniz.</p>
+        <div class="row">@if(form.Status==RegulatoryFormStatus.Draft){<UiButton Variant="Outlined" OnClick='()=>Open("review")'>İncele</UiButton>}
+            @if(form.Status==RegulatoryFormStatus.Reviewed){<UiButton Variant="Outlined" OnClick='()=>Open("submission")'>Harici Gönderim Kaydet</UiButton>}</div>
+    </UiCard>
+    <UiGrid TItem="RegulatoryFormField" Schema="@FieldSchema" Items="@_fields" Title="Hazırlık Alanları (CSV Aktar)" Icon="list_alt">
+        <RowTemplate Context="f"><td>@f.Label</td><td><span class="@(f.Value==null?"muted":"")">@(f.Value==null?"Doldurulmadı":ArticleContent.PlainText(f.Value))</span></td><td>@f.Provenance</td><td>@if(f.IsManual && form.Status==RegulatoryFormStatus.Draft){<UiButton Small="true" Variant="Text" OnClick="()=>OpenField(f)">Doldur</UiButton>}</td></RowTemplate>
+    </UiGrid>
+}
+<RecordFormDialog Visible="@_open" Title="@DialogTitle" Icon="description" SaveLabel="Kaydet" Error="@_error" Saving="@_saving" OnClose="()=>_open=false" OnSave="SaveAsync">
+    <RecordFormSection Title="İşlem bilgileri" Icon="description">
+        @if(_mode=="create")
+        {
+            <UiSelect Label="Föy türü" Items="@Kinds" @bind-Value="_kind" /><UiTextField Label="Dönem yılı" Type="number" @bind-Value="_year" />
+            @if(_kind is not ("AnnualDeclaration" or "OperatingAccounts")){<UiTextField Label="İlgili üye / toplantı / bağış kodu" @bind-Value="_reference" Required="true" />}
+        }
+        else if(_mode=="field"){<UiRichTextEditor Label="@(_field?.Label??"Alan")" @bind-Value="_value" />}
+        else if(_mode=="submission"){<UiTextField Label="Resmî gönderim referansı" @bind-Value="_reference" Required="true"/><UiTextField Label="Gönderim tarihi" Type="date" @bind-Value="_date"/>}
+        else{<p>Resmî form ile hazırlık föyünü karşılaştırıp eksik ve eski hareketleri kontrol ediniz. Farklı yönetici incelemesi gerekir.</p>}
+        @if(_mode!="create"){<UiSelect Label="Arşivdeki dayanak belge" Items="@Files" @bind-Value="_evidence" Required="true"/>}
+    </RecordFormSection>
+</RecordFormDialog>
+@code{
+    private List<RegulatoryForm> _forms=[];private List<RegulatoryFormField> _fields=[];private List<ComplianceService.EvidenceInfo> _files=[];
+    private RegulatoryForm? _selected;private RegulatoryFormField? _field;private bool _open,_saving;
+    private string _error="",_message="",_mode="",_kind="AnnualDeclaration",_year=DateTime.Today.Year.ToString(),_reference="",_evidence="",_date="",_value="";
+    private string DialogTitle=>_mode switch{"create"=>"Hazırlık Föyü","field"=>"Manuel Alan","review"=>"Yetkili İncelemesi",_=>"Harici Gönderim Kanıtı"};
+    private static string Label(RegulatoryFormKind k)=>k switch{RegulatoryFormKind.AnnualDeclaration=>"EK-21 Beyanname hazırlığı",RegulatoryFormKind.OperatingAccounts=>"EK-16 İşletme hesabı hazırlığı",RegulatoryFormKind.MembershipChange=>"Üye değişikliği",RegulatoryFormKind.GovernanceChange=>"Organ değişikliği",_=>"Yurt dışı yardım"};
+    private static string StatusLabel(RegulatoryFormStatus s)=>s switch{RegulatoryFormStatus.Draft=>"Taslak",RegulatoryFormStatus.Reviewed=>"İncelendi",_=>"Harici gönderim kayıtlı"};
+    private static IEnumerable<UiSelect.SelectItem> Kinds=>Enum.GetValues<RegulatoryFormKind>().Select(k=>new UiSelect.SelectItem(k.ToString(),Label(k)));
+    private IEnumerable<UiSelect.SelectItem> Files=>new[]{new UiSelect.SelectItem("","Belge seçiniz")}.Concat(_files.Select(f=>new UiSelect.SelectItem(f.Id.ToString(),f.Title)));
+    private static UiGridSchema<RegulatoryForm> FormSchema{get;}=new(f=>f.Id,[new("Tür",f=>Label(f.Kind),f=>Label(f.Kind)),new("Dönem",f=>f.Year,f=>f.Year),new("Referans",f=>f.SubjectReference,f=>f.SubjectReference),new("Durum",f=>StatusLabel(f.Status),f=>StatusLabel(f.Status)),new("Gönderim",f=>f.ExternalSubmissionReference,f=>f.ExternalSubmissionReference),new("İşlem",null,null,Action:true)]);
+    private static UiGridSchema<RegulatoryFormField> FieldSchema{get;}=new(f=>f.Id,[new("Alan",f=>f.Label,f=>f.Label),new("Değer",f=>ArticleContent.PlainText(f.Value),f=>ArticleContent.PlainText(f.Value)),new("Kaynak",f=>f.Provenance,f=>f.Provenance),new("İşlem",null,null,Action:true)]);
+    protected override async Task OnInitializedAsync(){await TenantInit.ApplyAsync();await ReloadAsync();}
+    private async Task ReloadAsync(){try{_forms=await Service.ListAsync();_files=await Compliance.ListEvidenceAsync();if(_selected!=null)await SelectAsync(_forms.Single(f=>f.Id==_selected.Id));}catch(Exception ex){_error=ex.Message;}}
+    private async Task SelectAsync(RegulatoryForm f){try{_selected=f;_fields=await Service.FieldsAsync(f.Id);}catch(Exception ex){_error=ex.Message;}}
+    private void Open(string mode){_mode=mode;_error=_reference=_evidence=_value="";_date=DateTime.Today.ToString("yyyy-MM-dd");_open=true;}
+    private void OpenField(RegulatoryFormField f){Open("field");_field=f;_value=f.Value??"";_evidence=f.EvidenceDocumentId?.ToString()??"";}
+    private async Task SaveAsync(){if(_saving)return;_saving=true;try{
+        if(_mode=="create")await Service.CreateAsync(Enum.Parse<RegulatoryFormKind>(_kind),int.Parse(_year),_reference);
+        else if(_mode=="field"&&_field!=null)await Service.SetManualFieldAsync(_field.Id,_value,Guid.Parse(_evidence));
+        else if(_mode=="review"&&_selected!=null)await Service.ReviewAsync(_selected.Id,Guid.Parse(_evidence));
+        else if(_mode=="submission"&&_selected!=null)await Service.RecordSubmissionAsync(_selected.Id,_reference,DateTime.Parse(_date),Guid.Parse(_evidence));
+        _open=false;_message="Kayıt tamamlandı.";await ReloadAsync();
+    }catch(Exception ex){_error=ex.Message;}finally{_saving=false;}}
+}

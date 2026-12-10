@@ -1,0 +1,31 @@
+@inject TelegramService Service
+@inject TenantContextInitializer TenantInit
+@inject global::Dernek.Data.Tenancy.ITenantContext Tenant
+
+<UiAlert Text="@_error" IsError="true" /><UiAlert Text="@_message" />
+<UiSettingsGroup Title="Telegram Bot" Footer="Token şifrelenerek yalnız sunucuda saklanır. Mevcut token hiçbir zaman gösterilmez.">
+    <UiSettingsRow Title="Bağlantı" Description="@(_settings?.HasToken==true?$"@{_settings.Username} · doğrulandı":"Henüz bot bağlanmadı")" Icon="send" Tone="blue">
+        <Trailing><StatusBadge Text="@(_settings?.HasToken==true?"Bağlı":"Kurulum gerekli")" /></Trailing>
+    </UiSettingsRow>
+    <div class="record-form-section">
+        <UiTextField Label="Bot token" Type="password" Placeholder="@(_settings?.HasToken==true?"Değiştirmek için yeni token girin":"BotFather token")" @bind-Value="_token" Disabled="@_busy" />
+        <UiSwitch Label="Telegram video yüklemeleri etkin" @bind-Value="_enabled" Disabled="@_busy" />
+    </div>
+</UiSettingsGroup>
+<UiSettingsGroup Title="Mini App" Footer="Telegram menüsü için internete açık HTTPS adresi gereklidir.">
+    <div class="record-form-section">
+        <UiTextField Label="Mini App HTTPS adresi" Placeholder="@($"https://alanadiniz/telegram/{Tenant.TenantSlug}")" @bind-Value="_url" Disabled="@_busy" />
+        <UiTextField Label="Bot menü düğmesi" @bind-Value="_menu" Disabled="@_busy" />
+        <small>Mini App yolu: /telegram/@Tenant.TenantSlug</small>
+        <div class="row mt"><UiButton Variant="Primary" Icon="save" OnClick="SaveAsync" Disabled="@_busy">Kaydet ve Botu Doğrula</UiButton><UiButton Variant="Outlined" Icon="link" OnClick="ConnectAsync" Disabled="@(_busy||_settings?.HasToken!=true||string.IsNullOrEmpty(_settings.MiniAppUrl))">Telegram Menüsünü Bağla</UiButton></div>
+    </div>
+    <UiSettingsRow Title="Menü durumu" Description="@(_settings?.MenuConfiguredAtUtc.HasValue==true?"Telegram Bot API tarafından yapılandırıldı":"Henüz bağlanmadı")" Icon="smartphone" Tone="purple" />
+    <UiSettingsRow Title="Gelen videolar" Description="Video ve gönderen CRM kayıtları" Icon="video_library" Tone="blue" Href="/association/modules/telegram-videos" />
+</UiSettingsGroup>
+@code{
+    private TelegramService.SettingsView? _settings;private string _token="",_url="",_menu="Video Gönder",_error="",_message="";private bool _enabled=true,_busy;
+    protected override async Task OnInitializedAsync(){await TenantInit.ApplyAsync();await ReloadAsync();}
+    private async Task ReloadAsync(){try{_settings=await Service.GetSettingsAsync();_url=_settings.MiniAppUrl;_menu=_settings.MenuText;_enabled=_settings.HasToken?_settings.Enabled:true;}catch(Exception ex){_error=ex.Message;}}
+    private async Task SaveAsync(){if(_busy)return;_busy=true;_error="";try{await Service.SaveSettingsAsync(_token,_url,_menu,_enabled);_message="Telegram ayarları kaydedildi.";await ReloadAsync();}catch(Exception ex){_error=ex.Message;}finally{_token="";_busy=false;}}
+    private async Task ConnectAsync(){if(_busy)return;_busy=true;_error="";try{await Service.ConnectMenuAsync();_message="Telegram Mini App menüsü bağlandı.";await ReloadAsync();}catch(Exception ex){_error=ex.Message;}finally{_busy=false;}}
+}

@@ -1,0 +1,39 @@
+@inject IAdminService AdminService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Platform Admin" Title="Tüm Bağış Hareketleri" Subtitle="Dernek ayrımı olmadan bağış işlemleri, makbuzlar, ödeme kanalları ve mutabakat durumları." />
+<UiAlert Text="@_error" IsError="true" />
+<UiGrid TItem="GlobalDonationItem" Schema="GridSchemas.GlobalDonations" Title="Bağış Makbuzları" Icon="receipt_long" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı, dernek, kampanya veya makbuz ara...">
+    <ToolbarActions>
+        <UiSelect Label="Durum" Value="@_status" ValueChanged="v => _status = v" Items="@StatusOptions" />
+    </ToolbarActions>
+    <RowTemplate Context="row">
+        <td><b>@row.Donation.DonorName</b><br /><span class="muted small">@row.Donation.ReceiptNo</span></td>
+        <td>@(row.Donation.DonorType ?? "Bilinmiyor")</td>
+        <td>@row.TenantName</td>
+        <td>@row.Donation.Campaign</td>
+        <td>@UiFormat.Date(row.Donation.Date)</td>
+        <td>@DisplayNames.Of(row.Donation.Channel)</td>
+        <td class="num">@UiFormat.Money(row.Donation.Amount, row.Donation.Currency)</td>
+        <td>@(row.Donation.RecordedByName ?? "Bilinmiyor")</td>
+        <td><StatusBadge Text="@DisplayNames.Of(row.Donation.Status)" /></td>
+    </RowTemplate>
+</UiGrid>
+
+@code {
+    private List<GlobalDonationItem> _donations = [];
+    private string _query = "", _error = "", _status = "";
+    private static IEnumerable<UiSelect.SelectItem> StatusOptions =>
+        new[] { new UiSelect.SelectItem("", "Tümü") }.Concat(EnumSelect.Of<DonationStatus>());
+    private IEnumerable<GlobalDonationItem> Filtered => _donations.Where(d =>
+        (_status == "" || d.Donation.Status.ToString() == _status) &&
+        (ErpLogic.ContainsTr(d.Donation.DonorName, _query) || ErpLogic.ContainsTr(d.TenantName, _query) ||
+         ErpLogic.ContainsTr(d.Donation.RecordedByName, _query) || ErpLogic.ContainsTr(d.Donation.DonorType, _query) || ErpLogic.ContainsTr(d.Donation.Campaign, _query) || ErpLogic.ContainsTr(d.Donation.ReceiptNo, _query)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInit.ApplyAsync();
+        try { _donations = await AdminService.ListGlobalDonationsAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

@@ -1,0 +1,43 @@
+@inject IAidService AidService
+@inject TenantContextInitializer TenantInit
+@inject ComplianceService Compliance
+
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Nakdi Yardımlar" Subtitle="İhtiyaç sahibi hane incelemeleri, burs ve acil nakdi destek onayları.">
+    <Actions><UiButton Variant="Primary" Icon="payments" OnClick='() => (Actions?.OpenQuickAction("cashaid") ?? Task.CompletedTask)'>Yeni Yardım Dosyası</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiGrid TItem="CashAid" Schema="GridSchemas.CashAids" Title="Yardım Dosyaları" Icon="payments" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Yararlanıcı veya şehir ara..." EmptyTitle="Dosya yok">
+    <RowTemplate Context="a">
+        <td><b>@a.BeneficiaryName</b><br /><span class="muted small">@a.Code</span></td>
+        <td>@DisplayNames.Of(a.AidProgram)</td>
+        <td>@a.HouseholdSize kişi</td>
+        <td>@a.City<br /><span class="small muted">@a.Country @a.Region</span></td>
+        <td class="num">@UiFormat.MoneyTry(a.AmountTry)</td>
+        <td>@DisplayNames.Of(a.Frequency)</td>
+        <td>@a.Caseworker</td>
+        <td><StatusBadge Text="@DisplayNames.Of(a.Status)" /></td>
+        <td style="text-align:right">@if (a.Status == CashAidStatus.PendingApproval) { <UiButton Variant="Tonal" Small="true" Icon="check" OnClick="() => OpenApprovalAsync(a.Id)">Ödeme İncelemesi</UiButton> }</td>
+    </RowTemplate>
+</UiGrid>
+
+<RecordFormDialog Visible="@_approval.HasValue" Title="Yardım Ödeme İncelemesi" Icon="payments" SaveLabel="Finansa Gönder" OnClose="() => _approval = null" OnSave="ApproveAsync" Error="@_error">
+    <UiSelect Label="Arşivdeki yardım belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+    <small>Belge arşivinden yüklenen kanıt ile ödeme incelemesi açılır. Finans teyidi olmadan ödendi sayılmaz.</small>
+</RecordFormDialog>
+@code {
+    private Guid? _approval;
+    private string _evidence = "";
+    private List<ComplianceService.EvidenceInfo> _files = [];
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_files.Select(f => new UiSelect.SelectItem(f.Id.ToString(), f.Title)));
+    private async Task OpenApprovalAsync(Guid id) { try { _files = await Compliance.ListEvidenceAsync(); _approval = id; _evidence = ""; } catch (Exception ex) { _error = ex.Message; } }
+
+    [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
+    private List<CashAid> _items = [];
+    private string _query = "", _error = "", _message = "";
+    private IEnumerable<CashAid> Filtered => _items.Where(i => ErpLogic.ContainsTr(i.BeneficiaryName, _query) || ErpLogic.ContainsTr(i.City, _query) || ErpLogic.ContainsTr(i.Country, _query) || ErpLogic.ContainsTr(i.Region, _query));
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync() { _error = ""; try { _items = await AidService.ListCashAidsAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task ApproveAsync() { try { if (_approval is Guid id) await AidService.ApproveCashAidAsync(id, Guid.Parse(_evidence)); _approval = null; _message = "Yardım finans incelemesine gönderildi."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+}

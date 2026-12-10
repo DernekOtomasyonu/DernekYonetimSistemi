@@ -1,0 +1,35 @@
+@using System.Reflection
+<Router AppAssembly="typeof(Dernek.Client.Services.TenantContextInitializer).Assembly" AdditionalAssemblies="@(new Assembly[] { typeof(Program).Assembly })">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Components.EmptyLayout)">
+            <NotAuthorized>
+                <div class="login-wrap">
+                    <UiCard Title="Yetkisiz Erişim" Icon="lock">
+                        <p class="muted">Bu sayfayı görmek için giriş yapmanız gerekiyor.</p>
+                        <div class="row">
+                            <UiButton Variant="Primary" Href="@AppRoutes.AdminLogin">Admin Girişi</UiButton>
+                            <UiButton Variant="Outlined" Href="@AppRoutes.AssociationLogin">Dernek Girişi</UiButton>
+                            <UiButton Variant="Text" Href="@AppRoutes.MemberLogin">Üye Girişi</UiButton>
+                        </div>
+                    </UiCard>
+                </div>
+            </NotAuthorized>
+            <Authorizing>
+                <div style="padding:2rem" class="muted">Yetki denetleniyor...</div>
+            </Authorizing>
+        </AuthorizeRouteView>
+    </Found>
+    <NotFound>
+        <PageTitle>Sayfa bulunamadı - Hallet</PageTitle>
+        <div class="login-wrap">
+            <UiCard Title="404" Icon="search_off">
+                <p class="muted">Aradığınız sayfa bulunamadı.</p>
+                <UiButton Variant="Primary" Href="/">Ana Sayfa</UiButton>
+            </UiCard>
+        </div>
+    </NotFound>
+</Router>
+
+@code {
+    private static Assembly ClientAssembly => typeof(Dernek.Client.Services.TenantContextInitializer).Assembly;
+}

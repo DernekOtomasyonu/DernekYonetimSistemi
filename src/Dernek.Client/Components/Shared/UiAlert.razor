@@ -1,0 +1,12 @@
+@if (!string.IsNullOrWhiteSpace(Text))
+{
+    <div @key="(Text, IsError)" class="ui-toast @(IsError ? "ui-toast--error" : "")" role="@(IsError ? "alert" : "status")" data-ui-toast data-toast-error="@(IsError ? "true" : "false")">
+        <UiIcon Name="@(IsError ? "error" : "check_circle")" />
+        <div class="ui-toast-message"><strong>@(IsError ? "İşlem başarısız" : "Bilgilendirme")</strong><span>@Text</span></div>
+        <button type="button" class="ui-toast-close" data-toast-close aria-label="Bildirimi kapat"><UiIcon Name="close" /></button>
+    </div>
+}
+@code {
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public bool IsError { get; set; }
+}

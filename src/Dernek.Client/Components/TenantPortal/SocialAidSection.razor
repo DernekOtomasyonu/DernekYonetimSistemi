@@ -1,0 +1,28 @@
+@inject IAidService AidService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Sosyal Yardımlar & Takip" Subtitle="Yapılan sosyal yardımların ülke/bölge bazlı teslimat ve makbuz takibi." />
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiGrid TItem="SocialAidTracking" Schema="GridSchemas.SocialAids" Title="Teslimat Takibi" Icon="handshake" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Yararlanıcı, program veya ülke ara..." EmptyTitle="Kayıt yok">
+    <RowTemplate Context="s">
+        <td><b>@s.BeneficiaryOrGroup</b><br /><span class="muted small">@s.ReceiptNo</span></td>
+        <td>@s.ProgramName<br /><span class="muted small">@DisplayNames.Of(s.AidKind)</span></td>
+        <td>@s.Country · @s.Region</td>
+        <td>@s.QuantityOrAmountLabel<br /><span class="muted small">@UiFormat.MoneyTry(s.AmountTry)</span></td>
+        <td>@UiFormat.Date(s.DeliveredDate)</td>
+        <td>@s.Caseworker</td>
+        <td><StatusBadge Text="@DisplayNames.Of(s.ProofStatus)" /></td>
+        <td style="text-align:right">@if (s.ProofStatus != ProofStatus.Delivered) { <UiButton Variant="Tonal" Small="true" Icon="check" OnClick="() => ConfirmAsync(s.Id)">Teslim Onayla</UiButton> }</td>
+    </RowTemplate>
+</UiGrid>
+
+@code {
+    private List<SocialAidTracking> _records = [];
+    private string _query = "", _error = "", _message = "";
+    private IEnumerable<SocialAidTracking> Filtered => _records.Where(r => ErpLogic.ContainsTr(r.BeneficiaryOrGroup, _query) || ErpLogic.ContainsTr(r.ProgramName, _query) || ErpLogic.ContainsTr(r.Country, _query));
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync() { _error = ""; try { _records = await AidService.ListSocialAidAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task ConfirmAsync(Guid id) { await AidService.ConfirmSocialAidAsync(id); _message = "Teslimat kanıtı onaylandı."; await ReloadAsync(); }
+}

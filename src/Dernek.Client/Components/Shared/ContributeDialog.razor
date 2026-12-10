@@ -1,0 +1,56 @@
+@* Project, campaign and member contribution dialog. Staff must select a registered donor. *@
+<UiDialog Visible="Visible" Title="@Title" Icon="volunteer_activism" OnClose="OnClose" ShowDefaultFooter="false">
+    <UiAlert Text="@_error" IsError="true" />
+    @if (!string.IsNullOrWhiteSpace(Subtitle)) { <p class="muted small" style="margin-top:0">@Subtitle</p> }
+    @if (RequireDonor)
+    {
+        <DonorPicker Donors="@Donors" @bind-Value="_donorId" Disabled="@_saving" />
+        <UiSelect Label="Ödeme kanalı" @bind-Value="_channel" Items="EnumSelect.Of<DonationChannel>()" Disabled="@_saving" />
+    }
+    <UiTextField Label="Tutar (TRY)" Type="number" @bind-Value="_amount" Disabled="@_saving" />
+    <div class="ui-field">
+        <label>Finansman modu</label>
+        <UiSegmented Value="@_mode" ValueChanged="v => _mode = v"
+            Options="@([new UiSegmented.Option(nameof(FundingMode.Fixed), "Sabit"), new UiSegmented.Option(nameof(FundingMode.Flexible), "Esnek")])" />
+        <div class="help">Sabit: paket bazlı taahhüt · Esnek: açık tutarlı bağış</div>
+    </div>
+    <div class="ui-dialog-foot" style="border:0;padding:0;margin-top:.5rem">
+        <UiButton Variant="Text" Disabled="@_saving" OnClick="OnClose">Vazgeç</UiButton>
+        <UiButton Variant="Primary" Icon="paid" Disabled="@(_saving || (RequireDonor && !Guid.TryParse(_donorId, out _)))" OnClick="ConfirmAsync">@(_saving ? "Kaydediliyor…" : "Bağışı Kaydet")</UiButton>
+    </div>
+</UiDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = "Bağış Yap";
+    [Parameter] public string Subtitle { get; set; } = "";
+    [Parameter] public bool RequireDonor { get; set; }
+    [Parameter] public IReadOnlyList<Donor> Donors { get; set; } = [];
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<ContributionInput> OnConfirm { get; set; }
+    public sealed record ContributionInput(decimal AmountTry, FundingMode Mode, Guid? DonorId, DonationChannel Channel);
+    private string _amount = "", _mode = nameof(FundingMode.Flexible), _donorId = "", _channel = nameof(DonationChannel.BankTransfer), _error = "";
+    private bool _wasVisible, _saving;
+
+    protected override void OnParametersSet()
+    {
+        if (Visible && !_wasVisible) { _error = _amount = _donorId = ""; _mode = nameof(FundingMode.Flexible); _channel = nameof(DonationChannel.BankTransfer); }
+        _wasVisible = Visible;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (_saving) return;
+        _error = "";
+        const System.Globalization.NumberStyles styles = System.Globalization.NumberStyles.AllowDecimalPoint | System.Globalization.NumberStyles.AllowLeadingSign;
+        if ((!decimal.TryParse(_amount, styles, System.Globalization.CultureInfo.InvariantCulture, out var amount)
+             && !decimal.TryParse(_amount, styles, System.Globalization.CultureInfo.GetCultureInfo("tr-TR"), out amount)) || amount <= 0)
+        { _error = "Geçerli bir pozitif tutar giriniz."; return; }
+        Guid? donorId = Guid.TryParse(_donorId, out var id) ? id : null;
+        if (RequireDonor && !Donors.Any(d => d.Id == donorId)) { _error = "Bağışçı sicilinden bir kayıt seçiniz."; return; }
+        _saving = true;
+        try { await OnConfirm.InvokeAsync(new ContributionInput(amount, EnumSelect.Parse<FundingMode>(_mode), donorId, EnumSelect.Parse<DonationChannel>(_channel))); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _saving = false; }
+    }
+}

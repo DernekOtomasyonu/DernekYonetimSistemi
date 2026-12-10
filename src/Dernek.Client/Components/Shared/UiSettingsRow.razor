@@ -1,0 +1,32 @@
+@if (!string.IsNullOrEmpty(Href))
+{
+    <a href="@Href" class="settings-row settings-row-link">
+        @RowContent
+        <UiIcon Name="chevron_right" />
+    </a>
+}
+else
+{
+    <div class="settings-row">@RowContent</div>
+}
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Description { get; set; } = "";
+    [Parameter] public string Icon { get; set; } = "";
+    [Parameter] public string Tone { get; set; } = "slate";
+    [Parameter] public string Href { get; set; } = "";
+    [Parameter] public RenderFragment? Trailing { get; set; }
+
+    private RenderFragment RowContent => @<text>
+        @if (!string.IsNullOrEmpty(Icon))
+        {
+            <span class="settings-row-icon tone-@Tone"><UiIcon Name="@Icon" /></span>
+        }
+        <span class="settings-row-label">
+            <span>@Title</span>
+            @if (!string.IsNullOrEmpty(Description)) { <small>@Description</small> }
+        </span>
+        @if (Trailing is not null) { <span class="settings-row-value">@Trailing</span> }
+    </text>;
+}

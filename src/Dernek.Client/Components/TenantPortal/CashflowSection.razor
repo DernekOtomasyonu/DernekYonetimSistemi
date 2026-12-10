@@ -1,0 +1,129 @@
+@inject IFinanceService FinanceService
+@inject TenantContextInitializer TenantInit
+@inject ComplianceService Compliance
+@inject IProjectService Projects
+
+<PageHeader Eyebrow="Üye & Şube" Title="Aidat & Nakit Akışı" Subtitle="Çoklu döviz nakit giriş-çıkış defteri ve tahsilat akışı."><Actions><UiButton Variant="Outlined" Icon="account_balance" OnClick="OpenAccountAsync">Finans Hesapları</UiButton><UiButton Variant="Primary" Icon="add" OnClick="OpenExpenseAsync">Yeni Gider</UiButton></Actions></PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+@if (_summary is not null)
+{
+    <div class="kpi-grid">
+        <KpiCard Title="Toplam Giriş" Icon="arrow_downward" Value="@UiFormat.Money(_summary.TotalIn, Currency)" AccentClass="green" />
+        <KpiCard Title="Toplam Çıkış" Icon="arrow_upward" Value="@UiFormat.Money(_summary.TotalOut, Currency)" AccentClass="red" />
+        <KpiCard Title="Net Bakiye" Icon="account_balance_wallet" Value="@UiFormat.Money(_summary.Net, Currency)" AccentClass="orange" />
+    </div>
+}
+<UiGrid TItem="CashflowEntry" Schema="GridSchemas.Cashflow" Title="Nakit Defteri" Icon="account_balance_wallet" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Açıklama veya şube ara...">
+    <RowTemplate Context="c">
+        <td>@UiFormat.Date(c.Date)</td>
+        <td><b>@c.Description</b><br /><span class="muted small">@c.Code</span></td>
+        <td>@DisplayNames.Of(c.Category)</td>
+        <td>@c.Branch</td>
+        <td class="num" style="color:@(c.Direction == FlowDirection.In ? "var(--ui-ok)" : "var(--ui-error)")">@(c.Direction == FlowDirection.In ? "+" : "-")@UiFormat.Money(c.Amount, c.Currency)</td>
+        <td><StatusBadge Text="@DisplayNames.Of(c.Status)" /></td>
+        <td style="text-align:right">@if (c.DonationId is { } linked && _donations.ContainsKey(linked)) { <UiButton Variant="Text" Small="true" Icon="receipt_long" OnClick="() => _receipt = _donations[linked]">İşlem</UiButton> } @if (c.Status == MovementStatus.Pending) { <UiButton Variant="Tonal" Small="true" Icon="check" OnClick="() => OpenApprovalAsync(c)">Onayla</UiButton> }</td>
+    </RowTemplate>
+</UiGrid>
+<UiDialog Visible="@(_receipt is not null)" Title="Bağış İşlem Kaydı" Icon="receipt_long" Wide="true" OnClose="() => _receipt = null">
+    @if (_receipt is { } donation) { <DonationHistoryGrid Items="@(new[] { donation })" /> }
+</UiDialog>
+
+<RecordFormDialog Visible="@_accountOpen" Title="Finans Hesapları" Icon="account_balance" SaveLabel="Yeni Hesap Kaydet" Error="@_error" OnClose="() => _accountOpen = false" OnSave="SaveAccountAsync">
+    @foreach (var a in _accounts) { <div class="listrow"><span class="grow">@a.Name · @a.Currency</span><small>@AccountLabel(a.Kind)</small></div> }
+    <RecordFormSection Title="Yeni hesap" Icon="add">
+        <UiTextField Label="Hesap adı" @bind-Value="_accountName" Required="true" />
+        <UiSelect Label="Hesap türü" Items="@AccountKindItems" @bind-Value="_accountKind" />
+        <UiSelect Label="Para birimi" Items="EnumSelect.Of<CurrencyCode>()" @bind-Value="_accountCurrency" />
+        @if (_accountKind != "Cash") { <UiTextField Label="Banka / ödeme kuruluşu" @bind-Value="_institution" Required="true" /><UiTextField Label="IBAN / hesap referansı (şifre değil)" @bind-Value="_identifier" Required="true" /> }
+    </RecordFormSection>
+</RecordFormDialog>
+<RecordFormDialog Visible="@_expenseOpen" Title="Belgeli Gider Kaydı" Icon="payments" SaveLabel="İncelemeye Kaydet" Error="@_error" OnClose="() => _expenseOpen = false" OnSave="SaveExpenseAsync">
+    <RecordFormSection Title="Gider ve belge" Icon="receipt_long">
+        <UiTextField Label="Açıklama" Required="true" @bind-Value="_expenseDescription" />
+        <UiTextField Label="Tutar" Type="number" Required="true" @bind-Value="_expenseAmount" />
+        <UiSelect Label="Para birimi" Items="EnumSelect.Of<CurrencyCode>()" @bind-Value="_expenseCurrency" />
+        <UiSelect Label="İlgili proje (isteğe bağlı)" Items="@ProjectItems" @bind-Value="_project" />
+        <UiSelect Label="Arşivdeki harcama belgesi" Items="@EvidenceItems" @bind-Value="_expenseEvidence" Required="true" />
+        <small>Önce Belge Arşivi bölümünden harcama belgesini yükleyiniz.</small>
+    </RecordFormSection>
+</RecordFormDialog>
+<RecordFormDialog Visible="@(_approval is not null)" Title="Ödeme Mutabakatı" Icon="account_balance" SaveLabel="Doğrulanmış Ödemeyi Onayla" Error="@_error" OnClose="() => _approval = null" OnSave="ConfirmAsync">
+    <RecordFormSection Title="Ödeme kanıtı" Icon="receipt_long" Description="Gerçek ödeme belgesini kontrol ettikten sonra hesap ve işlem referansını giriniz.">
+        <UiSelect Label="Finans hesabı" Items="@PaymentAccountItems" Required="true" @bind-Value="_account" />
+        <UiSelect Label="Arşivdeki ödeme belgesi" Items="@EvidenceItems" Required="true" @bind-Value="_paymentEvidence" />
+        @if (_approval?.DonationId.HasValue == true)
+        {
+            <UiTextField Label="Ödeme kaynağı ülkesi (bağışın hedefi değil)" Required="true" @bind-Value="_sourceCountry" />
+            @if (!DonorProfileRules.IsTurkey(_sourceCountry) && !string.IsNullOrWhiteSpace(_sourceCountry)) { <UiSelect Label="Tamamlanmış yurt dışı yardım incelemesi" Items="@ForeignNoticeItems" @bind-Value="_foreignNotice" Required="true" /><small>Mevzuat ekranında ilgili bağış koduyla bildirim kaydı oluşturunuz.</small> }
+        }
+        <UiTextField Label="Gerçek ödeme tarihi" Type="date" @bind-Value="_paymentDate" Required="true" />
+        <UiTextField Label="Dekont / işlem referansı" Required="true" @bind-Value="_reference" />
+        @if (_approval?.Currency != CurrencyCode.TRY) { <UiTextField Label="Belgeli TL karşılığı" Type="number" Required="true" @bind-Value="_tryAmount" /> }
+    </RecordFormSection>
+</RecordFormDialog>
+@code {
+    private bool _expenseOpen, _accountOpen;
+    private List<FinanceAccount> _accounts = [];
+    private List<ComplianceRecord> _notices = [];
+    private string _sourceCountry = "", _foreignNotice = "", _paymentDate = DateTime.Today.ToString("yyyy-MM-dd");
+    private IEnumerable<UiSelect.SelectItem> ForeignNoticeItems => new[] { new UiSelect.SelectItem("", "Bildirim seçin") }.Concat(_notices.Where(x => _approval?.DonationId is Guid id && _donations.TryGetValue(id, out var d) && x.SubjectReference == d.Code).Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title)));
+
+    private string _accountName = "", _accountKind = "Cash", _accountCurrency = "TRY", _institution = "", _identifier = "", _paymentEvidence = "";
+    private static string AccountLabel(FinanceAccountKind kind) => kind switch { FinanceAccountKind.Cash => "Kasa", FinanceAccountKind.Bank => "Banka", _ => "Ödeme kuruluşu" };
+    private static IEnumerable<UiSelect.SelectItem> AccountKindItems => Enum.GetValues<FinanceAccountKind>().Select(x => new UiSelect.SelectItem(x.ToString(), AccountLabel(x)));
+    private IEnumerable<UiSelect.SelectItem> PaymentAccountItems => new[] { new UiSelect.SelectItem("", "Hesap seçiniz") }.Concat(_accounts.Where(a => a.Active && a.Currency == _approval?.Currency).Select(a => new UiSelect.SelectItem(a.Id.ToString(), a.Name)));
+    private async Task OpenAccountAsync() { try { _accounts = await FinanceService.ListAccountsAsync(); _accountOpen = true; _error = ""; } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SaveAccountAsync() { try { await FinanceService.CreateAccountAsync(_accountName, Enum.Parse<FinanceAccountKind>(_accountKind), _institution, _identifier, EnumSelect.Parse<CurrencyCode>(_accountCurrency)); _accounts = await FinanceService.ListAccountsAsync(); _accountName = _institution = _identifier = _error = ""; _message = "Finans hesabı oluşturuldu."; } catch (Exception ex) { _error = ex.Message; } }
+    private string _expenseDescription = "", _expenseAmount = "", _expenseCurrency = "TRY", _project = "", _expenseEvidence = "";
+    private List<ProjectEvent> _projects = [];
+    private List<ComplianceService.EvidenceInfo> _evidence = [];
+    private IEnumerable<UiSelect.SelectItem> ProjectItems => new[] { new UiSelect.SelectItem("", "Genel gider") }.Concat(_projects.Select(p => new UiSelect.SelectItem(p.Id.ToString(), p.Title)));
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_evidence.Select(d => new UiSelect.SelectItem(d.Id.ToString(), d.Title)));
+    private async Task OpenExpenseAsync()
+    {
+        try { _projects = await Projects.ListAsync(); _evidence = await Compliance.ListEvidenceAsync(); _expenseOpen = true; _error = ""; }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+    private async Task SaveExpenseAsync()
+    {
+        try { await FinanceService.CreateExpenseAsync(_expenseDescription, RecordFormValues.Money(_expenseAmount, "Tutar"), EnumSelect.Parse<CurrencyCode>(_expenseCurrency), Guid.TryParse(_project, out var project) ? project : null, Guid.Parse(_expenseEvidence)); _expenseOpen = false; _message = "Gider kaydedildi, bağımsız onay bekliyor."; await ReloadAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+    private CashflowEntry? _approval;
+    private string _account = "", _reference = "", _tryAmount = "";
+    private async Task OpenApprovalAsync(CashflowEntry entry)
+    {
+        try { _accounts = await FinanceService.ListAccountsAsync(); _evidence = await Compliance.ListEvidenceAsync();
+            _notices = (await Compliance.ListAsync()).Where(x => x.Kind == ComplianceKind.ForeignAidNotice && x.Status == ComplianceStatus.Completed && x.ReviewOutcome == ReviewOutcome.Verified).ToList();
+            _approval = entry; _paymentDate = DateTime.Today.ToString("yyyy-MM-dd"); _account = _reference = _tryAmount = _paymentEvidence = _sourceCountry = _foreignNotice = _error = ""; }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+    private async Task ConfirmAsync()
+    {
+        if (_approval is not { } entry) return;
+        try { decimal? amount = entry.Currency == CurrencyCode.TRY ? null : RecordFormValues.Money(_tryAmount, "TL karşılığı");
+            if (entry.DonationId is Guid id) await FinanceService.ConfirmDonationAsync(id, _account, _reference, amount, Guid.Parse(_paymentEvidence), _sourceCountry, Guid.TryParse(_foreignNotice, out var notice) ? notice : null, DateTime.Parse(_paymentDate));
+            else if (entry.MemberId.HasValue) await FinanceService.ConfirmDuesAsync(entry.Id, _account, _reference, amount, Guid.Parse(_paymentEvidence), DateTime.Parse(_paymentDate)); else if (entry.Direction == FlowDirection.Out) await FinanceService.ConfirmExpenseAsync(entry.Id, _account, _reference, amount, Guid.Parse(_paymentEvidence), DateTime.Parse(_paymentDate)); else await FinanceService.ConfirmOtherIncomeAsync(entry.Id, _account, _reference, amount, Guid.Parse(_paymentEvidence), DateTime.Parse(_paymentDate)); _approval = null; _message = "Ödeme mutabakatı kaydedildi."; await ReloadAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    [Parameter] public CurrencyCode Currency { get; set; } = CurrencyCode.TRY;
+    private List<CashflowEntry> _entries = [];
+    private Dictionary<Guid, Donation> _donations = [];
+    private Donation? _receipt;
+    private CashflowSummary? _summary;
+    private string _query = "", _error = "", _message = "";
+
+    private IEnumerable<CashflowEntry> Filtered => _entries.Where(e => ErpLogic.ContainsTr(e.Description, _query) || ErpLogic.ContainsTr(e.Branch, _query) || ErpLogic.ContainsTr(e.Code, _query));
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try { _entries = await FinanceService.ListCashflowAsync(); _donations = (await FinanceService.ListDonationsAsync()).ToDictionary(d => d.Id); _summary = await FinanceService.CashflowSummaryAsync(Currency); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+}

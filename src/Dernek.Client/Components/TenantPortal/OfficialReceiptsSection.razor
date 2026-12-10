@@ -1,0 +1,69 @@
+@inject ComplianceService Service
+@inject IFinanceService Finance
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Title="Alındı Belgeleri ve Tahsilat Yetkileri" Subtitle="Başka bir resmî sistemde düzenlenen belgelerin arşiv ve gelir kayıtlarıyla ilişkilendirilmesi.">
+    <Actions><UiButton Variant="Outlined" Icon="badge" OnClick="OpenAuthority">Yetki Kaydı</UiButton><UiButton Variant="Primary" Icon="receipt_long" OnClick="OpenReceipt">Harici Belge Kaydı</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiGrid TItem="CollectionAuthority" Schema="@AuthoritySchema" Items="@_authorities" Title="Tahsilat Yetkileri" Icon="badge">
+    <RowTemplate Context="a"><td>@a.CollectorName</td><td>@a.BoardDecisionNumber</td><td>@UiFormat.Date(a.StartDateUtc)</td><td>@UiFormat.Date(a.EndDateUtc)</td><td>@(a.RevokedAtUtc.HasValue ? "Sona erdirildi" : a.EndDateUtc < DateTime.UtcNow.Date ? "Süresi doldu" : a.StartDateUtc > DateTime.UtcNow.Date ? "Henüz başlamadı" : "Geçerli")</td><td>@if (!a.RevokedAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="() => RevokeAsync(a.Id)">Sona Erdir</UiButton> }</td></RowTemplate>
+</UiGrid>
+<UiGrid TItem="ExternalReceipt" Schema="@ReceiptSchema" Items="@_receipts" Title="Harici Resmî Belge Kayıtları" Icon="receipt_long">
+    <RowTemplate Context="r"><td>@r.OfficialNumber</td><td>@r.DonorName</td><td>@UiFormat.Date(r.IssueDateUtc)</td><td>@UiFormat.Money(r.Total, r.Currency)</td><td><UiButton Variant="Text" Small="true" OnClick="() => ShowLinesAsync(r)">Kalemler</UiButton></td></RowTemplate>
+</UiGrid>
+<RecordFormDialog Visible="@_authorityOpen" Title="Tahsilat Yetkisi Kaydı" Icon="badge" SaveLabel="Yetkiyi Kaydet" OnClose="() => _authorityOpen = false" OnSave="SaveAuthorityAsync" Error="@_error">
+    <RecordFormSection Title="Yönetim kurulu kararı" Icon="account_balance">
+        <UiSelect Label="Tahsilat yetkilisi" Items="@CollectorItems" @bind-Value="_collector" Required="true" />
+        <UiTextField Label="Karar numarası" @bind-Value="_decision" Required="true" />
+        <UiTextField Label="Yetki başlangıcı" Type="date" @bind-Value="_start" />
+        <UiTextField Label="Yetki bitişi" Type="date" @bind-Value="_end" />
+        <UiSelect Label="Arşivdeki karar belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+    </RecordFormSection>
+</RecordFormDialog>
+<RecordFormDialog Visible="@_receiptOpen" Title="Harici Resmî Belge Kaydı" Icon="receipt_long" SaveLabel="Belgeyi İlişkilendir" OnClose="() => _receiptOpen = false" OnSave="SaveReceiptAsync" Error="@_error">
+    <RecordFormSection Title="Belge bilgileri" Icon="description" Description="Resmî belgeyi yetkili sistemde düzenledikten sonra arşive yükleyiniz. Bu ekran resmî belge üretmez.">
+        <UiTextField Label="Resmî belge numarası" @bind-Value="_number" Required="true" />
+        <UiTextField Label="Düzenleme tarihi" Type="date" @bind-Value="_issue" />
+        <UiSelect Label="Belgeyi düzenleyen yetkili" Items="@AuthorityItems" @bind-Value="_authority" Required="true" />
+        <UiSelect Label="Arşivdeki resmî belge" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+    </RecordFormSection>
+    <RecordFormSection Title="Gelir kalemleri" Icon="payments" Description="Aynı kişi ve para birimindeki bir veya birden fazla onaylı tahsilatı seçiniz.">
+        @foreach (var c in _cashflows.Where(x => x.Status == MovementStatus.Approved && x.Direction == FlowDirection.In && (x.DonationId.HasValue || x.MemberId.HasValue)))
+        {
+            <UiSwitch @key="c.Id" Label="@($"{c.Description} · {UiFormat.Money(c.Amount, c.Currency)}")" Value="@_selected.Contains(c.Id)" ValueChanged="v => Toggle(c.Id, v)" />
+        }
+        @if (!_cashflows.Any(x => x.Status == MovementStatus.Approved && x.Direction == FlowDirection.In)) { <p>Onaylı gelir bulunamadı.</p> }
+        <small>Seçilen kalem: @_selected.Count</small>
+    </RecordFormSection>
+</RecordFormDialog>
+<UiDialog Visible="@(_shown is not null)" Title="Belge Gelir Kalemleri" Icon="receipt_long" OnClose="() => _shown = null">
+    @if (_shown is { } receipt) { <h3>@receipt.OfficialNumber</h3>@foreach (var line in _lines) { <div class="listrow"><span class="grow">@line.RevenueDescription</span><b>@UiFormat.Money(line.Amount, receipt.Currency)</b></div> } }
+</UiDialog>
+@code {
+    private List<CollectionAuthority> _authorities = [];
+    private List<ExternalReceipt> _receipts = [];
+    private List<ComplianceService.Collector> _collectors = [];
+    private List<ComplianceService.EvidenceInfo> _files = [];
+    private List<CashflowEntry> _cashflows = [];
+    private List<ExternalReceiptLine> _lines = [];
+    private ExternalReceipt? _shown;
+    private HashSet<Guid> _selected = [];
+    private bool _authorityOpen, _receiptOpen;
+    private string _error = "", _message = "", _collector = "", _decision = "", _start = DateTime.Today.ToString("yyyy-MM-dd"), _end = DateTime.Today.AddYears(1).ToString("yyyy-MM-dd"), _evidence = "", _number = "", _issue = DateTime.Today.ToString("yyyy-MM-dd"), _authority = "";
+    private IEnumerable<UiSelect.SelectItem> CollectorItems => new[] { new UiSelect.SelectItem("", "Yetkili seçin") }.Concat(_collectors.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Name)));
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", "Belge seçin") }.Concat(_files.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title)));
+    private IEnumerable<UiSelect.SelectItem> AuthorityItems => new[] { new UiSelect.SelectItem("", "Yetki seçin") }.Concat(_authorities.Select(x => new UiSelect.SelectItem(x.Id.ToString(), $"{x.CollectorName} · {x.BoardDecisionNumber}")));
+    private static UiGridSchema<CollectionAuthority> AuthoritySchema { get; } = new(x => x.Id, [new("Yetkili", x => x.CollectorName, x => x.CollectorName), new("Karar", x => x.BoardDecisionNumber, x => x.BoardDecisionNumber), new("Başlangıç", x => x.StartDateUtc, x => x.StartDateUtc), new("Bitiş", x => x.EndDateUtc, x => x.EndDateUtc), new("Sona erme", x => x.RevokedAtUtc, x => x.RevokedAtUtc), new("İşlem", null, null, Action: true)]);
+    private static UiGridSchema<ExternalReceipt> ReceiptSchema { get; } = new(x => x.Id, [new("Belge no", x => x.OfficialNumber, x => x.OfficialNumber), new("Kişi", x => x.DonorName, x => x.DonorName), new("Tarih", x => x.IssueDateUtc, x => x.IssueDateUtc), new("Tutar", x => x.Total, x => $"{x.Total} {x.Currency}"), new("İşlem", null, null, Action: true)]);
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync() { try { _authorities = await Service.AuthoritiesAsync(); _receipts = await Service.ReceiptsAsync(); _collectors = await Service.CollectorsAsync(); _files = await Service.ListEvidenceAsync(); _cashflows = await Finance.ListCashflowAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private void OpenAuthority() { _collector = _decision = _evidence = _error = ""; _authorityOpen = true; }
+    private void OpenReceipt() { _number = _authority = _evidence = _error = ""; _selected.Clear(); _receiptOpen = true; }
+    private void Toggle(Guid id, bool value) { if (value) _selected.Add(id); else _selected.Remove(id); }
+    private async Task SaveAuthorityAsync() { try { await Service.GrantAuthorityAsync(Guid.Parse(_collector), _decision, DateTime.Parse(_start), DateTime.Parse(_end), Guid.Parse(_evidence)); _authorityOpen = false; _message = "Yetki kaydı oluşturuldu."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SaveReceiptAsync() { try { await Service.RecordReceiptAsync(Guid.Parse(_authority), Guid.Parse(_evidence), _number, DateTime.Parse(_issue), _selected); _receiptOpen = false; _message = "Harici belge ilişkilendirildi."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task RevokeAsync(Guid id) { try { await Service.RevokeAuthorityAsync(id); _message = "Yetki sona erdirildi."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task ShowLinesAsync(ExternalReceipt receipt) { try { _lines = await Service.ReceiptLinesAsync(receipt.Id); _shown = receipt; } catch (Exception ex) { _error = ex.Message; } }
+}

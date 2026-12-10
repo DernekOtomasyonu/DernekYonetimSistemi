@@ -1,0 +1,126 @@
+@* Üç giriş sayfası için ortak, statik POST formu. *@
+<div class="login-wrap">
+    <div class="login-layout">
+        <aside class="login-brand-panel" aria-label="Hallet dernek yönetimi">
+            <div class="login-brand-copy">
+                <a href="/" class="login-brand-wordmark">hallet<span>.</span></a>
+                <div class="login-brand-tag">DERNEK & VAKIF YÖNETİMİ</div>
+                <h2>İyiliği birlikte<br />organize edin.</h2>
+                <p>Üyelik, bağış ve yardım operasyonlarınızı tek bir çalışma alanından yönetin.</p>
+            </div>
+            <svg class="login-illustration" viewBox="0 0 420 300" fill="none" aria-hidden="true">
+                <ellipse cx="210" cy="266" rx="173" ry="21" fill="#bfd9f5" opacity=".65"/>
+                <rect x="41" y="110" width="338" height="145" rx="19" fill="#fbfdff" stroke="#86afdc" stroke-width="2"/>
+                <path d="M41 130a20 20 0 0 1 20-20h298a20 20 0 0 1 20 20v17H41z" fill="#538fc9"/>
+                <circle cx="61" cy="129" r="4" fill="#dceaff"/><circle cx="74" cy="129" r="4" fill="#dceaff"/><circle cx="87" cy="129" r="4" fill="#dceaff"/>
+                <rect x="56" y="161" width="74" height="77" rx="9" fill="#eef5fe"/>
+                <rect x="142" y="161" width="221" height="12" rx="6" fill="#d7e9fa"/>
+                <rect x="142" y="184" width="103" height="54" rx="9" fill="#e5f1fd"/>
+                <rect x="258" y="184" width="105" height="54" rx="9" fill="#e8f7ef"/>
+                <path d="M158 222l20-13 16 7 31-21" stroke="#538fc9" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M278 211h65m-65 12h43" stroke="#70b393" stroke-width="5" stroke-linecap="round"/>
+                <circle cx="93" cy="180" r="13" fill="#8fb5dc"/><path d="M70 219v-6a23 23 0 0 1 46 0v6" fill="#8fb5dc"/>
+                <rect x="144" y="25" width="132" height="107" rx="23" fill="#fff" stroke="#a1c4e8" stroke-width="2"/>
+                <path d="M210 103c-13-11-43-30-43-48a19 19 0 0 1 38-4l5 6 5-6a19 19 0 0 1 38 4c0 18-30 37-43 48z" fill="#65a5d8"/>
+                <path d="M198 77l9 9 17-17" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="96" cy="76" r="18" fill="#f5c78e"/><path d="M96 65v22m-11-11h22" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+                <circle cx="326" cy="61" r="19" fill="#95c9a8"/><path d="M316 60l7 7 13-14" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <div class="login-brand-footer"><span><UiIcon Name="verified_user" /> Güvenli oturum yönetimi</span><span>HALLET · 2026</span></div>
+        </aside>
+        <main class="login-form-panel">
+            <div class="login-form-top">
+                <a href="/" class="login-back"><UiIcon Name="arrow_back" /> Ana sayfa</a>
+                <span class="login-portal-badge"><UiIcon Name="@IconName" /> @RoleLabel</span>
+            </div>
+            <div class="login-form-heading">
+                <h1>@Title</h1>
+                <p>@Description</p>
+            </div>
+            <UiAlert Text="@Error" IsError="true" />
+            <form method="post" action="@Action" data-enhance="false" class="login-form">
+                @if (Role != UserRole.PlatformAdmin)
+                {
+                    <div class="login-field">
+                        <label for="login-tenant">Dernek / Vakıf Çalışma Alanı</label>
+                        <div class="login-input-wrap">
+                            <UiIcon Name="account_balance" />
+                            <select id="login-tenant" name="tenantId" required>
+                                @foreach (var tenant in TenantItems) { <option value="@tenant.Value" selected="@(tenant.Value == SelectedTenantId)">@tenant.Text</option> }
+                            </select>
+                        </div>
+                    </div>
+                }
+                <div class="login-field">
+                    <label for="login-email">E-Posta Adresi</label>
+                    <div class="login-input-wrap"><UiIcon Name="mail" /><input id="login-email" type="email" name="email" value="@DemoEmail" autocomplete="username" required /></div>
+                </div>
+                <div class="login-field">
+                    <label for="login-password">Şifre</label>
+                    <div class="login-input-wrap"><UiIcon Name="lock" /><input id="login-password" type="password" name="password" value="Hallet2026!" autocomplete="current-password" required /></div>
+                </div>
+                <div class="login-demo-note"><UiIcon Name="info" /><div><strong>Demo hesabı</strong><span>@DemoEmail · Şifre: Hallet2026!</span></div></div>
+                <button type="submit" class="ui-btn ui-btn--primary login-submit">@ButtonText <UiIcon Name="arrow_forward" /></button>
+            </form>
+            <nav class="login-role-links" aria-label="Diğer giriş seçenekleri">
+                <span>Diğer girişler:</span>
+                @if (Role != UserRole.PlatformAdmin) { <a href="@AppRoutes.AdminLogin">Admin</a> }
+                @if (Role != UserRole.TenantAdmin) { <a href="@AppRoutes.AssociationLogin">Dernek</a> }
+                @if (Role != UserRole.Member) { <a href="@AppRoutes.MemberLogin">Üye</a> }
+            </nav>
+        </main>
+    </div>
+</div>
+
+@code {
+    [Parameter] public UserRole Role { get; set; } = UserRole.TenantAdmin;
+    [Parameter] public string Error { get; set; } = "";
+    [Parameter] public IReadOnlyList<Tenant> Tenants { get; set; } = [];
+    [Parameter] public string DemoEmail { get; set; } = "";
+
+    private string SelectedTenantId => (Tenants.FirstOrDefault(t => t.Slug == "hallet") ?? Tenants.FirstOrDefault())?.Id.ToString() ?? "";
+
+    private IEnumerable<UiSelect.SelectItem> TenantItems => Tenants.Select(t => new UiSelect.SelectItem(t.Id.ToString(), $"{t.Name} ({t.City})"));
+
+    private string Action => Role switch
+    {
+        UserRole.PlatformAdmin => AppRoutes.AuthAdminLogin,
+        UserRole.Member => AppRoutes.AuthMemberLogin,
+        _ => AppRoutes.AuthAssociationLogin
+    };
+
+    private string Title => Role switch
+    {
+        UserRole.PlatformAdmin => "Platform Admin Girişi",
+        UserRole.Member => "Üye Portalı Girişi",
+        _ => "Dernek Yönetim Girişi"
+    };
+
+    private string ButtonText => Role switch
+    {
+        UserRole.PlatformAdmin => "Admin Paneline Gir",
+        UserRole.Member => "Üye Sayfasına Gir",
+        _ => "Dernek Paneline Gir"
+    };
+
+    private string Description => Role switch
+    {
+        UserRole.PlatformAdmin => "Tüm dernekleri, hareketleri ve otomasyonları denetlersiniz.",
+        UserRole.Member => "Dijital kimliğiniz, aidatlarınız, bağış makbuzlarınız ve kurban videolarınız.",
+        _ => "Seçili derneğin yalnızca kendi üyelerini, nakit hareketlerini ve ERP modüllerini yönetirsiniz."
+    };
+
+    private string IconName => Role switch
+    {
+        UserRole.PlatformAdmin => "admin_panel_settings",
+        UserRole.Member => "person",
+        _ => "account_balance"
+    };
+
+    private string RoleLabel => Role switch
+    {
+        UserRole.PlatformAdmin => "Platform Admin",
+        UserRole.Member => "Üye Portalı",
+        _ => "Dernek Paneli"
+    };
+}

@@ -1,0 +1,1408 @@
+{
+  "project": {
+    "name": "Global NGO & Association ERP",
+    "type": "Enterprise Resource Planning SaaS",
+    "category": [
+      "Nonprofit Management",
+      "Association Management",
+      "NGO Management",
+      "Charity Management",
+      "Foundation Management",
+      "International Organization Management"
+    ],
+    "vision": "Build a comprehensive, modular, secure, scalable and internationally deployable ERP platform for associations, foundations, charities, NGOs, nonprofit organizations and international humanitarian organizations.",
+    "business_model": "Multi-tenant SaaS",
+    "target_market": "Global",
+    "primary_objective": "Manage all administrative, financial, operational, legal, organizational and humanitarian activities of nonprofit organizations through a single integrated platform."
+  },
+
+  "development_principles": {
+    "architecture": "Modular and API-first architecture",
+    "scalability": "Enterprise-grade scalability",
+    "security": "Security by design",
+    "localization": "Country-specific localization",
+    "internationalization": "Full multilingual and multi-region support",
+    "extensibility": "Plugin and module-based extensibility",
+    "data_integrity": "Strong transactional consistency",
+    "auditability": "Complete audit trail",
+    "maintainability": "Clean architecture and separation of concerns",
+    "usability": "Responsive and accessible user interface",
+    "automation": "Workflow-driven business processes",
+    "integration": "Integration-first design"
+  },
+
+  "organization_management": {
+    "enabled": true,
+    "features": [
+      "Organization registration",
+      "Legal entity management",
+      "Organization profile",
+      "Organization registration numbers",
+      "Tax identification information",
+      "Legal address management",
+      "Multiple headquarters",
+      "Country office management",
+      "Regional office management",
+      "Branch management",
+      "Representative office management",
+      "International subsidiary management",
+      "Partner organization management",
+      "Organizational hierarchy",
+      "Organization status management",
+      "Organization type classification",
+      "Mission and vision management",
+      "Strategic objectives",
+      "Organizational policies",
+      "Internal regulations",
+      "Constitution and bylaws management",
+      "Organization lifecycle management"
+    ]
+  },
+
+  "membership_management": {
+    "enabled": true,
+    "features": [
+      "Member registration",
+      "Online membership applications",
+      "Member profile management",
+      "Individual membership",
+      "Corporate membership",
+      "Honorary membership",
+      "Associate membership",
+      "Membership categories",
+      "Membership status management",
+      "Membership approval workflows",
+      "Membership termination",
+      "Membership suspension",
+      "Membership renewal",
+      "Membership history",
+      "Membership card generation",
+      "QR code membership cards",
+      "Member document management",
+      "Member communication preferences",
+      "Member relationship management",
+      "Member segmentation",
+      "Member groups",
+      "Member committees",
+      "Member directories",
+      "Member activity tracking",
+      "Membership fee management",
+      "Member voting eligibility",
+      "Member import and export",
+      "Duplicate member detection",
+      "Membership statistics"
+    ]
+  },
+
+  "governance_management": {
+    "enabled": true,
+    "features": [
+      "General assembly management",
+      "Annual general meetings",
+      "Extraordinary general meetings",
+      "Meeting invitations",
+      "Meeting agendas",
+      "Attendance registration",
+      "Quorum calculation",
+      "Proxy management",
+      "Voting rights verification",
+      "Electronic voting where legally permitted",
+      "Vote counting",
+      "Election management",
+      "Board of directors management",
+      "Supervisory board management",
+      "Executive committee management",
+      "Board member terms",
+      "Board responsibilities",
+      "Board meeting scheduling",
+      "Board decisions",
+      "Decision numbering",
+      "Decision document archive",
+      "Meeting minutes",
+      "Electronic signatures",
+      "Conflict of interest declarations",
+      "Governance calendar",
+      "Term expiration notifications"
+    ]
+  },
+
+  "donor_management": {
+    "enabled": true,
+    "features": [
+      "Individual donor profiles",
+      "Corporate donor profiles",
+      "Institutional donors",
+      "International donors",
+      "Recurring donors",
+      "Anonymous donations",
+      "Donor segmentation",
+      "Donor history",
+      "Donation tracking",
+      "Donor communication",
+      "Donor relationship management",
+      "Donation campaigns",
+      "Donation pledges",
+      "Donation commitments",
+      "Donation matching",
+      "Major donor management",
+      "Donor retention analytics",
+      "Donor lifetime value",
+      "Donor recognition",
+      "Donor certificates",
+      "Donor portal",
+      "Donor privacy preferences",
+      "Donor consent management"
+    ]
+  },
+
+  "donation_and_fund_management": {
+    "enabled": true,
+    "features": [
+      "Cash donations",
+      "In-kind donations",
+      "Conditional donations",
+      "Unrestricted donations",
+      "Restricted donations",
+      "Recurring donations",
+      "One-time donations",
+      "Anonymous donations",
+      "Corporate donations",
+      "International donations",
+      "Donation campaigns",
+      "Campaign targets",
+      "Campaign progress tracking",
+      "Project-based donations",
+      "Emergency fundraising",
+      "Sponsorship management",
+      "Beneficiary sponsorship",
+      "Scholarship funds",
+      "Food assistance funds",
+      "Medical assistance funds",
+      "Water well projects",
+      "Animal welfare campaigns",
+      "Relief and disaster funds",
+      "Donation allocation",
+      "Donation refunds",
+      "Donation reconciliation",
+      "Donation receipts",
+      "Donation certificates",
+      "Digital receipt delivery",
+      "Fund balance tracking",
+      "Fund restrictions",
+      "Fund utilization reports"
+    ]
+  },
+
+  "financial_management": {
+    "enabled": true,
+    "features": [
+      "General ledger",
+      "Chart of accounts",
+      "Accounts payable",
+      "Accounts receivable",
+      "Cash management",
+      "Bank account management",
+      "Bank reconciliation",
+      "Cash flow management",
+      "Income management",
+      "Expense management",
+      "Payment management",
+      "Receipt management",
+      "Journal entries",
+      "Trial balance",
+      "Balance sheet",
+      "Income statement",
+      "Financial statements",
+      "Budget management",
+      "Budget revisions",
+      "Budget variance analysis",
+      "Cost center management",
+      "Project accounting",
+      "Fund accounting",
+      "Grant accounting",
+      "Restricted fund accounting",
+      "Unrestricted fund accounting",
+      "Multi-dimensional accounting",
+      "Financial period management",
+      "Fiscal year management",
+      "Period closing",
+      "Financial audit support",
+      "Financial document archive",
+      "Fixed asset accounting",
+      "Depreciation management",
+      "Tax management",
+      "Financial approval workflows",
+      "Financial forecasting"
+    ]
+  },
+
+  "multi_currency_management": {
+    "enabled": true,
+    "features": [
+      "Multiple currencies",
+      "Organization functional currency",
+      "Group reporting currency",
+      "Transaction currency",
+      "Automatic exchange rates",
+      "Historical exchange rates",
+      "Exchange rate providers",
+      "Central bank integrations",
+      "ECB integration",
+      "TCMB integration",
+      "Foreign exchange gains and losses",
+      "Realized exchange differences",
+      "Unrealized exchange differences",
+      "Currency revaluation",
+      "Fixed project exchange rates",
+      "Currency conversion reports",
+      "Multi-currency bank reconciliation"
+    ]
+  },
+
+  "international_operations": {
+    "enabled": true,
+    "features": [
+      "Country management",
+      "Country-specific organization settings",
+      "Regional office management",
+      "International branch management",
+      "Country-specific fiscal calendars",
+      "Country-specific accounting rules",
+      "Country-specific tax rules",
+      "Country-specific reporting",
+      "International project management",
+      "Cross-border fund transfers",
+      "International partner management",
+      "Local NGO partnerships",
+      "Sub-grant management",
+      "International cooperation agreements",
+      "International donor management",
+      "International compliance tracking",
+      "Cross-border expense management",
+      "International procurement",
+      "Consolidated financial reporting",
+      "Inter-branch transactions",
+      "Inter-organization reconciliation"
+    ]
+  },
+
+  "grant_management": {
+    "enabled": true,
+    "features": [
+      "Grant applications",
+      "Grant opportunities",
+      "Grant provider management",
+      "Grant agreements",
+      "Grant budgets",
+      "Grant disbursements",
+      "Grant milestones",
+      "Grant conditions",
+      "Grant eligibility rules",
+      "Grant expense restrictions",
+      "Grant reporting deadlines",
+      "Grant financial reporting",
+      "Grant performance reporting",
+      "Grant document management",
+      "Grant compliance monitoring",
+      "Grant balance tracking",
+      "Grant closure",
+      "Sub-grant management",
+      "Partner fund transfers",
+      "Partner expense verification",
+      "Grant audit preparation"
+    ]
+  },
+
+  "project_management": {
+    "enabled": true,
+    "features": [
+      "Project registration",
+      "Project planning",
+      "Project objectives",
+      "Project budgets",
+      "Project teams",
+      "Project assignments",
+      "Project milestones",
+      "Task management",
+      "Task dependencies",
+      "Project calendars",
+      "Gantt charts",
+      "Project timelines",
+      "Project documents",
+      "Project risk management",
+      "Project performance indicators",
+      "Project progress tracking",
+      "Project expense tracking",
+      "Project resource allocation",
+      "Project reporting",
+      "Project evaluation",
+      "Project closure"
+    ]
+  },
+
+  "humanitarian_operations": {
+    "enabled": true,
+    "features": [
+      "Beneficiary registration",
+      "Beneficiary profiles",
+      "Household management",
+      "Needs assessment",
+      "Socioeconomic assessment",
+      "Field assessment reports",
+      "Eligibility evaluation",
+      "Beneficiary verification",
+      "Duplicate beneficiary detection",
+      "Aid application management",
+      "Aid approval workflows",
+      "Cash assistance",
+      "Food assistance",
+      "Medical assistance",
+      "Education assistance",
+      "Housing assistance",
+      "Emergency assistance",
+      "Aid distribution",
+      "Aid delivery tracking",
+      "Beneficiary feedback",
+      "Beneficiary satisfaction surveys",
+      "Case management",
+      "Case history",
+      "Caseworker assignment",
+      "Referral management",
+      "Emergency response coordination",
+      "Humanitarian needs mapping",
+      "Geographic assistance tracking"
+    ]
+  },
+
+  "scholarship_management": {
+    "enabled": true,
+    "features": [
+      "Scholarship programs",
+      "Online scholarship applications",
+      "Student profiles",
+      "Academic document collection",
+      "Income verification",
+      "Eligibility criteria",
+      "Application scoring",
+      "Interview scheduling",
+      "Scholarship committee",
+      "Scholarship approval",
+      "Monthly scholarship payments",
+      "Academic performance tracking",
+      "Scholarship renewal",
+      "Scholarship termination",
+      "Scholarship reporting"
+    ]
+  },
+
+  "inventory_and_warehouse": {
+    "enabled": true,
+    "features": [
+      "Warehouse management",
+      "Multiple warehouse support",
+      "Product catalog",
+      "Stock movements",
+      "Stock transfers",
+      "Barcode management",
+      "QR code inventory",
+      "Batch tracking",
+      "Lot tracking",
+      "Expiration date tracking",
+      "Donation inventory",
+      "In-kind goods management",
+      "Stock valuation",
+      "Inventory counting",
+      "Stock reservations",
+      "Distribution management",
+      "Delivery confirmation",
+      "Low stock alerts",
+      "Warehouse reports"
+    ]
+  },
+
+  "procurement_management": {
+    "enabled": true,
+    "features": [
+      "Purchase requests",
+      "Purchase approval workflows",
+      "Supplier registration",
+      "Supplier verification",
+      "Supplier evaluation",
+      "Quotation requests",
+      "Multiple quotation comparison",
+      "Purchase orders",
+      "Purchase contracts",
+      "Goods receipt",
+      "Invoice matching",
+      "Procurement budgets",
+      "Procurement policies",
+      "Conflict of interest checks",
+      "Procurement audit trail",
+      "Competitive procurement documentation"
+    ]
+  },
+
+  "volunteer_management": {
+    "enabled": true,
+    "features": [
+      "Volunteer registration",
+      "Volunteer profiles",
+      "Skills database",
+      "Language skills",
+      "Professional qualifications",
+      "Volunteer availability",
+      "Volunteer scheduling",
+      "Task assignments",
+      "Volunteer working hours",
+      "Volunteer attendance",
+      "Volunteer training",
+      "Volunteer certificates",
+      "Volunteer performance",
+      "Volunteer recognition",
+      "Volunteer communication",
+      "Volunteer insurance tracking",
+      "Volunteer activity history"
+    ]
+  },
+
+  "human_resources": {
+    "enabled": true,
+    "features": [
+      "Employee profiles",
+      "Employment contracts",
+      "Organizational positions",
+      "Department management",
+      "Payroll integration",
+      "Salary management",
+      "Leave management",
+      "Attendance management",
+      "Working schedules",
+      "Expense claims",
+      "Employee onboarding",
+      "Employee offboarding",
+      "Performance evaluations",
+      "Training records",
+      "Timesheets",
+      "Project time allocation",
+      "Employee document management",
+      "Country-specific employment rules"
+    ]
+  },
+
+  "event_management": {
+    "enabled": true,
+    "features": [
+      "Event creation",
+      "Event scheduling",
+      "Event registration",
+      "Event invitations",
+      "Attendance tracking",
+      "QR code check-in",
+      "Ticket management",
+      "Capacity management",
+      "Venue management",
+      "Seating arrangements",
+      "Event budgets",
+      "Event expenses",
+      "Event feedback",
+      "Event certificates",
+      "Online events",
+      "Hybrid events",
+      "Event reporting"
+    ]
+  },
+
+  "communication_management": {
+    "enabled": true,
+    "features": [
+      "Email communication",
+      "SMS communication",
+      "WhatsApp Business integration",
+      "Push notifications",
+      "Internal messaging",
+      "Communication templates",
+      "Multilingual templates",
+      "Automated notifications",
+      "Member announcements",
+      "Donor announcements",
+      "Volunteer announcements",
+      "Newsletter management",
+      "Communication history",
+      "Communication consent",
+      "Unsubscribe management",
+      "Communication analytics"
+    ]
+  },
+
+  "website_and_portal": {
+    "enabled": true,
+    "features": [
+      "Website CMS",
+      "Multilingual website",
+      "SEO management",
+      "News management",
+      "Announcement management",
+      "Activity reports",
+      "Donation pages",
+      "Membership application forms",
+      "Volunteer application forms",
+      "Scholarship application forms",
+      "Event registration",
+      "Public project pages",
+      "Donor portal",
+      "Member portal",
+      "Volunteer portal",
+      "Beneficiary portal",
+      "Partner portal",
+      "Document publication",
+      "Online payment integration"
+    ]
+  },
+
+  "contract_management": {
+    "enabled": true,
+    "features": [
+      "Contract registration",
+      "Contract templates",
+      "Donor agreements",
+      "Grant agreements",
+      "Supplier agreements",
+      "Employment agreements",
+      "Partnership agreements",
+      "Contract approval workflows",
+      "Contract versioning",
+      "Contract renewal reminders",
+      "Contract expiration alerts",
+      "Digital signature integration",
+      "Contract archive",
+      "Contract obligations tracking"
+    ]
+  },
+
+  "asset_management": {
+    "enabled": true,
+    "features": [
+      "Fixed asset registration",
+      "Asset categories",
+      "Asset ownership",
+      "Asset location",
+      "Asset assignment",
+      "Asset custody records",
+      "Asset depreciation",
+      "Asset maintenance",
+      "Asset insurance",
+      "Asset disposal",
+      "Asset transfer",
+      "Asset inventory",
+      "Vehicle management",
+      "Building management",
+      "Equipment management"
+    ]
+  },
+
+  "legal_and_compliance": {
+    "enabled": true,
+    "features": [
+      "Country-specific legal requirements",
+      "Legal obligation calendar",
+      "Regulatory reporting",
+      "Regulatory document templates",
+      "Compliance checklists",
+      "Compliance status tracking",
+      "Legal document archive",
+      "Policy management",
+      "Internal regulation management",
+      "GDPR compliance support",
+      "KVKK compliance support",
+      "Data processing records",
+      "Consent management",
+      "Data subject requests",
+      "Data retention policies",
+      "Cross-border data transfer records",
+      "Tax compliance tracking",
+      "Country-specific statutory requirements",
+      "Compliance notifications"
+    ]
+  },
+
+  "turkey_localization": {
+    "enabled": true,
+    "country": "TR",
+    "features": [
+      "5253 Association Law support",
+      "Turkish Civil Code support",
+      "Associations Regulation support",
+      "DERBIS-compatible reporting",
+      "DERBIS data import and export",
+      "DERBIS reporting templates",
+      "Member notification preparation",
+      "Annual association declaration",
+      "General assembly notification",
+      "Board changes notification",
+      "Real estate notification",
+      "International aid notification",
+      "Aid receipt management",
+      "Cash receipt management",
+      "Expense document management",
+      "Association ledger management",
+      "Operating account basis accounting",
+      "Balance sheet accounting",
+      "Decision book management",
+      "Member register book",
+      "Asset register book",
+      "Receipt document tracking",
+      "Legal deadline management",
+      "Turkish accounting localization",
+      "E-invoice integration where applicable",
+      "E-archive integration where applicable",
+      "Turkish bank integrations"
+    ],
+    "important_rule": "All legal requirements, deadlines, document formats and DERBIS capabilities must be verified against current official sources. Do not assume that an undocumented public API or direct DERBIS integration exists."
+  },
+
+  "international_compliance": {
+    "enabled": true,
+    "features": [
+      "GDPR compliance support",
+      "KVKK compliance support",
+      "Regional privacy regulations",
+      "Data residency configuration",
+      "Cross-border data transfer management",
+      "Data processing agreements",
+      "Privacy policy management",
+      "Consent records",
+      "Data access requests",
+      "Data correction requests",
+      "Data portability",
+      "Data deletion workflows",
+      "Data retention schedules",
+      "Data anonymization",
+      "Data breach management",
+      "Security incident reporting",
+      "Country-specific compliance modules",
+      "Regulatory change management"
+    ]
+  },
+
+  "risk_and_audit_management": {
+    "enabled": true,
+    "features": [
+      "Enterprise risk register",
+      "Financial risk assessment",
+      "Operational risk assessment",
+      "Project risk assessment",
+      "Compliance risk assessment",
+      "Risk scoring",
+      "Risk mitigation plans",
+      "Internal audit planning",
+      "Audit schedules",
+      "Audit findings",
+      "Corrective actions",
+      "Preventive actions",
+      "Audit evidence management",
+      "External audit management",
+      "Audit reports",
+      "Fraud risk monitoring",
+      "Internal control framework",
+      "Segregation of duties",
+      "Approval limit management",
+      "Exception reporting"
+    ]
+  },
+
+  "ethics_and_safeguarding": {
+    "enabled": true,
+    "features": [
+      "Code of conduct",
+      "Ethics policy management",
+      "Anonymous whistleblowing",
+      "Confidential complaints",
+      "Conflict of interest declarations",
+      "Investigation workflows",
+      "Child safeguarding policies",
+      "Protection of vulnerable adults",
+      "Anti-harassment policies",
+      "Abuse prevention",
+      "Field worker safety",
+      "Incident reporting",
+      "Incident investigation",
+      "Safeguarding training",
+      "Confidential case management"
+    ]
+  },
+
+  "aml_and_kyc": {
+    "enabled": true,
+    "features": [
+      "Donor identity verification where legally required",
+      "Corporate partner verification",
+      "Beneficial ownership records where applicable",
+      "Sanctions screening",
+      "Politically exposed person screening where applicable",
+      "Risk-based donor assessment",
+      "Transaction monitoring",
+      "Suspicious activity alerts",
+      "Compliance case management",
+      "Verification history",
+      "Screening provider integrations",
+      "Country-specific AML rules"
+    ]
+  },
+
+  "logistics_management": {
+    "enabled": true,
+    "features": [
+      "Shipment management",
+      "Transportation planning",
+      "Vehicle allocation",
+      "Driver management",
+      "Delivery routes",
+      "Distribution centers",
+      "Delivery tracking",
+      "Proof of delivery",
+      "Field supply management",
+      "Emergency logistics",
+      "Logistics cost tracking",
+      "International shipment documentation"
+    ]
+  },
+
+  "knowledge_and_document_management": {
+    "enabled": true,
+    "features": [
+      "Central document repository",
+      "Document categories",
+      "Document versioning",
+      "Document approval",
+      "Document access control",
+      "Document expiration reminders",
+      "Document retention",
+      "Digital signatures",
+      "Full-text search",
+      "Document metadata",
+      "Knowledge base",
+      "Internal policies",
+      "Standard operating procedures",
+      "Document audit history"
+    ]
+  },
+
+  "performance_and_analytics": {
+    "enabled": true,
+    "features": [
+      "Executive dashboard",
+      "Organization KPIs",
+      "Strategic objectives",
+      "OKR management",
+      "Member growth analytics",
+      "Donor retention analytics",
+      "Donation analytics",
+      "Financial analytics",
+      "Project performance analytics",
+      "Grant performance analytics",
+      "Volunteer performance analytics",
+      "Beneficiary impact measurement",
+      "Social impact reporting",
+      "Country comparison reports",
+      "Branch comparison reports",
+      "Budget variance reports",
+      "Custom report builder",
+      "Scheduled reports",
+      "PDF exports",
+      "Excel exports",
+      "CSV exports",
+      "BI integration"
+    ]
+  },
+
+  "multi_tenant_saas": {
+    "enabled": true,
+    "features": [
+      "Tenant registration",
+      "Organization onboarding",
+      "Tenant isolation",
+      "Tenant-specific configuration",
+      "Tenant-specific branding",
+      "Tenant-specific domains",
+      "Custom subdomains",
+      "Subscription plans",
+      "Subscription billing",
+      "Free trial management",
+      "Module-based subscriptions",
+      "User limits",
+      "Storage limits",
+      "Usage tracking",
+      "Subscription renewal",
+      "Payment failure management",
+      "Tenant suspension",
+      "Tenant reactivation",
+      "Tenant data export",
+      "Tenant deletion workflows",
+      "SaaS administration dashboard"
+    ]
+  },
+
+  "access_control": {
+    "enabled": true,
+    "features": [
+      "Role-based access control",
+      "Attribute-based access control",
+      "Organization-level permissions",
+      "Branch-level permissions",
+      "Department-level permissions",
+      "Project-level permissions",
+      "Financial permissions",
+      "Field-level permissions",
+      "Record-level permissions",
+      "Custom roles",
+      "Custom permission groups",
+      "Temporary access",
+      "Delegated permissions",
+      "Multi-factor authentication",
+      "Single sign-on",
+      "Session management",
+      "Login history",
+      "Device management",
+      "IP restrictions",
+      "Privileged access management"
+    ]
+  },
+
+  "workflow_engine": {
+    "enabled": true,
+    "features": [
+      "Visual workflow builder",
+      "Approval workflows",
+      "Conditional workflows",
+      "Multi-level approvals",
+      "Parallel approvals",
+      "Sequential approvals",
+      "Deadline-based workflows",
+      "Automated notifications",
+      "Escalation rules",
+      "Task assignment",
+      "Workflow templates",
+      "Workflow history",
+      "Workflow monitoring",
+      "Business process automation"
+    ]
+  },
+
+  "integration_platform": {
+    "enabled": true,
+    "features": [
+      "REST API",
+      "GraphQL API where appropriate",
+      "Webhook management",
+      "API authentication",
+      "API key management",
+      "OAuth2 integration",
+      "OpenAPI documentation",
+      "Payment gateway integrations",
+      "Banking integrations",
+      "Accounting software integrations",
+      "Email provider integrations",
+      "SMS provider integrations",
+      "WhatsApp Business integration",
+      "Cloud storage integrations",
+      "Electronic signature integrations",
+      "Identity verification integrations",
+      "Exchange rate integrations",
+      "CRM integrations",
+      "Data import tools",
+      "Data export tools",
+      "Integration monitoring",
+      "Integration error logs",
+      "Retry mechanisms"
+    ]
+  },
+
+  "artificial_intelligence": {
+    "enabled": true,
+    "features": [
+      "AI-powered reporting",
+      "Natural language data queries",
+      "Financial anomaly detection",
+      "Duplicate record detection",
+      "Document classification",
+      "Document data extraction",
+      "OCR processing",
+      "AI-assisted grant applications",
+      "AI-assisted project reporting",
+      "Donor trend analysis",
+      "Fundraising forecasting",
+      "Budget forecasting",
+      "Automated document summaries",
+      "Multilingual translation assistance",
+      "AI-powered support assistant",
+      "Natural language workflow creation",
+      "Fraud risk indicators",
+      "AI-generated management insights"
+    ],
+    "safety_rules": [
+      "AI must not autonomously execute financial transactions.",
+      "AI must not independently approve grants or payments.",
+      "AI-generated legal interpretations must be reviewed by qualified professionals.",
+      "Sensitive personal data must not be sent to external AI providers without an appropriate legal basis and security controls.",
+      "All AI-generated decisions affecting individuals must support human review."
+    ]
+  },
+
+  "mobile_applications": {
+    "enabled": true,
+    "platforms": [
+      "iOS",
+      "Android"
+    ],
+    "features": [
+      "Member mobile application",
+      "Volunteer mobile application",
+      "Donor mobile application",
+      "Beneficiary mobile application",
+      "Management mobile application",
+      "Push notifications",
+      "QR code scanning",
+      "Mobile donation",
+      "Mobile membership application",
+      "Event attendance",
+      "Expense submission",
+      "Field data collection",
+      "Offline-first functionality",
+      "Secure synchronization",
+      "Mobile document upload",
+      "Mobile approval workflows",
+      "Biometric authentication where appropriate"
+    ]
+  },
+
+  "offline_operations": {
+    "enabled": true,
+    "features": [
+      "Offline data collection",
+      "Offline beneficiary registration",
+      "Offline aid distribution",
+      "Offline attendance",
+      "Offline document capture",
+      "Offline task management",
+      "Background synchronization",
+      "Conflict resolution",
+      "Duplicate synchronization prevention",
+      "Encrypted local storage",
+      "Synchronization history"
+    ]
+  },
+
+  "security_architecture": {
+    "enabled": true,
+    "requirements": [
+      "Encryption at rest",
+      "Encryption in transit",
+      "Secure password hashing",
+      "Multi-factor authentication",
+      "Tenant isolation",
+      "Database access controls",
+      "Secrets management",
+      "Audit logging",
+      "Tamper-evident audit records",
+      "Rate limiting",
+      "Brute-force protection",
+      "CSRF protection",
+      "XSS protection",
+      "SQL injection prevention",
+      "Secure file uploads",
+      "Malware scanning",
+      "Backup encryption",
+      "Security monitoring",
+      "Vulnerability management",
+      "Dependency scanning",
+      "Penetration testing",
+      "Session expiration",
+      "Data masking",
+      "Field-level encryption for sensitive information",
+      "Disaster recovery",
+      "Business continuity planning"
+    ]
+  },
+
+  "data_management": {
+    "enabled": true,
+    "features": [
+      "Data import",
+      "Data export",
+      "Bulk operations",
+      "Data validation",
+      "Duplicate detection",
+      "Data cleansing",
+      "Data mapping",
+      "Data migration",
+      "Data versioning",
+      "Data archival",
+      "Data retention",
+      "Data deletion",
+      "Data anonymization",
+      "Data backup",
+      "Data restoration",
+      "Database monitoring",
+      "Data quality reports"
+    ]
+  },
+
+  "system_administration": {
+    "enabled": true,
+    "features": [
+      "System configuration",
+      "Tenant management",
+      "User management",
+      "Role management",
+      "Module management",
+      "Feature flags",
+      "Localization settings",
+      "Email configuration",
+      "Notification configuration",
+      "Storage configuration",
+      "Integration configuration",
+      "System logs",
+      "Error monitoring",
+      "Performance monitoring",
+      "Background job monitoring",
+      "Queue management",
+      "System health dashboard",
+      "Maintenance mode",
+      "Backup management",
+      "Disaster recovery management"
+    ]
+  },
+
+  "localization": {
+    "enabled": true,
+    "features": [
+      "Multiple languages",
+      "Dynamic translations",
+      "RTL language support",
+      "Locale-specific date formats",
+      "Locale-specific number formats",
+      "Locale-specific address formats",
+      "Locale-specific phone formats",
+      "Country-specific currencies",
+      "Country-specific tax configurations",
+      "Country-specific fiscal calendars",
+      "Country-specific document templates",
+      "Timezone management",
+      "Unicode support",
+      "Language-specific communication templates"
+    ],
+    "initial_languages": [
+      "English",
+      "Turkish",
+      "German",
+      "French",
+      "Spanish",
+      "Arabic",
+      "Russian",
+      "Chinese",
+      "Japanese"
+    ]
+  },
+
+  "reporting": {
+    "enabled": true,
+    "formats": [
+      "PDF",
+      "Excel",
+      "CSV",
+      "JSON"
+    ],
+    "features": [
+      "Financial reports",
+      "Membership reports",
+      "Donation reports",
+      "Project reports",
+      "Grant reports",
+      "Beneficiary reports",
+      "Volunteer reports",
+      "Inventory reports",
+      "Procurement reports",
+      "Governance reports",
+      "Compliance reports",
+      "Audit reports",
+      "Country reports",
+      "Branch reports",
+      "Consolidated reports",
+      "Custom reports",
+      "Scheduled reports",
+      "Report access permissions"
+    ]
+  },
+
+  "quality_assurance": {
+    "requirements": [
+      "Unit testing",
+      "Integration testing",
+      "End-to-end testing",
+      "API testing",
+      "Security testing",
+      "Performance testing",
+      "Load testing",
+      "Multi-tenant isolation testing",
+      "Financial calculation testing",
+      "Currency conversion testing",
+      "Accounting reconciliation testing",
+      "Workflow testing",
+      "Localization testing",
+      "Accessibility testing",
+      "Backup restoration testing",
+      "Disaster recovery testing"
+    ]
+  },
+
+  "technical_requirements": {
+    "architecture": [
+      "Modular monolith or microservices based on justified domain boundaries",
+      "API-first backend",
+      "Domain-driven design",
+      "Event-driven integration where appropriate",
+      "Asynchronous job processing",
+      "Centralized authentication",
+      "Centralized authorization",
+      "Database transaction integrity",
+      "Idempotent payment processing",
+      "Reliable message delivery",
+      "Horizontal scalability",
+      "Observability"
+    ],
+    "database": [
+      "Relational database for transactional records",
+      "Tenant isolation",
+      "Proper indexing",
+      "Database migrations",
+      "Foreign key constraints",
+      "Transaction management",
+      "Audit history",
+      "Backup and restore"
+    ],
+    "infrastructure": [
+      "Cloud deployment",
+      "Container support",
+      "CI/CD",
+      "Automated testing",
+      "Monitoring",
+      "Logging",
+      "Alerting",
+      "Object storage",
+      "Disaster recovery",
+      "Infrastructure as code"
+    ]
+  },
+
+  "user_interface": {
+    "requirements": [
+      "Modern enterprise dashboard",
+      "Responsive design",
+      "Desktop support",
+      "Tablet support",
+      "Mobile support",
+      "Accessible navigation",
+      "Consistent design system",
+      "Configurable dashboards",
+      "Advanced filtering",
+      "Advanced search",
+      "Saved views",
+      "Bulk actions",
+      "Contextual help",
+      "Keyboard navigation",
+      "International date and number formats",
+      "RTL interface support"
+    ]
+  },
+
+  "business_rules": {
+    "requirements": [
+      "Every organization must have isolated data.",
+      "Every financial transaction must have an audit trail.",
+      "Financial transactions must not be silently deleted.",
+      "Corrections must use reversal or adjustment records.",
+      "Payments must support idempotency.",
+      "Approval limits must be configurable.",
+      "Financial duties must be separable.",
+      "Restricted funds must not be spent outside their permitted purposes.",
+      "Country-specific legal requirements must be configurable.",
+      "Every user must have explicitly defined permissions.",
+      "Sensitive data must only be accessible to authorized users.",
+      "All important operations must generate audit events.",
+      "All legal deadlines must be configurable.",
+      "Every module must expose appropriate APIs.",
+      "All integrations must support error monitoring and retry mechanisms."
+    ]
+  },
+
+  "development_strategy": {
+    "approach": "Incremental and test-driven development",
+    "phases": [
+      {
+        "phase": 1,
+        "name": "Core Platform",
+        "modules": [
+          "Multi-tenant architecture",
+          "Authentication",
+          "Authorization",
+          "Organization management",
+          "User management",
+          "Localization",
+          "Audit logging",
+          "System administration"
+        ]
+      },
+      {
+        "phase": 2,
+        "name": "Association Management",
+        "modules": [
+          "Membership management",
+          "Governance management",
+          "Meetings",
+          "Decisions",
+          "Document management",
+          "Membership fees"
+        ]
+      },
+      {
+        "phase": 3,
+        "name": "Financial Management",
+        "modules": [
+          "Accounting",
+          "Donations",
+          "Fund management",
+          "Multi-currency",
+          "Budgeting",
+          "Bank reconciliation",
+          "Financial reporting"
+        ]
+      },
+      {
+        "phase": 4,
+        "name": "Project and Grant Management",
+        "modules": [
+          "Project management",
+          "Grant management",
+          "Sub-grant management",
+          "International operations",
+          "Partner management",
+          "Project accounting"
+        ]
+      },
+      {
+        "phase": 5,
+        "name": "Operational Management",
+        "modules": [
+          "Volunteers",
+          "Human resources",
+          "Procurement",
+          "Inventory",
+          "Asset management",
+          "Logistics",
+          "Events"
+        ]
+      },
+      {
+        "phase": 6,
+        "name": "Compliance and Security",
+        "modules": [
+          "Legal compliance",
+          "Country-specific compliance",
+          "Risk management",
+          "Internal audit",
+          "Ethics",
+          "Safeguarding",
+          "AML and KYC"
+        ]
+      },
+      {
+        "phase": 7,
+        "name": "Digital Ecosystem",
+        "modules": [
+          "Website CMS",
+          "Member portal",
+          "Donor portal",
+          "Volunteer portal",
+          "Beneficiary portal",
+          "Mobile applications",
+          "Communication integrations"
+        ]
+      },
+      {
+        "phase": 8,
+        "name": "Advanced Intelligence",
+        "modules": [
+          "Business intelligence",
+          "AI assistant",
+          "Predictive analytics",
+          "Advanced automation",
+          "Impact measurement"
+        ]
+      }
+    ]
+  },
+
+  "ai_development_instructions": {
+    "role": "Act as a senior enterprise software architect, product manager, database architect, security engineer and ERP domain expert.",
+    "instructions": [
+      "Analyze the entire project before implementing features.",
+      "Do not skip any specified business requirement.",
+      "Create a complete technical architecture.",
+      "Create detailed database schemas and entity relationships.",
+      "Define all domain boundaries.",
+      "Define API contracts.",
+      "Define user roles and permissions.",
+      "Design all workflows.",
+      "Identify dependencies between modules.",
+      "Implement reusable components.",
+      "Avoid unnecessary code duplication.",
+      "Use secure coding practices.",
+      "Implement automated tests.",
+      "Document every major architectural decision.",
+      "Never use mock functionality as a substitute for required production functionality without explicitly identifying it.",
+      "Do not claim that an integration works without testing it.",
+      "Do not invent legal requirements or undocumented APIs.",
+      "Separate country-specific legal functionality from the global core.",
+      "Keep financial calculations precise using decimal arithmetic.",
+      "Ensure that all financial transactions are traceable.",
+      "Prioritize data integrity and tenant isolation.",
+      "Develop modules incrementally.",
+      "Maintain backward compatibility for database migrations.",
+      "Provide implementation status and unresolved requirements after each phase."
+    ],
+    "required_deliverables": [
+      "Product requirements document",
+      "System architecture document",
+      "Database entity relationship diagram",
+      "Database schema",
+      "API documentation",
+      "Permission matrix",
+      "Workflow documentation",
+      "Security architecture",
+      "Integration architecture",
+      "Test strategy",
+      "Deployment documentation",
+      "User documentation",
+      "Implementation roadmap"
+    ]
+  },
+
+  "final_product_objective": {
+    "description": "Deliver a production-ready international nonprofit ERP platform that enables organizations to manage their complete lifecycle, finances, members, donors, projects, grants, employees, volunteers, beneficiaries, governance, compliance and international operations from one integrated system.",
+    "success_criteria": [
+      "Support organizations operating in multiple countries.",
+      "Support multiple currencies and languages.",
+      "Support multiple legal entities and branches.",
+      "Provide reliable financial accounting.",
+      "Provide comprehensive fund and grant accounting.",
+      "Provide configurable country-specific compliance.",
+      "Provide secure multi-tenant architecture.",
+      "Provide complete auditability.",
+      "Provide modular subscriptions.",
+      "Provide extensible APIs.",
+      "Support organizations of different sizes.",
+      "Support both local associations and international NGOs.",
+      "Be suitable for enterprise-level production deployment."
+    ]
+  }
+}

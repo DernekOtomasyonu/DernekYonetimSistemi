@@ -1,0 +1,57 @@
+@inject IAidService AidService
+@inject IMemberService MemberService
+@inject TenantContextInitializer TenantInit
+
+<RecordFormDialog Visible="@Visible" Title="Yeni Kurban Kaydı" Icon="pets" SaveLabel="Kurbanı Kaydet" Error="@_error" Loading="@_loading" Saving="@_saving" OnClose="OnClose" OnSave="SaveAsync" Description="Bağışçı ve kurban organizasyonu için ayrı kayıt oluşturun.">
+    <RecordFormSection Title="Bağışçı bilgileri" Icon="person">
+        <DonorPicker Donors="@_donors" @bind-Value="_donorId" Disabled="@_saving" />
+        <UiTextField Label="Telefon" Type="tel" @bind-Value="_phone" />
+    </RecordFormSection>
+    <RecordFormSection Title="Kurban organizasyonu" Icon="pets">
+        <div class="record-form-grid">
+            <UiSelect Label="Dönem" Items="EnumSelect.Of<QurbaniPeriod>()" @bind-Value="_period" />
+            <UiSelect Label="Kurban Türü" Items="EnumSelect.Of<QurbaniType>()" @bind-Value="_type" />
+            <UiTextField Label="Ülke" Required="true" @bind-Value="_country" />
+            <UiTextField Label="Bölge" Required="true" @bind-Value="_region" />
+            <UiTextField Label="Hisse Adedi" Type="number" Required="true" @bind-Value="_shares" />
+        </div>
+    </RecordFormSection>
+    <RecordFormSection Title="Ödeme bilgileri" Icon="payments">
+        <div class="record-form-grid">
+            <UiTextField Label="Tutar (TRY)" Type="number" Required="true" @bind-Value="_amount" />
+            <UiSelect Label="Ödeme kanalı" Items="EnumSelect.Of<DonationChannel>()" @bind-Value="_channel" />
+        </div>
+    </RecordFormSection>
+</RecordFormDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; } = true;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    private bool _loading = true, _saving;
+    private string _error = "", _donorId = "", _phone = "", _country = "", _region = "", _shares = "1", _amount = "";
+    private string _period = nameof(QurbaniPeriod.EidAlAdha), _type = nameof(QurbaniType.Obligatory), _channel = nameof(DonationChannel.BankTransfer);
+    private List<Donor> _donors = [];
+    protected override async Task OnInitializedAsync()
+    {
+        try { await TenantInit.ApplyAsync(); _donors = await MemberService.ListDonorsAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _loading = false; }
+    }
+    private async Task SaveAsync()
+    {
+        if (_loading || _saving) return;
+        _saving = true; _error = "";
+        try
+        {
+            if (!Guid.TryParse(_donorId, out var id) || !_donors.Any(d => d.Id == id)) throw new InvalidOperationException("Bağışçı sicilinden bir kayıt seçiniz.");
+            if (string.IsNullOrWhiteSpace(_country) || string.IsNullOrWhiteSpace(_region)) throw new InvalidOperationException("Ülke ve bölge zorunludur.");
+            await TenantInit.ApplyAsync();
+            await AidService.AddQurbaniAsync(new NewQurbaniDto("", _phone, EnumSelect.Parse<QurbaniPeriod>(_period), EnumSelect.Parse<QurbaniType>(_type),
+                _country, _region, RecordFormValues.PositiveInt(_shares, "Hisse adedi"), RecordFormValues.Money(_amount, "Kurban tutarı"), id, EnumSelect.Parse<DonationChannel>(_channel)));
+            await OnSaved.InvokeAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _saving = false; }
+    }
+}

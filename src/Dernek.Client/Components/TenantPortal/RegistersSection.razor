@@ -1,0 +1,51 @@
+@inject ComplianceService Service
+@inject TenantContextInitializer TenantInit
+<PageHeader Title="Defter ve Tasdik Arşivi" Subtitle="Tasdik edilmiş dış defterlerin belgeli, sıralı kayıtları. Bu arşiv resmî defter tasdiki yerine geçmez.">
+    <Actions><UiButton Variant="Primary" Icon="add" OnClick="OpenNew">Defter Kaydı Aç</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiGrid TItem="RegisterBook" Schema="@Schema" Items="@_books" Title="Defterler" Icon="menu_book">
+    <RowTemplate Context="b"><td>@b.Title</td><td>@Label(b.Kind)</td><td>@b.Year</td><td>@b.CertificationNumber</td><td>@UiFormat.Date(b.CertificationDateUtc)</td><td>@(b.ClosedAtUtc.HasValue ? "Kapalı" : "Açık")</td><td><UiButton Small="true" Variant="Text" OnClick="() => SelectAsync(b)">Kayıtlar</UiButton></td></RowTemplate>
+</UiGrid>
+@if (_selected is { } book)
+{
+    <UiGrid TItem="RegisterEntry" Schema="@EntrySchema" Items="@_entries" Title="@book.Title" Icon="list_alt">
+        <ToolbarActions>@if (!book.ClosedAtUtc.HasValue) { <UiButton Small="true" Variant="Text" OnClick='() => OpenEntry("append")'>Kayıt Ekle</UiButton><UiButton Small="true" Variant="Text" OnClick='() => OpenEntry("close")'>Defteri Kapat</UiButton> }</ToolbarActions>
+        <RowTemplate Context="e"><td>@e.Sequence</td><td>@UiFormat.Date(e.EntryDateUtc)</td><td>@e.Reference</td><td>@ArticleContent.PlainText(e.Description)</td><td>@(_files.FirstOrDefault(x => x.Id == e.EvidenceDocumentId)?.Code ?? "—")</td></RowTemplate>
+    </UiGrid>
+}
+<RecordFormDialog Visible="@_open" Title="Tasdikli Defter Kaydı" Icon="menu_book" SaveLabel="Kaydet" OnClose="() => _open = false" OnSave="SaveAsync" Error="@_error">
+    <RecordFormSection Title="Defter bilgileri" Icon="description">
+        <UiSelect Label="Defter türü" Items="@Kinds" @bind-Value="_kind" />
+        <UiTextField Label="Defter adı" @bind-Value="_title" Required="true" />
+        <UiTextField Label="Dönem yılı" Type="number" @bind-Value="_year" Required="true" />
+        <UiTextField Label="Tasdik / resmî kayıt numarası" @bind-Value="_certification" Required="true" />
+        <UiTextField Label="Tasdik tarihi" Type="date" @bind-Value="_date" />
+        <UiSelect Label="Arşivdeki tasdik belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+    </RecordFormSection>
+</RecordFormDialog>
+<RecordFormDialog Visible="@_entryOpen" Title="@(_mode == "close" ? "Defter Dönemini Kapat" : "Deftere Kayıt Ekle")" Icon="description" SaveLabel="Kaydet" OnClose="() => _entryOpen = false" OnSave="SaveEntryAsync" Error="@_error">
+    @if (_mode == "append") { <UiTextField Label="Kayıt tarihi" Type="date" @bind-Value="_date" /><UiTextField Label="İşlem / karar / evrak referansı" @bind-Value="_reference" Required="true" /><UiRichTextEditor Label="Kayıt açıklaması" @bind-Value="_description" /> }
+    <UiSelect Label="Arşivdeki dayanak belge" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+</RecordFormDialog>
+@code {
+    private List<RegisterBook> _books = [];
+    private List<RegisterEntry> _entries = [];
+    private List<ComplianceService.EvidenceInfo> _files = [];
+    private RegisterBook? _selected;
+    private bool _open, _entryOpen;
+    private string _error = "", _message = "", _kind = "Members", _year = DateTime.Today.Year.ToString(), _title = "", _certification = "", _date = DateTime.Today.ToString("yyyy-MM-dd"), _evidence = "", _reference = "", _description = "", _mode = "";
+    private static string Label(RegisterKind k) => k switch { RegisterKind.Members => "Üye kayıt defteri", RegisterKind.Decisions => "Karar defteri", RegisterKind.Correspondence => "Evrak kayıt defteri", RegisterKind.Assets => "Demirbaş defteri", RegisterKind.OperatingAccounts => "İşletme hesabı defteri", RegisterKind.Journal => "Yevmiye defteri", RegisterKind.GeneralLedger => "Büyük defter", _ => "Alındı belgesi kayıtları" };
+    private static IEnumerable<UiSelect.SelectItem> Kinds => Enum.GetValues<RegisterKind>().Select(k => new UiSelect.SelectItem(k.ToString(), Label(k)));
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_files.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title)));
+    private static UiGridSchema<RegisterBook> Schema { get; } = new(b => b.Id, [new("Defter", b => b.Title, b => b.Title), new("Tür", b => Label(b.Kind), b => Label(b.Kind)), new("Dönem", b => b.Year, b => b.Year), new("Tasdik no", b => b.CertificationNumber, b => b.CertificationNumber), new("Tarih", b => b.CertificationDateUtc, b => b.CertificationDateUtc), new("Durum", b => b.ClosedAtUtc.HasValue ? "Kapalı" : "Açık", b => b.ClosedAtUtc.HasValue ? "Kapalı" : "Açık"), new("İşlem", null, null, Action: true)]);
+    private UiGridSchema<RegisterEntry> EntrySchema => new(e => e.Id, [new("Sıra", e => e.Sequence, e => e.Sequence), new("Tarih", e => e.EntryDateUtc, e => e.EntryDateUtc), new("Referans", e => e.Reference, e => e.Reference), new("Açıklama", e => ArticleContent.PlainText(e.Description), e => ArticleContent.PlainText(e.Description)), new("Dayanak", e => _files.FirstOrDefault(f => f.Id == e.EvidenceDocumentId)?.Code, e => _files.FirstOrDefault(f => f.Id == e.EvidenceDocumentId)?.Code)]);
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync() { try { _books = await Service.BooksAsync(); _files = await Service.ListEvidenceAsync(); if (_selected != null) await SelectAsync(_books.Single(x => x.Id == _selected.Id)); } catch (Exception ex) { _error = ex.Message; } }
+    private void OpenNew() { _title = _certification = _evidence = _error = ""; _open = true; }
+    private void OpenEntry(string mode) { _mode = mode; _reference = _description = _evidence = _error = ""; _entryOpen = true; }
+    private async Task SelectAsync(RegisterBook book) { try { _selected = book; _entries = await Service.RegisterEntriesAsync(book.Id); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SaveAsync() { try { await Service.CreateBookAsync(Enum.Parse<RegisterKind>(_kind), _title, int.Parse(_year), _certification, DateTime.Parse(_date), Guid.Parse(_evidence)); _open = false; _message = "Defter arşivi açıldı."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SaveEntryAsync() { if (_selected is null) return; try { if (_mode == "close") await Service.CloseBookAsync(_selected.Id, Guid.Parse(_evidence)); else await Service.AppendRegisterEntryAsync(_selected.Id, DateTime.Parse(_date), _reference, _description, Guid.Parse(_evidence)); _entryOpen = false; _message = "Defter kaydı tamamlandı."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+}

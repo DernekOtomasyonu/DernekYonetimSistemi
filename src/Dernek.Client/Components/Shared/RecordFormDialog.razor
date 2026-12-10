@@ -1,0 +1,40 @@
+<UiDialog Visible="@Visible" Title="@Title" Icon="@Icon" Wide="@Wide" Class="record-form-dialog" OnClose="CloseAsync" ShowDefaultFooter="false">
+    <ChildContent>
+        @if (!string.IsNullOrWhiteSpace(Description)) { <p class="record-form-description">@Description</p> }
+        @if (Loading)
+        {
+            <div class="record-form-loading" role="status">Form bilgileri yükleniyor…</div>
+        }
+        else
+        {
+            @ChildContent
+        }
+    </ChildContent>
+    <Footer>
+        @if (!string.IsNullOrWhiteSpace(Error))
+        {
+            <div class="record-form-error" role="alert"><UiIcon Name="error_outline" /><span>@Error</span></div>
+        }
+        <span class="record-form-footer-note">@FooterNote</span>
+        <UiButton Variant="Text" Disabled="@Saving" OnClick="CloseAsync">Vazgeç</UiButton>
+        <UiButton Variant="Primary" Icon="save" Disabled="@(Saving || Loading || SubmitDisabled)" OnClick="OnSave">@(Saving ? "Kaydediliyor…" : SaveLabel)</UiButton>
+    </Footer>
+</UiDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Icon { get; set; } = "";
+    [Parameter] public string Description { get; set; } = "";
+    [Parameter] public string Error { get; set; } = "";
+    [Parameter] public string SaveLabel { get; set; } = "Kaydet";
+    [Parameter] public string FooterNote { get; set; } = "";
+    [Parameter] public bool Wide { get; set; } = true;
+    [Parameter] public bool Loading { get; set; }
+    [Parameter] public bool Saving { get; set; }
+    [Parameter] public bool SubmitDisabled { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+    private Task CloseAsync() => Saving ? Task.CompletedTask : OnClose.InvokeAsync();
+}

@@ -1,0 +1,62 @@
+@inject IAidService AidService
+@inject IFinanceService FinanceService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Kurban Organizasyonu" Subtitle="Bayram/Yıl içi kurban dönemleri, Vacip/Adak/Akika ve video/görsel gönderimi.">
+    <Actions><UiButton Variant="Primary" Icon="pets" OnClick='() => (Actions?.OpenQuickAction("kurban") ?? Task.CompletedTask)'>Yeni Kurban Kaydı</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+
+<div class="kpi-grid">
+    <KpiCard Title="Toplam Hisse" Icon="pets" Value="@_records.Sum(r => r.Shares).ToString()" Subtitle="@($"{_records.Select(r => r.Country).Distinct().Count()} ülke")" />
+    <KpiCard Title="Medya Gönderilen" Icon="send" Value="@_records.Count(r => r.MediaStatus == MediaStatus.Sent).ToString()" Subtitle="@($"Bekleyen: {_records.Count(r => r.MediaStatus != MediaStatus.Sent)}")" AccentClass="green" />
+    <KpiCard Title="Toplam Tutar" Icon="payments" Value="@UiFormat.MoneyTry(_records.Sum(r => r.AmountTry))" AccentClass="orange" />
+</div>
+
+<UiGrid TItem="QurbaniRecord" Schema="GridSchemas.Sacrifices" Title="Kurban Kayıtları" Icon="pets" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı, ülke veya sertifika ara..." EmptyTitle="Kurban kaydı yok">
+    <RowTemplate Context="q">
+        <td><b>@q.DonorName</b><br /><span class="muted small">@q.CertificateNo</span>@if (_donations.TryGetValue(q.Id, out var linked)) { <br /><span class="muted small">@(linked.DonorType ?? "Bilinmiyor")</span> }</td>
+        <td>@DisplayNames.Of(q.Period)<br /><span class="muted small">@DisplayNames.Of(q.QurbaniType)</span></td>
+        <td>@q.Country<br /><span class="muted small">@q.Region</span></td>
+        <td class="num">@q.Shares</td>
+        <td class="num">@UiFormat.MoneyTry(q.AmountTry)</td>
+        <td><StatusBadge Text="@DisplayNames.Of(q.SlaughterStatus)" /></td>
+        <td><StatusBadge Text="@DisplayNames.Of(q.MediaStatus)" /></td>
+        <td style="text-align:right;white-space:nowrap">
+            @if (_donations.TryGetValue(q.Id, out var receipt)) { <UiButton Variant="Text" Small="true" Icon="receipt_long" OnClick="() => _receipt = receipt">Makbuz</UiButton> }
+            <UiButton Variant="Text" Small="true" Icon="smart_display" OnClick="() => _viewing = q">İzle</UiButton>
+            @if (q.MediaStatus != MediaStatus.Sent)
+            {
+                <UiButton Variant="Tonal" Small="true" Icon="send" OnClick="() => SendMediaAsync(q.Id)">Medyayı Gönder</UiButton>
+            }
+        </td>
+    </RowTemplate>
+</UiGrid>
+
+<UiDialog Visible="@(_receipt is not null)" Title="Kurban Bağış Makbuzu" Icon="receipt_long" Wide="true" OnClose="() => _receipt = null">
+    @if (_receipt is { } donation) { <DonationHistoryGrid Items="@(new[] { donation })" /> }
+</UiDialog>
+<QurbaniMediaDialog Record="_viewing" OnClose="() => _viewing = null" />
+
+@code {
+    [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
+    private List<QurbaniRecord> _records = [];
+    private Dictionary<Guid, Donation> _donations = [];
+    private Donation? _receipt;
+    private QurbaniRecord? _viewing;
+    private string _query = "", _error = "", _message = "";
+
+    private IEnumerable<QurbaniRecord> Filtered => _records.Where(r => ErpLogic.ContainsTr(r.DonorName, _query) || ErpLogic.ContainsTr(r.Country, _query) || ErpLogic.ContainsTr(r.CertificateNo, _query));
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try { _records = await AidService.ListQurbaniAsync(); _donations = (await FinanceService.ListDonationsAsync()).Where(d => d.QurbaniRecordId.HasValue).GroupBy(d => d.QurbaniRecordId!.Value).ToDictionary(g => g.Key, g => g.First()); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task SendMediaAsync(Guid id) { try { await AidService.SendQurbaniMediaAsync(id); await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+}

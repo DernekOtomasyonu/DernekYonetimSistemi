@@ -1,0 +1,9 @@
+@page "/association/settings"
+@page "/association/settings/{Section}"
+@attribute [Authorize(Roles = "TenantAdmin,PlatformAdmin")]
+
+<DernekPortal Slug="settings" SettingsPage="@(Section ?? "")" />
+
+@code {
+    [Parameter] public string? Section { get; set; }
+}

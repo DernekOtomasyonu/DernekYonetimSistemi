@@ -1,0 +1,11 @@
+<section class="settings-group-frame">
+    @if (!string.IsNullOrWhiteSpace(Title)) { <h2>@Title</h2> }
+    <div class="settings-group">@ChildContent</div>
+    @if (!string.IsNullOrWhiteSpace(Footer)) { <p class="settings-caption">@Footer</p> }
+</section>
+
+@code {
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Footer { get; set; } = "";
+    [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+}

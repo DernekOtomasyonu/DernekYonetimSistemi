@@ -1,0 +1,28 @@
+<div class="ui-field">
+    @if (!string.IsNullOrEmpty(Label)) { <label for="@InputId">@Label</label> }
+    <select id="@InputId" aria-label="@Label" name="@Name" @bind:get="Value" @bind:set="OnChange" disabled="@Disabled" required="@Required">
+        @foreach (var item in Items)
+        {
+            <option value="@item.Value">@item.Text</option>
+        }
+    </select>
+    @if (!string.IsNullOrEmpty(HelperText)) { <div class="help">@HelperText</div> }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public IEnumerable<SelectItem> Items { get; set; } = [];
+    [Parameter] public string HelperText { get; set; } = "";
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public bool Required { get; set; }
+
+    private string InputId { get; } = $"select-{Guid.NewGuid():N}";
+    private Task OnChange(string value) => ValueChanged.InvokeAsync(value);
+}
+
+@code {
+    public sealed record SelectItem(string Value, string Text);
+}

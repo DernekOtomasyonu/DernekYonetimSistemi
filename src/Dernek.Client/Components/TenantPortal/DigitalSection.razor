@@ -1,0 +1,56 @@
+@inject IDigitalEnterpriseService DigitalService
+@inject TenantContextInitializer TenantInit
+
+<div class="settings-content-actions">
+    <UiButton Variant="Primary" Icon="add" OnClick="() => _articleOpen = true">Yeni İçerik</UiButton>
+</div>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+    <UiGrid TItem="ContentArticle" Schema="GridSchemas.Articles" Title="İçerikler" Icon="article" Items="@_articles" EmptyTitle="İçerik yok" EmptyText="Yeni İçerik butonuyla ilk duyuruyu yayınlayın.">
+        <RowTemplate Context="a">
+            <td><b>@a.Title</b><br /><span class="muted small">@a.Code</span></td>
+            <td>@DisplayNames.Of(a.Channel)</td>
+            <td>@a.Author</td>
+            <td>@a.Language</td>
+            <td>@UiFormat.Date(a.PublishedDate)</td>
+            <td class="num">@a.Views.ToString("N0")</td>
+            <td class="num">@a.SeoScore</td>
+            <td><StatusBadge Text="@DisplayNames.Of(a.Status)" /></td>
+        </RowTemplate>
+    </UiGrid>
+    <UiDialog Visible="_articleOpen" Title="Yeni İçerik" Icon="article" OnClose="() => _articleOpen = false" ShowDefaultFooter="false">
+        <UiTextField Label="Başlık" @bind-Value="_articleTitle" />
+        <div class="form-row">
+            <UiSelect Label="Kanal" @bind-Value="_articleChannel" Items="EnumSelect.Of<ArticleChannel>()" />
+            <UiSelect Label="Dil" @bind-Value="_articleLang" Items="EnumSelect.Of<ArticleLanguage>()" />
+        </div>
+        <div class="ui-dialog-foot" style="border:0;padding:0">
+            <UiButton Variant="Text" OnClick="() => _articleOpen = false">Vazgeç</UiButton>
+            <UiButton Variant="Primary" Icon="publish" OnClick="AddArticleAsync">Yayınla</UiButton>
+        </div>
+    </UiDialog>
+@code {
+    private List<ContentArticle> _articles = [];
+    private string _articleTitle = "", _articleChannel = nameof(ArticleChannel.WebBlog), _articleLang = nameof(ArticleLanguage.TR);
+    private bool _articleOpen;
+    private string _error = "", _message = "";
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync()
+    {
+        try { _articles = await DigitalService.ListArticlesAsync(); }
+        catch (Exception) { _error = "İçerikler yüklenemedi."; }
+    }
+    private async Task AddArticleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_articleTitle)) { _error = "İçerik başlığı zorunludur."; return; }
+        try
+        {
+            await DigitalService.AddArticleAsync(_articleTitle, EnumSelect.Parse<ArticleChannel>(_articleChannel), EnumSelect.Parse<ArticleLanguage>(_articleLang));
+            _articleOpen = false; _articleTitle = "";
+            _message = "İçerik yayınlandı."; _error = "";
+            await ReloadAsync();
+        }
+        catch (Exception) { _error = "İçerik kaydedilemedi."; }
+    }
+}

@@ -1,0 +1,249 @@
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Http.Features;
+using Dernek.Business;
+using Dernek.Business.Services;
+using Dernek.Business.Dtos;
+using Dernek.Client.Services;
+using Dernek.Common.Constants;
+using Dernek.Common.Enums;
+using Dernek.Data.Persistence;
+using Dernek.Data.Seed;
+using Dernek.Data.Tenancy;
+using Dernek.Persistence.PostgreSql;
+using Dernek.Persistence.SqlServer;
+using Dernek.Web.Components;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddRazorComponents()
+    .AddInteractiveServerComponents()
+    .AddHubOptions(options => options.MaximumReceiveMessageSize = 256 * 1024);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddAuthorization();
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+    .AddCookie(opt =>
+    {
+        opt.Cookie.Name = "Hallet.Auth";
+        opt.LoginPath = AppRoutes.AssociationLogin;
+        opt.AccessDeniedPath = AppRoutes.AssociationLogin;
+        opt.ExpireTimeSpan = TimeSpan.FromHours(8);
+        opt.SlidingExpiration = true;
+    });
+builder.Services.AddAntiforgery();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = 429;
+    options.AddPolicy("telegram-upload", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
+builder.Services.AddScoped<ITenantContext, TenantContext>();
+builder.Services.AddScoped<TenantContextInitializer>();
+builder.Services.AddDernekBusiness();
+
+// Provider secimi: Database:Provider = PostgreSql (varsayilan) | SqlServer
+var provider = builder.Configuration["Database:Provider"] ?? DatabaseProviders.PostgreSql;
+if (string.Equals(provider, DatabaseProviders.SqlServer, StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddDernekSqlServer(builder.Configuration);
+else
+    builder.Services.AddDernekPostgreSql(builder.Configuration);
+
+var app = builder.Build();
+
+// Otomatik migration + seed (dev kolayligi; production'da kapatilabilir)
+try
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
+    if (builder.Configuration.GetValue<bool>("Database:AutoMigrate", true))
+        await db.Database.MigrateAsync();
+    if (builder.Configuration.GetValue<bool>("Database:Seed", true))
+        await DernekDbSeeder.SeedIfEmptyAsync(db);
+    var bootstrapToken = builder.Configuration["Telegram:BootstrapToken"];
+    if (!string.IsNullOrWhiteSpace(bootstrapToken))
+    {
+        var telegram = scope.ServiceProvider.GetRequiredService<TelegramService>();
+        try { await telegram.BootstrapAsync(builder.Configuration["Telegram:BootstrapTenant"] ?? "hallet", bootstrapToken, builder.Configuration["Telegram:MiniAppUrl"] ?? ""); }
+        catch (Exception) { app.Logger.LogWarning("Telegram ilk kurulum tamamlanamadı; bot ayarlarını kontrol ediniz."); }
+    }
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Veritabani hazirligi atlandi (provider/baglanti kontrol edin).");
+}
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/error", createScopeForErrors: true);
+    app.UseHsts();
+}
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseRateLimiter();
+
+// Tenant cozumu (HTTP tarafi): subdomain {slug}.host veya X-Tenant-Slug header.
+// Blazor circuit tarafinda ayni cozumu TenantContextInitializer claim/subdomain'den yapar.
+app.Use(async (ctx, next) =>
+{
+    var slug = TenantContextInitializer.SubdomainSlug(ctx.Request.Host.Value)
+        ?? ctx.Request.Headers["X-Tenant-Slug"].FirstOrDefault();
+    if (!string.IsNullOrWhiteSpace(slug)) ctx.Items["TenantSlug"] = slug;
+    await next();
+});
+
+app.MapStaticAssets();
+app.MapRazorComponents<App>()
+    .AddInteractiveServerRenderMode()
+    .AddAdditionalAssemblies(typeof(TenantContextInitializer).Assembly);
+
+// Telegram Mini App: public HTML, signed Telegram initData required for every upload.
+app.MapGet("/telegram/{slug}", async (string slug, DernekDbContext db, IWebHostEnvironment env, CancellationToken ct) =>
+{
+    var active = await db.Tenants.AnyAsync(t => t.Slug == slug && t.Status == TenantStatus.Active && db.TelegramSettings.Any(s => s.TenantId == t.Id && s.Enabled), ct);
+    if (!active) return Results.NotFound();
+    return Results.File(Path.Combine(env.WebRootPath, "telegram", "miniapp.html"), "text/html; charset=utf-8");
+});
+app.MapPost("/telegram/{slug}/upload", async (string slug, HttpContext ctx, TelegramService service, CancellationToken ct) =>
+{
+    try
+    {
+        var identity = await service.AuthenticateUploadAsync(slug, ctx.Request.Headers["X-Telegram-Init-Data"].ToString(), ct);
+        if (ctx.Request.ContentLength is > TelegramService.MaxVideoBytes) return Results.Json(new { error = "Video en fazla 50 MB olabilir." }, statusCode: 413);
+        var max = ctx.Features.Get<IHttpMaxRequestBodySizeFeature>(); if (max is { IsReadOnly: false }) max.MaxRequestBodySize = TelegramService.MaxVideoBytes;
+        using var buffer = new MemoryStream();
+        var bytes = new byte[65536];
+        int read;
+        while ((read = await ctx.Request.Body.ReadAsync(bytes.AsMemory(), ct)) > 0)
+        {
+            if (buffer.Length + read > TelegramService.MaxVideoBytes) return Results.Json(new { error = "Video en fazla 50 MB olabilir." }, statusCode: 413);
+            await buffer.WriteAsync(bytes.AsMemory(0, read), ct);
+        }
+        var filename = Uri.UnescapeDataString(ctx.Request.Headers["X-Video-Name"].ToString());
+        var description = Uri.UnescapeDataString(ctx.Request.Headers["X-Video-Description"].ToString());
+        var id = await service.StoreVideoAsync(identity.TenantId, identity.Identity, filename, buffer.ToArray(), description, ct);
+        return Results.Ok(new { id });
+    }
+    catch (UnauthorizedAccessException) { return Results.Json(new { error = "Telegram oturumu geçersiz veya süresi dolmuş." }, statusCode: 401); }
+    catch (InvalidOperationException) { return Results.Json(new { error = "Video veya açıklama geçersiz. MP4/WebM, en fazla 50 MB." }, statusCode: 400); }
+    catch (DbUpdateException) { return Results.Json(new { error = "Kayıt işlemi tamamlanamadı, tekrar deneyiniz." }, statusCode: 409); }
+}).DisableAntiforgery().RequireRateLimiting("telegram-upload");
+app.MapGet("/association/telegram/videos/{videoId:guid}", async (Guid videoId, HttpContext ctx, ITenantContext tc, ICurrentUserContext current, TelegramService service, CancellationToken ct) =>
+{
+    var claim=ctx.User.IsInRole(AppRoles.PlatformAdmin)?ctx.User.FindFirstValue(AppClaims.ImpersonatingTenantId):ctx.User.FindFirstValue(AppClaims.TenantId);
+    if(!Guid.TryParse(claim,out var id)||!Guid.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier),out var actor))return Results.NotFound();
+    tc.Set(id,null,null,ctx.User.IsInRole(AppRoles.PlatformAdmin)); current.Set(ctx.User.Identity?.Name??"Yönetici",null,actor);
+    try {
+        var video=await service.GetVideoAsync(videoId,ct);
+        if(video==null)return Results.NotFound();
+        ctx.Response.Headers["Cache-Control"]="private, no-store";ctx.Response.Headers["X-Content-Type-Options"]="nosniff";
+        return Results.File(video.Content,video.ContentType,enableRangeProcessing:true);
+    } catch(UnauthorizedAccessException){return Results.NotFound();}
+}).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { Roles=AppRoles.TenantAdmin+","+AppRoles.PlatformAdmin });
+
+// Team photos are private to the effective association; no public filesystem path.
+app.MapGet("/association/team/photos/{staffId:guid}", async (Guid staffId, HttpContext ctx, DernekDbContext db, CancellationToken ct) =>
+{
+    var tenantClaim = ctx.User.IsInRole(AppRoles.PlatformAdmin)
+        ? ctx.User.FindFirstValue(AppClaims.ImpersonatingTenantId)
+        : ctx.User.FindFirstValue(AppClaims.TenantId);
+    if (!Guid.TryParse(tenantClaim, out var tenantId)) return Results.NotFound();
+    var photo = await db.HrStaff.AsNoTracking()
+        .Where(s => s.TenantId == tenantId && s.Id == staffId && s.PhotoData != null)
+        .Select(s => new { s.PhotoData, s.PhotoContentType }).SingleOrDefaultAsync(ct);
+    if (photo?.PhotoData is null || photo.PhotoContentType is not ("image/jpeg" or "image/png" or "image/webp"))
+        return Results.NotFound();
+    ctx.Response.Headers["Cache-Control"] = "private, no-store";
+    ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    return Results.File(photo.PhotoData, photo.PhotoContentType);
+}).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { Roles = AppRoles.TenantAdmin + "," + AppRoles.PlatformAdmin });
+
+// ---------- Uc ayri giris endpoint'i ----------
+async Task HandleLogin(HttpContext ctx, UserRole expected, string okPath, string failPath)
+{
+    var form = ctx.Request.HasFormContentType ? await ctx.Request.ReadFormAsync() : null;
+    var email = form?["email"].ToString() ?? "";
+    var password = form?["password"].ToString() ?? "";
+    var auth = ctx.RequestServices.GetRequiredService<IAuthService>();
+
+    AuthenticatedUser? result;
+    if (expected == UserRole.PlatformAdmin)
+    {
+        result = await auth.LoginPlatformAdminAsync(email, password);
+    }
+    else
+    {
+        Guid? tenantId = Guid.TryParse(form?["tenantId"].ToString(), out var tid) ? tid : null;
+        if (tenantId is null && ctx.Items.TryGetValue("TenantSlug", out var slugObj) && slugObj is string slug)
+        {
+            var t = await auth.GetTenantBySlugAsync(slug);
+            tenantId = t?.Id;
+        }
+        result = tenantId.HasValue ? await auth.LoginTenantAsync(tenantId.Value, email, password, expected) : null;
+    }
+
+    if (result is null) { ctx.Response.Redirect($"{failPath}?error=1"); return; }
+
+    var claims = new List<Claim>
+    {
+        new(ClaimTypes.NameIdentifier, result.User.Id.ToString()),
+        new(ClaimTypes.Name, result.User.FullName),
+        new(ClaimTypes.Email, result.User.Email),
+        new(ClaimTypes.Role, result.User.Role.ToString())
+    };
+    if (result.Tenant is not null)
+    {
+        claims.Add(new Claim(AppClaims.TenantId, result.Tenant.Id.ToString()));
+        claims.Add(new Claim(AppClaims.TenantSlug, result.Tenant.Slug));
+        claims.Add(new Claim(AppClaims.TenantName, result.Tenant.Name));
+    }
+    if (result.User.MemberId.HasValue)
+        claims.Add(new Claim(AppClaims.MemberId, result.User.MemberId.Value.ToString()));
+
+    var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme, ClaimTypes.Name, ClaimTypes.Role);
+    await ctx.SignInAsync(new ClaimsPrincipal(identity));
+    ctx.Response.Redirect(okPath);
+}
+
+app.MapPost(AppRoutes.AuthAdminLogin, (HttpContext ctx) => HandleLogin(ctx, UserRole.PlatformAdmin, AppRoutes.AdminHome, AppRoutes.AdminLogin)).DisableAntiforgery();
+app.MapPost(AppRoutes.AuthAssociationLogin, (HttpContext ctx) => HandleLogin(ctx, UserRole.TenantAdmin, AppRoutes.AssociationHome, AppRoutes.AssociationLogin)).DisableAntiforgery();
+app.MapPost(AppRoutes.AuthMemberLogin, (HttpContext ctx) => HandleLogin(ctx, UserRole.Member, AppRoutes.MemberHome, AppRoutes.MemberLogin)).DisableAntiforgery();
+
+app.MapGet(AppRoutes.AuthLogout, async (HttpContext ctx) =>
+{
+    await ctx.SignOutAsync();
+    ctx.Response.Redirect("/");
+});
+
+// PlatformAdmin -> kiracı impersonation (claim: imp_tenant_id). Dernek portalinda "Admin'e don" ile cikar.
+app.MapPost("/auth/admin-enter-tenant/{tenantId:guid}", async (HttpContext ctx, Guid tenantId) =>
+{
+    if (!ctx.User.IsInRole(AppRoles.PlatformAdmin)) { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return; }
+    var auth = ctx.RequestServices.GetRequiredService<IAuthService>();
+    var tenant = (await auth.ListTenantsAsync()).FirstOrDefault(t => t.Id == tenantId);
+    if (tenant is null) { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return; }
+
+    var claims = ctx.User.Claims.Where(c => c.Type is not (AppClaims.TenantId or AppClaims.TenantSlug or AppClaims.TenantName or AppClaims.ImpersonatingTenantId)).ToList();
+    claims.Add(new Claim(AppClaims.ImpersonatingTenantId, tenant.Id.ToString()));
+    claims.Add(new Claim(AppClaims.TenantSlug, tenant.Slug));
+    claims.Add(new Claim(AppClaims.TenantName, tenant.Name));
+    var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme, ClaimTypes.Name, ClaimTypes.Role);
+    await ctx.SignInAsync(new ClaimsPrincipal(identity));
+    ctx.Response.Redirect(AppRoutes.AssociationHome);
+}).DisableAntiforgery();
+
+app.MapPost("/auth/exit-impersonation", async (HttpContext ctx) =>
+{
+    if (!ctx.User.IsInRole(AppRoles.PlatformAdmin)) { ctx.Response.Redirect("/"); return; }
+    var claims = ctx.User.Claims.Where(c => c.Type is not (AppClaims.TenantId or AppClaims.TenantSlug or AppClaims.TenantName or AppClaims.ImpersonatingTenantId)).ToList();
+    var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme, ClaimTypes.Name, ClaimTypes.Role);
+    await ctx.SignInAsync(new ClaimsPrincipal(identity));
+    ctx.Response.Redirect(AppRoutes.AdminHome);
+}).DisableAntiforgery();
+
+app.Run();

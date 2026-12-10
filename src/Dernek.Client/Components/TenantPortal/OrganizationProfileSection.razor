@@ -1,0 +1,106 @@
+@inject IOrganizationProfileService ProfileService
+@inject TenantContextInitializer TenantInit
+
+<UiAlert Text="@_message" />
+<UiAlert Text="@_error" IsError="true" />
+@if (_profile is null)
+{
+    <div class="settings-group"><div class="settings-row"><span class="muted">@(_loading ? "Bilgiler yükleniyor…" : "Dernek bilgileri alınamadı.")</span></div></div>
+}
+else
+{
+    @if (SocialProfiles)
+    {
+        <UiSettingsGroup Title="Web Sitesi" Footer="Bağlantılar tam web adresi ya da alan adı olarak girilebilir. Boş bıraktığınız alanlar kaldırılır.">
+            <div class="settings-form-content">
+                <UiTextField Label="Web sitesi adresi" Type="url" Placeholder="https://example.org" @bind-Value="_profile.Social.WebsiteUrl" Disabled="@_saving" />
+            </div>
+        </UiSettingsGroup>
+        <UiSettingsGroup Title="Sosyal Medya" Footer="Derneğinizin resmi sosyal medya profil adreslerini giriniz.">
+            <div class="settings-form-content">
+                <UiTextField Label="Instagram" Placeholder="https://instagram.com/..." @bind-Value="_profile.Social.InstagramUrl" Disabled="@_saving" />
+                <UiTextField Label="Facebook" Placeholder="https://facebook.com/..." @bind-Value="_profile.Social.FacebookUrl" Disabled="@_saving" />
+                <UiTextField Label="X (Twitter)" Placeholder="https://x.com/..." @bind-Value="_profile.Social.XUrl" Disabled="@_saving" />
+                <UiTextField Label="LinkedIn" Placeholder="https://linkedin.com/company/..." @bind-Value="_profile.Social.LinkedInUrl" Disabled="@_saving" />
+                <UiTextField Label="YouTube" Placeholder="https://youtube.com/..." @bind-Value="_profile.Social.YouTubeUrl" Disabled="@_saving" />
+                <UiTextField Label="TikTok" Placeholder="https://tiktok.com/..." @bind-Value="_profile.Social.TikTokUrl" Disabled="@_saving" />
+                <UiTextField Label="ResearchCave" Placeholder="https://..." @bind-Value="_profile.Social.ResearchCaveUrl" Disabled="@_saving" />
+                <UiTextField Label="WhatsApp Numarası" Type="tel" Placeholder="+90 5xx xxx xx xx" @bind-Value="_profile.Social.WhatsAppNumber" Disabled="@_saving" />
+            </div>
+        </UiSettingsGroup>
+    }
+    else
+    {
+        <UiSettingsGroup Title="Kurumsal Bilgiler">
+            <div class="settings-form-content">
+                <UiTextField Label="Dernek Adı" Required="true" @bind-Value="_profile.Details.Name" Disabled="@_saving" />
+                <UiTextField Label="Resmi Unvan" Required="true" @bind-Value="_profile.Details.LegalTitle" Disabled="@_saving" />
+                <UiTextField Label="Dernek Başkanı" @bind-Value="_profile.Details.President" Disabled="@_saving" />
+                <div class="form-row">
+                    <UiTextField Label="DERBİS Kodu" @bind-Value="_profile.Details.DerbisCode" Disabled="@_saving" />
+                    <UiTextField Label="Vergi Numarası" @bind-Value="_profile.Details.TaxId" Disabled="@_saving" />
+                </div>
+                <UiRichTextEditor Label="Dernek Açıklaması" Placeholder="Derneğinizin amacı, tarihi ve faaliyetlerini yazın…" @bind-Value="_profile.Details.Description" Disabled="@_saving" />
+            </div>
+            <UiSettingsRow Title="Çalışma Alanı Kodu" Icon="tag" Tone="blue"><Trailing>@_profile.Slug</Trailing></UiSettingsRow>
+        </UiSettingsGroup>
+        <UiSettingsGroup Title="İletişim ve Adres">
+            <div class="settings-form-content">
+                <UiTextField Label="E-posta" Type="email" @bind-Value="_profile.Details.ContactEmail" Disabled="@_saving" />
+                <UiTextField Label="Telefon" Type="tel" @bind-Value="_profile.Details.ContactPhone" Disabled="@_saving" />
+                <div class="form-row">
+                    <UiTextField Label="Ülke" @bind-Value="_profile.Details.Country" Disabled="@_saving" />
+                    <UiTextField Label="İl" @bind-Value="_profile.Details.City" Disabled="@_saving" />
+                    <UiTextField Label="İlçe" @bind-Value="_profile.Details.District" Disabled="@_saving" />
+                    <UiTextField Label="Posta Kodu" @bind-Value="_profile.Details.PostalCode" Disabled="@_saving" />
+                </div>
+                <UiTextField Label="Adres" @bind-Value="_profile.Details.Address" Disabled="@_saving" />
+            </div>
+        </UiSettingsGroup>
+        <UiSettingsGroup Title="Dijital Profiller">
+            <UiSettingsRow Title="Web & Sosyal Medya Profilleri" Description="Web sitesi, sosyal ağlar ve WhatsApp" Icon="share" Tone="teal" Href="@AppRoutes.AssociationSettingPath("social-profiles")" />
+        </UiSettingsGroup>
+    }
+    <div class="settings-savebar">
+        <UiButton Variant="Outlined" OnClick="ReloadAsync" Disabled="@_saving">Vazgeç</UiButton>
+        <UiButton Variant="Primary" Icon="save" OnClick="SaveAsync" Disabled="@_saving">@(_saving ? "Kaydediliyor…" : "Değişiklikleri Kaydet")</UiButton>
+    </div>
+}
+
+@code {
+    [Parameter] public bool SocialProfiles { get; set; }
+    private OrganizationProfileDto? _profile;
+    private bool _loading, _saving;
+    private string _message = "", _error = "";
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+
+    private async Task ReloadAsync()
+    {
+        _loading = true;
+        _message = ""; _error = "";
+        try { _profile = await ProfileService.GetAsync(); }
+        catch (Exception) { _error = "Dernek bilgileri alınamadı. Bir dernek seçtiğinizden emin olun."; }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_profile is null || _saving) return;
+        _saving = true; _error = ""; _message = "";
+        try
+        {
+            // Page authorization permits tenant admins and platform admins only.
+            var current = await TenantInit.ApplyAsync();
+            if (current?.TenantId is null || current.Role is not (AppRoles.TenantAdmin or AppRoles.PlatformAdmin))
+                throw new InvalidOperationException("Dernek bilgilerini güncelleme yetkiniz yok.");
+            if (SocialProfiles) await ProfileService.SaveSocialAsync(_profile.Social);
+            else await ProfileService.SaveDetailsAsync(_profile.Details);
+            _profile = await ProfileService.GetAsync();
+            _message = "Değişiklikler kaydedildi.";
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = "Bilgiler kaydedilemedi. Tekrar deneyin."; }
+        finally { _saving = false; }
+    }
+}

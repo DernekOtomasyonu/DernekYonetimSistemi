@@ -1,0 +1,43 @@
+@* Ortak diyalog bileşeni:
+   ortalanmış floating panel + overlay + başlık çubuğu + eylem butonları. Tüm diyaloglar bunu kullanır. *@
+@if (Visible)
+{
+    <div class="ui-overlay" @onclick="OnClose">
+        <div class="ui-dialog @(Wide ? "wide" : "") @Class" role="dialog" aria-modal="true" aria-label="@Title" @onclick:stopPropagation="true">
+            <div class="ui-dialog-head">
+                @if (!string.IsNullOrEmpty(Icon)) { <UiIcon Name="@Icon" /> }
+                <span class="t">@Title</span>
+                <button type="button" class="ui-dialog-close" @onclick="OnClose" aria-label="Kapat" title="Kapat"><UiIcon Name="close" /></button>
+            </div>
+            <div class="ui-dialog-body">@ChildContent</div>
+            @if (Footer is not null)
+            {
+                <div class="ui-dialog-foot">@Footer</div>
+            }
+            else if (ShowDefaultFooter)
+            {
+                <div class="ui-dialog-foot">
+                    <UiButton Variant="Text" OnClick="OnClose">Kapat</UiButton>
+                    @if (OnConfirm.HasDelegate)
+                    {
+                        <UiButton Variant="Primary" OnClick="OnConfirm">@ConfirmText</UiButton>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Icon { get; set; } = "";
+    [Parameter] public string ConfirmText { get; set; } = "Kaydet";
+    [Parameter] public string Class { get; set; } = "";
+    [Parameter] public bool Wide { get; set; }
+    [Parameter] public bool ShowDefaultFooter { get; set; } = true;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnConfirm { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+    [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+}

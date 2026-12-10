@@ -1,0 +1,153 @@
+@inject IMemberService MemberService
+@inject IFinanceService FinanceService
+@inject TenantContextInitializer TenantInit
+
+@if (Slug == "members-donors")
+{
+    <PageHeader Title="Bağışçılar" Subtitle="Şahıs ve kurum kayıtları, bağış geçmişi ve toplam destek."><Actions><UiButton Variant="Primary" Icon="person_add" OnClick="OpenNewDonor">Yeni Bağışçı</UiButton></Actions></PageHeader>
+    <UiAlert Text="@_error" IsError="true" />
+    <UiAlert Text="@_message" />
+    <UiGrid TItem="Donor" Schema="GridSchemas.Donors" Title="Bağışçılar" Icon="volunteer_activism" Items="@FilteredDonors" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı ara...">
+        <RowTemplate Context="d">
+            <td><span class="row"><Avatar Name="@d.Name" /><span><b>@d.Name</b><br /><small class="muted">@d.Code</small></span></span></td>
+            <td>@d.Type<br /><span class="muted small">@d.Tier</span></td>
+            <td>@(d.MemberId.HasValue ? "Üye sicili" : "Üye dışı")</td>
+            <td>@(string.IsNullOrWhiteSpace(d.Country) ? "—" : d.Country)</td>
+            <td><StatusBadge Text="@(DonorProfileRules.HasReceiptDetails(d) ? "Bilgiler hazır" : "Bilgiler eksik")" /><br /><span class="muted small">@(d.PrivacyNoticeProvidedAtUtc.HasValue ? "Aydınlatma kayıtlı" : "Aydınlatma kaydı eksik")</span></td>
+            <td class="num">@UiFormat.MoneyTry(d.TotalDonatedTry)</td>
+            <td class="num">@d.DonationCount</td>
+            <td>@(d.DonationCount == 0 ? "—" : UiFormat.Date(d.LastDonationDate))</td>
+            <td>@d.PreferredCampaign</td>
+            <td><UiButton Variant="Text" Small="true" Icon="edit" OnClick="() => OpenEditDonor(d)">Düzenle</UiButton><UiButton Variant="Text" Small="true" Icon="history" OnClick="() => _selectedDonor = d">Hareketler</UiButton></td>
+        </RowTemplate>
+    </UiGrid>
+    @if (_newDonorOpen)
+    {
+        <DonorRegistrationDialog Existing="@_editDonor" OnClose="CloseDonor" OnSaved="DonorSavedAsync" />
+    }
+    <UiDialog Visible="@(_selectedDonor is not null)" Title="@($"Bağışçı: {_selectedDonor?.Name}")" Wide="true" Icon="history" OnClose="() => _selectedDonor = null">
+        @if (_selectedDonor is { } donor)
+        {
+            <div class="donor-profile-summary">
+                <div><span>Vergi / kimlik no</span><strong>@DonorProfileRules.MaskIdentity(donor.IdentityNumber)</strong></div>
+                <div><span>Kaynak</span><strong>@(donor.MemberId.HasValue ? "Üye sicili" : "Üye dışı")</strong></div>
+                <div><span>Kaydeden</span><strong>@(donor.RegisteredByName ?? "Bilinmiyor")</strong></div>
+                <div><span>Aydınlatma kaydı</span><strong>@(donor.PrivacyNoticeProvidedAtUtc is { } noticeDate ? UiFormat.Date(noticeDate) : "Eksik")</strong></div>
+            </div>
+            <DonationHistoryGrid Title="Bağış Hareketleri" Items="@_donations.Where(d => d.DonorId == donor.Id)" />
+        }
+    </UiDialog>
+}
+else
+{
+    <PageHeader Eyebrow="Üye & Şube" Title="Üye & Aidat Yönetimi" Subtitle="Üye sicili, dijital QR kartlar, oy hakkı ve yıllık aidat takibi.">
+        <Actions><UiButton Variant="Primary" Icon="person_add" OnClick='() => (Actions?.OpenQuickAction("member") ?? Task.CompletedTask)'>Yeni Üye Kaydı</UiButton></Actions>
+    </PageHeader>
+    <UiAlert Text="@_error" IsError="true" />
+    <UiAlert Text="@_message" />
+    @if (_compliance is not null)
+    {
+        <div class="kpi-grid">
+            <KpiCard Title="Üye Sayısı" Icon="group" Value="@_compliance.Total.ToString()" Subtitle="@($"Oy hakkı olan: {_compliance.VotingEligible}")" />
+            <KpiCard Title="Aidat Uyumu" Icon="verified" Value="@($"%{_compliance.CompliancePct}")" Subtitle="@($"Ödenen: {_compliance.Paid}")" AccentClass="green" />
+            <KpiCard Title="Gecikmiş" Icon="warning" Value="@_compliance.Overdue.ToString()" Subtitle="@($"Bekleyen: {_compliance.Pending}")" AccentClass="orange" />
+        </div>
+    }
+    <UiGrid TItem="Member" Schema="GridSchemas.Members" Title="Üye Sicili" Icon="group" Items="@FilteredMembers" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Üye adı, e-posta, şube ara..." EmptyTitle="Üye bulunamadı">
+        <RowTemplate Context="m">
+            <td><span class="row"><Avatar Name="@m.FullName" /><span><b>@m.FullName</b><br /><span class="muted small">@m.Email</span></span></span></td>
+            <td>@DisplayNames.Of(m.MemberType)</td>
+            <td>@m.Branch</td>
+            <td class="num">@UiFormat.Money(m.AnnualDuesAmount, m.Currency)</td>
+            <td>@UiFormat.Date(m.LastPaymentDate)</td>
+            <td><StatusBadge Text="@DisplayNames.Of(m.DuesStatus)" /></td>
+            <td>@(m.VotingEligible ? "Var" : "-")</td>
+            <td style="text-align:right;white-space:nowrap">
+                <UiButton Variant="Text" Small="true" OnClick="() => _selected = m">Kart</UiButton>
+                @if (m.DuesStatus != DuesStatus.Paid)
+                {
+                    <UiButton Variant="Tonal" Small="true" Icon="payments" OnClick="() => CollectAsync(m.Id)">Tahsilat Talebi</UiButton>
+                }
+            </td>
+        </RowTemplate>
+    </UiGrid>
+
+    <UiDrawer Open="_selected is not null" Title="@(_selected?.FullName ?? "")" Subtitle="@(_selected is null ? "" : $"{_selected.Code} · {_selected.Branch}")" OnClose="() => _selected = null">
+        @if (_selected is not null)
+        {
+            <QrCard Member="_selected" />
+            <UiCard Flush="true" Class="mt">
+                <div class="listrow"><span class="muted grow">Üye tipi</span><b>@DisplayNames.Of(_selected.MemberType)</b></div>
+                <div class="listrow"><span class="muted grow">TC/Vergi</span><b>@(_selected.TcOrTaxId ?? "—")</b></div>
+                <div class="listrow"><span class="muted grow">Doğum tarihi</span><b>@(_selected.BirthDate is { } birth ? UiFormat.Date(birth) : "—")</b></div>
+                <div class="listrow"><span class="muted grow">Uyruk</span><b>@(_selected.Nationality ?? "—")</b></div>
+                <div class="listrow"><span class="muted grow">Meslek</span><b>@(_selected.Profession ?? "—")</b></div>
+                <div class="listrow"><span class="muted grow">E-posta</span><b>@_selected.Email</b></div>
+                <div class="listrow"><span class="muted grow">Telefon</span><b>@_selected.Phone</b></div>
+                <div class="listrow"><span class="muted grow">İl / İlçe</span><b>@_selected.City / @_selected.District</b></div>
+                <div class="listrow"><span class="muted grow">Adres</span><b>@(_selected.Address ?? "—")</b></div>
+                <div class="listrow"><span class="muted grow">Komisyon</span><b>@(_selected.Commission ?? "—")</b></div>
+                <div class="listrow"><span class="muted grow">Karar No</span><b>@(_selected.BoardDecisionNo ?? "—")</b></div>
+                <div class="listrow"><span class="muted grow">Karar Tarihi</span><b>@(_selected.BoardDecisionDate is { } decision ? UiFormat.Date(decision) : "—")</b></div>
+                <div class="listrow"><span class="muted grow">Referans Üye</span><b>@(_selected.ReferenceMember ?? "—")</b></div>
+                <div class="listrow"><span class="muted grow">Aidat dönemi</span><b>@DisplayNames.Of(_selected.DuesPeriod)</b></div>
+                <div class="listrow"><span class="muted grow">Aydınlatma / Tüzük kaydı</span><b>@(_selected.KvkkConsent && _selected.BylawConsent ? "Onaylı" : "Eksik")</b></div>
+                <div class="listrow"><span class="muted grow">Dijital bildirim</span><b>@(_selected.DigitalNoticeConsent ? "Onaylı" : "Onay yok")</b></div>
+            </UiCard>
+        }
+    </UiDrawer>
+}
+
+@code {
+    [Parameter] public string Slug { get; set; } = "members-dues";
+    [Parameter] public CurrencyCode Currency { get; set; } = CurrencyCode.TRY;
+    [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
+
+    private List<Member> _members = [];
+    private List<Donor> _donors = [];
+    private List<Donation> _donations = [];
+    private Donor? _selectedDonor;
+    private bool _newDonorOpen;
+    private Donor? _editDonor;
+    private void OpenNewDonor() { _editDonor = null; _newDonorOpen = true; }
+    private void OpenEditDonor(Donor donor) { _editDonor = donor; _newDonorOpen = true; }
+    private void CloseDonor() { _newDonorOpen = false; _editDonor = null; }
+    private async Task DonorSavedAsync()
+    {
+        _message = _editDonor is null ? "Bağışçı kaydedildi." : "Bağışçı bilgileri güncellendi.";
+        CloseDonor();
+        _query = "";
+        await ReloadAsync();
+    }
+    private DuesComplianceSummary? _compliance;
+    private string _query = "", _error = "", _message = "";
+    private Member? _selected;
+
+    private IEnumerable<Donor> FilteredDonors => _donors.Where(d =>
+        ErpLogic.ContainsTr(d.Name, _query) || ErpLogic.ContainsTr(d.Type, _query) ||
+        ErpLogic.ContainsTr(d.PreferredCampaign, _query) || ErpLogic.ContainsTr(d.Code, _query) || ErpLogic.ContainsTr(d.Country, _query));
+
+    private IEnumerable<Member> FilteredMembers => _members.Where(m =>
+        ErpLogic.ContainsTr(m.FullName, _query) || ErpLogic.ContainsTr(m.Email, _query) || ErpLogic.ContainsTr(m.Branch, _query) || ErpLogic.ContainsTr(m.Code, _query));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInit.ApplyAsync();
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try
+        {
+            _members = await MemberService.ListAsync();
+            _donors = await MemberService.ListDonorsAsync();
+            if (Slug == "members-donors") _donations = await FinanceService.ListDonationsAsync();
+            _compliance = await MemberService.ComplianceAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task CollectAsync(Guid id) { await MemberService.CollectDuesAsync(id); _message = "Aidat talebi kaydedildi; finans bölümünde mutabakat bekliyor."; await ReloadAsync(); }
+}

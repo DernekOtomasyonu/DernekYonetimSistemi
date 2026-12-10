@@ -1,0 +1,54 @@
+@inject IAidService AidService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Sürdürülebilir Yardımlar" Subtitle="Mikro kredi, yetim sponsorluğu ve kalıcı altyapı programları." />
+<UiAlert Text="@_error" IsError="true" />
+<div class="project-card-grid sustainable-card-grid">
+    @foreach (var s in _items)
+    {
+        <article class="ui-card project-card sustainable-card" @key="s.Id">
+            <header class="project-card-header">
+                <span class="project-card-icon"><UiIcon Name="@ProgramIcon(s.Model)" /></span>
+                <div class="project-card-title">
+                    <span class="project-card-kind">@DisplayNames.Of(s.Model)</span>
+                    <h2>@s.Title</h2>
+                </div>
+                <StatusBadge Text="@DisplayNames.Of(s.Status)" />
+            </header>
+            <div class="project-card-content">
+                <div class="project-card-meta">
+                    <span><UiIcon Name="location_on" /> @Location(s)</span>
+                </div>
+                <dl class="sustainable-metrics">
+                    <div><dt><UiIcon Name="groups" /> Yararlanıcı</dt><dd>@s.BeneficiaryCount.ToString("N0")</dd></div>
+                    <div><dt><UiIcon Name="payments" /> Aylık taahhüt</dt><dd>@UiFormat.MoneyTry(s.MonthlyCommitmentTry)</dd></div>
+                </dl>
+                <div class="project-budget sustainable-progress">
+                    <div class="project-budget-label"><span>Fonlanma oranı</span><strong>%@Math.Clamp(s.FundedPct, 0, 100)</strong></div>
+                    <div class="project-budget-track" role="progressbar" aria-label="Fonlanma oranı" aria-valuenow="@Math.Clamp(s.FundedPct, 0, 100)" aria-valuemin="0" aria-valuemax="100"><div style="width:@Math.Clamp(s.FundedPct, 0, 100)%"></div></div>
+                </div>
+            </div>
+        </article>
+    }
+</div>
+@if (_items.Count == 0) { <UiCard><div class="ui-empty">Program yok</div></UiCard> }
+
+@code {
+    private static string ProgramIcon(SustainableModel model) => model switch
+    {
+        SustainableModel.Microcredit => "account_balance_wallet",
+        SustainableModel.OrphanSponsorship => "volunteer_activism",
+        SustainableModel.WaterWellAndInfrastructure => "water_drop",
+        SustainableModel.VocationalTraining => "school",
+        _ => "eco"
+    };
+    private static string Location(SustainableProgram program)
+    {
+        var parts = new[] { program.Country, program.Region }.Where(value => !string.IsNullOrWhiteSpace(value)).Distinct();
+        var location = string.Join(" · ", parts);
+        return string.IsNullOrEmpty(location) ? "Bölge belirtilmedi" : location;
+    }
+    private List<SustainableProgram> _items = [];
+    private string _error = "";
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); try { _items = await AidService.ListSustainableAsync(); } catch (Exception ex) { _error = ex.Message; } }
+}

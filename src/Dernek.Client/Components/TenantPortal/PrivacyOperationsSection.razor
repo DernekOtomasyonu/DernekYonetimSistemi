@@ -1,0 +1,85 @@
+@inject PrivacyOperationsService Service
+@inject ComplianceService Compliance
+@inject IMemberService Members
+@inject TenantContextInitializer TenantInit
+<PageHeader Title="@Title" Subtitle="@Subtitle">
+    <Actions>
+        @if (Slug=="privacy-requests") { <UiButton Variant="Primary" Icon="add" OnClick='()=>Open("request")'>Yeni Başvuru</UiButton> }
+        else { <UiButton Variant="Outlined" Icon="policy" OnClick='()=>Open("rule")'>Saklama Kuralı</UiButton><UiButton Variant="Primary" Icon="add" OnClick='()=>Open("case")'>İmha İncelemesi</UiButton> }
+    </Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" /><UiAlert Text="@_message" />
+@if (Slug=="privacy-requests")
+{
+    <UiGrid TItem="PrivacyRequest" Schema="@RequestSchema" Items="@_requests" Title="İlgili Kişi Başvuruları" Icon="assignment">
+        <RowTemplate Context="r"><td>@r.Code</td><td>@RequestLabel(r.Kind)</td><td>@Person(r.MemberId,r.DonorId,r.ExternalSubjectReference)</td><td>@UiFormat.Date(r.ReceivedDateUtc)</td><td>@UiFormat.Date(r.DueDateUtc)</td><td><StatusBadge Text="@RequestStatus(r)" /></td><td>@if(r.Status!=PrivacyRequestStatus.Replied){<UiButton Variant="Text" Small="true" OnClick="()=>OpenRequest(r)">@(r.Status==PrivacyRequestStatus.Received?"Kimlik Doğrulaması":"Cevap Kaydı")</UiButton>}</td></RowTemplate>
+    </UiGrid>
+}
+else
+{
+    <UiGrid TItem="RetentionRule" Schema="@RuleSchema" Items="@_rules" Title="Saklama Politikası Kuralları" Icon="policy">
+        <RowTemplate Context="r"><td>@r.Title</td><td>@ScopeLabel(r.Scope)</td><td>@r.RetainMonths ay</td><td>@r.ReviewIntervalMonths ay</td><td>@ArticleContent.PlainText(r.LegalBasis)</td></RowTemplate>
+    </UiGrid>
+    <UiGrid TItem="DisposalCase" Schema="@CaseSchema" Items="@_cases" Title="İmha ve İnceleme Kayıtları" Icon="fact_check">
+        <RowTemplate Context="c"><td>@c.Code</td><td>@Person(c.MemberId,c.DonorId,null)</td><td>@UiFormat.Date(c.EligibleDateUtc)</td><td>@CaseStatus(c.Status)</td><td>@c.RemovedFieldNames</td><td>@if(c.Status is DisposalStatus.Pending or DisposalStatus.Approved){<UiButton Variant="Text" Small="true" OnClick="()=>OpenCase(c)">@(c.Status==DisposalStatus.Pending?"İncele":"Alanları Temizle")</UiButton>}</td></RowTemplate>
+    </UiGrid>
+}
+<RecordFormDialog Visible="@_open" Title="@DialogTitle" Icon="policy" SaveLabel="@(_mode=="execute"?"Onaylı Alanları Temizle":"Kaydet")" Error="@_error" OnClose="()=>_open=false" OnSave="SaveAsync" Saving="@_saving">
+    <RecordFormSection Title="İşlem bilgileri" Icon="description">
+        @if (_mode=="request") {
+            <UiSelect Label="Başvuru konusu" Items="@RequestKinds" @bind-Value="_kind" />
+            <UiSelect Label="İlgili kişi" Items="@People" @bind-Value="_person" />
+            @if(string.IsNullOrEmpty(_person)){<UiTextField Label="Harici kişi dosya referansı (kimlik numarası değil)" @bind-Value="_external" Required="true" />}
+            <UiTextField Label="Alınma tarihi" Type="date" @bind-Value="_date" /><UiRichTextEditor Label="Talep özeti" @bind-Value="_notes" />
+        }
+        else if (_mode=="verify") { <p>Başvuranın kimlik/yetki kontrolünün dayanağını seçiniz. Gereksiz kişisel veri yüklemeyiniz.</p> }
+        else if (_mode=="reply") { <UiSwitch Label="Talep kabul edildi" @bind-Value="_approve" /><UiRichTextEditor Label="Cevap gerekçesi" @bind-Value="_notes" />
+            <UiSelect Label="Cevap yöntemi" Items="@ResponseMethods" @bind-Value="_method" /><UiTextField Label="Gönderilen cevap tarihi" Type="date" @bind-Value="_date" /> }
+        else if (_mode=="rule") { <UiSelect Label="Veri kapsamı" Items="@Scopes" @bind-Value="_scope" /><UiTextField Label="Kural adı" @bind-Value="_title" Required="true"/>
+            <UiRichTextEditor Label="Hukuki dayanak ve saklama gerekçesi" @bind-Value="_notes"/><UiTextField Label="Saklama süresi (ay)" Type="number" @bind-Value="_months" /><UiTextField Label="İnceleme aralığı (1–6 ay)" Type="number" @bind-Value="_reviewMonths" /> }
+        else if (_mode=="case") { <UiSelect Label="Saklama kuralı" Items="@RuleItems" @bind-Value="_rule" Required="true" /><UiSelect Label="İlgili kişi" Items="@CasePeople" @bind-Value="_person" Required="true"/><UiTextField Label="İşleme sebebinin sona erdiği tarih" Type="date" @bind-Value="_date" /><p>Yalnız isteğe bağlı iletişim alanları değerlendirilir; mali ve resmî sicil kayıtları korunur.</p> }
+        else if (_mode=="review") { <UiSwitch Label="Tüm işleme sebepleri ve saklama yükümlülükleri incelendi; alan temizliği uygun" @bind-Value="_approve"/><UiRichTextEditor Label="İnceleme gerekçesi" @bind-Value="_notes"/> }
+        else { <p>Bu işlem geri alınamaz; yalnız onaylanan iletişim alanları temizlenecek, kimlik ve mali kayıtlar korunacaktır. Harici kopyalar ve yedekler ayrıca değerlendirilmelidir.</p><UiSwitch Label="Bu işlem için kesin onay veriyorum" @bind-Value="_approve" /> }
+        @if(_mode!="execute"){<UiSelect Label="Arşivdeki kanıt belgesi" Items="@Files" @bind-Value="_evidence" Required="true"/>}
+    </RecordFormSection>
+</RecordFormDialog>
+@code {
+    [Parameter] public string Slug {get;set;}="";
+    private string Title=>Slug=="privacy-requests"?"KVKK İlgili Kişi Başvuruları":"Saklama ve İmha Yönetimi";
+    private string Subtitle=>Slug=="privacy-requests"?"30 günlük cevap takibi, kimlik kontrolü ve yazılı/elektronik cevap kanıtı.":"Belgeli politika, süre kontrolü ve bağımsız inceleme ile sınırlı iletişim alanı temizliği.";
+    private List<PrivacyRequest> _requests=[];private List<RetentionRule> _rules=[];private List<DisposalCase> _cases=[];private List<Member> _members=[];private List<Donor> _donors=[];private List<ComplianceService.EvidenceInfo> _files=[];
+    private PrivacyRequest? _request;private DisposalCase? _case;private bool _open,_saving,_approve;
+    private string _error="",_message="",_mode="",_kind="Access",_person="",_external="",_date="",_notes="",_method="Written",_evidence="",_scope="MemberContact",_title="",_months="0",_reviewMonths="6",_rule="";
+    private string DialogTitle=>_mode switch{"request"=>"Başvuru Kaydı","verify"=>"Kimlik Doğrulama","reply"=>"Cevap Kanıtı","rule"=>"Saklama Kuralı","case"=>"İmha İncelemesi","review"=>"Bağımsız İnceleme",_=>"Onaylı İletişim Alanlarını Temizle"};
+    private static string RequestLabel(PrivacyRequestKind k)=>k switch{PrivacyRequestKind.Access=>"Erişim / Bilgi",PrivacyRequestKind.Correction=>"Düzeltme",PrivacyRequestKind.Erasure=>"Silme / İmha",PrivacyRequestKind.Objection=>"İtiraz",_=>"Diğer"};
+    private static string ScopeLabel(RetentionScope s)=>s==RetentionScope.MemberContact?"Üye iletişim":"Bağışçı iletişim";
+    private static string RequestStatus(PrivacyRequest r)=>r.Status==PrivacyRequestStatus.Replied?(r.RepliedDateUtc>r.DueDateUtc?"Geç cevaplandı":"Cevaplandı"):r.DueDateUtc<DateTime.UtcNow.Date?"Süresi geçti":r.Status==PrivacyRequestStatus.Verified?"Doğrulandı":"Alındı";
+    private static string CaseStatus(DisposalStatus s)=>s switch{DisposalStatus.Pending=>"Bekliyor",DisposalStatus.Approved=>"Onaylandı",DisposalStatus.Blocked=>"Engellendi",_=>"Alanlar temizlendi"};
+    private string Person(Guid? m,Guid? d,string? e)=>m.HasValue?_members.FirstOrDefault(x=>x.Id==m)?.FullName??"Üye":d.HasValue?_donors.FirstOrDefault(x=>x.Id==d)?.Name??"Bağışçı":e??"Harici";
+    private static IEnumerable<UiSelect.SelectItem> RequestKinds=>Enum.GetValues<PrivacyRequestKind>().Select(x=>new UiSelect.SelectItem(x.ToString(),RequestLabel(x)));
+    private static UiSelect.SelectItem[] ResponseMethods=>[new("Written","Yazılı"),new("Electronic","Elektronik")];
+    private static UiSelect.SelectItem[] Scopes=>[new("MemberContact","Üye iletişim"),new("DonorContact","Bağışçı iletişim")];
+    private IEnumerable<UiSelect.SelectItem> People=>new[]{new UiSelect.SelectItem("","Harici kişi / seçiniz")}.Concat(_members.Select(m=>new UiSelect.SelectItem("m"+m.Id,m.FullName+" (Üye)"))).Concat(_donors.Select(d=>new UiSelect.SelectItem("d"+d.Id,d.Name+" (Bağışçı)")));
+    private IEnumerable<UiSelect.SelectItem> CasePeople=>new[]{new UiSelect.SelectItem("","Kişi seçiniz")}.Concat(_rules.FirstOrDefault(r=>r.Id.ToString()==_rule)?.Scope==RetentionScope.MemberContact?_members.Where(m=>m.MembershipStatus==MembershipStatus.Terminated).Select(m=>new UiSelect.SelectItem("m"+m.Id,m.FullName)):_donors.Select(d=>new UiSelect.SelectItem("d"+d.Id,d.Name)));
+    private IEnumerable<UiSelect.SelectItem> Files=>new[]{new UiSelect.SelectItem("","Belge seçiniz")}.Concat(_files.Select(f=>new UiSelect.SelectItem(f.Id.ToString(),f.Title)));
+    private IEnumerable<UiSelect.SelectItem> RuleItems=>new[]{new UiSelect.SelectItem("","Kural seçiniz")}.Concat(_rules.Select(r=>new UiSelect.SelectItem(r.Id.ToString(),r.Title)));
+    private UiGridSchema<PrivacyRequest> RequestSchema=>new(r=>r.Id,[new("Kod",r=>r.Code,r=>r.Code),new("Tür",r=>RequestLabel(r.Kind),r=>RequestLabel(r.Kind)),new("Kişi",r=>Person(r.MemberId,r.DonorId,r.ExternalSubjectReference),null),new("Alındı",r=>r.ReceivedDateUtc,r=>r.ReceivedDateUtc),new("Son tarih",r=>r.DueDateUtc,r=>r.DueDateUtc),new("Durum",r=>RequestStatus(r),r=>RequestStatus(r)),new("İşlem",null,null,Action:true)]);
+    private static UiGridSchema<RetentionRule> RuleSchema{get;}=new(r=>r.Id,[new("Kural",r=>r.Title,r=>r.Title),new("Kapsam",r=>ScopeLabel(r.Scope),r=>ScopeLabel(r.Scope)),new("Ay",r=>r.RetainMonths,r=>r.RetainMonths),new("İnceleme aralığı",r=>r.ReviewIntervalMonths,r=>r.ReviewIntervalMonths),new("Dayanak",r=>ArticleContent.PlainText(r.LegalBasis),r=>ArticleContent.PlainText(r.LegalBasis))]);
+    private UiGridSchema<DisposalCase> CaseSchema=>new(c=>c.Id,[new("Kod",c=>c.Code,c=>c.Code),new("Kişi",c=>Person(c.MemberId,c.DonorId,null),null),new("Uygunluk tarihi",c=>c.EligibleDateUtc,c=>c.EligibleDateUtc),new("Durum",c=>CaseStatus(c.Status),c=>CaseStatus(c.Status)),new("Temizlenen alanlar",c=>c.RemovedFieldNames,c=>c.RemovedFieldNames),new("İşlem",null,null,Action:true)]);
+    protected override async Task OnInitializedAsync(){await TenantInit.ApplyAsync();await ReloadAsync();}
+    private async Task ReloadAsync(){try{_members=await Members.ListLifecycleAsync();_donors=await Members.ListDonorsAsync();_files=await Compliance.ListEvidenceAsync();if(Slug=="privacy-requests")_requests=await Service.ListRequestsAsync();else{_rules=await Service.ListRulesAsync();_cases=await Service.ListCasesAsync();}}catch(Exception ex){_error=ex.Message;}}
+    private void Open(string mode){_mode=mode;_error=_person=_external=_notes=_title=_evidence="";_date=DateTime.Today.ToString("yyyy-MM-dd");_approve=false;_open=true;}
+    private void OpenRequest(PrivacyRequest r){Open(r.Status==PrivacyRequestStatus.Received?"verify":"reply");_request=r;}
+    private void OpenCase(DisposalCase c){Open(c.Status==DisposalStatus.Pending?"review":"execute");_case=c;}
+    private async Task SaveAsync(){if(_saving)return;_saving=true;try{
+        Guid? person=_person.Length>1?Guid.Parse(_person[1..]):null; Guid doc=_mode=="execute"?Guid.Empty:Guid.Parse(_evidence);
+        if(_mode=="request")await Service.CreateRequestAsync(Enum.Parse<PrivacyRequestKind>(_kind),_person.StartsWith("m")?person:null,_person.StartsWith("d")?person:null,_external,_notes,DateTime.Parse(_date),doc);
+        else if(_mode=="verify"&&_request!=null)await Service.VerifyRequestAsync(_request.Id,doc);
+        else if(_mode=="reply"&&_request!=null)await Service.ReplyAsync(_request.Id,_approve,_notes,_method,DateTime.Parse(_date),doc);
+        else if(_mode=="rule")await Service.PublishRuleAsync(Enum.Parse<RetentionScope>(_scope),_title,_notes,int.Parse(_months),int.Parse(_reviewMonths),doc);
+        else if(_mode=="case")await Service.CreateCaseAsync(Guid.Parse(_rule),person??throw new InvalidOperationException("Kişi seçiniz."),DateTime.Parse(_date),doc);
+        else if(_mode=="review"&&_case!=null)await Service.ReviewCaseAsync(_case.Id,_approve,_notes,doc);
+        else if(_mode=="execute"&&_case!=null){if(!_approve)throw new InvalidOperationException("Kesin onay gereklidir.");await Service.ExecuteContactRemovalAsync(_case.Id);}
+        _open=false;_message="İşlem kaydedildi.";await ReloadAsync();
+    }catch(Exception ex){_error=ex.Message;}finally{_saving=false;}}
+}

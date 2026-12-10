@@ -1,0 +1,16 @@
+<span class="ui-chip @KindClass">@Text</span>
+
+@code {
+    [Parameter] public string Text { get; set; } = "-";
+
+    public static string Classify(string? status) => (status ?? "").ToLowerInvariant() switch
+    {
+        var s when s.Contains("ödendi") || s.Contains("onayland") || s.Contains("aktif") || s.Contains("yeterli") || s.Contains("teslim") || s.Contains("gönderild") || s.Contains("kesim tamam") || s.Contains("yayında") || s.Contains("tamamland") || s.Contains("hazır") => "ok",
+        var s when s.Contains("gecikmiş") || s.Contains("bekliyor") || s.Contains("beklemede") || s.Contains("incelemede") || s.Contains("kritik") || s.Contains("dağıtımda") || s.Contains("kaynak aranıyor") => "warn",
+        var s when s.Contains("iptal") || s.Contains("red") || s.Contains("hata") => "err",
+        var s when s.Contains("planland") || s.Contains("taslak") || s.Contains("kurulumda") || s.Contains("vekalet") || s.Contains("mutabakat") => "info",
+        _ => ""
+    };
+
+    private string KindClass => Classify(Text) switch { "ok" => "ui-chip--ok", "warn" => "ui-chip--warn", "err" => "ui-chip--err", "info" => "ui-chip--info", _ => "" };
+}

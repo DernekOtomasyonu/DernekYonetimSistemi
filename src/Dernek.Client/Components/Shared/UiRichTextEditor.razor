@@ -1,0 +1,89 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="article-editor-field">
+    <div class="article-editor" @ref="_root" data-article-editor>
+        <div class="article-editor-heading">
+            <div class="article-history">
+                @foreach (var tool in Tools[0]) { <button type="button" class="article-tool" data-command="@tool.Command" aria-label="@tool.Label" title="@tool.Label"><ArticleEditorIcon Name="@tool.Icon" /></button> }
+            </div>
+            <span id="@LabelId">@Label</span>
+            <button type="button" class="article-tool article-preview-button" data-command="preview" aria-pressed="false" title="Önizle"><span class="article-preview-eye"><ArticleEditorIcon Name="eye" /></span><span class="article-preview-pencil"><ArticleEditorIcon Name="pencil" /></span><span data-preview-label>Önizle</span></button>
+        </div>
+        <div class="article-toolbar" role="toolbar" aria-label="Metin biçimlendirme">
+            <div class="article-tool-group">
+                <button type="button" class="article-block-trigger" data-block aria-label="Paragraf biçimi" aria-haspopup="listbox" aria-controls="@MenuId" aria-expanded="false">
+                    <span data-block-label>Metin</span><ArticleEditorIcon Name="chevron-down" />
+                </button>
+                <div class="article-block-menu" id="@MenuId" data-block-menu popover="auto" role="listbox" aria-label="Paragraf biçimi">
+                    @foreach (var option in Blocks)
+                    {
+                        <button type="button" role="option" data-block-option="@option.Value" aria-selected="@(option.Value == "p" ? "true" : "false")"><span>@option.Label</span><ArticleEditorIcon Name="check" /></button>
+                    }
+                </div>
+            </div>
+            @foreach (var group in Tools.Skip(1))
+            {
+                <div class="article-tool-group">
+                    @foreach (var tool in group) { <button type="button" class="article-tool" data-command="@tool.Command" aria-label="@tool.Label" title="@tool.Label"><ArticleEditorIcon Name="@tool.Icon" /></button> }
+                </div>
+            }
+        </div>
+        <div class="article-link-panel" data-link-panel hidden>
+            <label>Bağlantı adresi<input data-link-url type="url" placeholder="https://..." aria-label="Bağlantı adresi" /></label>
+            <div class="article-link-actions"><button type="button" class="ui-btn ui-btn--sm" data-link-cancel>Vazgeç</button><button type="button" class="ui-btn ui-btn--primary ui-btn--sm" data-link-apply>Ekle</button></div>
+            <span class="article-link-error" data-link-error role="alert"></span>
+        </div>
+        <div class="article-canvas"><div class="article-content" data-article-content data-placeholder="@Placeholder" role="textbox" aria-multiline="true" aria-labelledby="@LabelId" contenteditable="false" tabindex="0"></div></div>
+        <div class="article-editor-footer"><span data-article-status>0 kelime</span><span data-article-count>0 / @ArticleContent.MaxTextLength karakter</span></div>
+        <input type="hidden" data-article-value value="@Value" @oninput="ChangedAsync" />
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "Açıklama";
+    [Parameter] public string Placeholder { get; set; } = "Yazmaya başlayın…";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    private string LabelId { get; } = $"article-{Guid.NewGuid():N}";
+    private string MenuId => $"{LabelId}-blocks";
+    private static readonly (string Value, string Label)[] Blocks =
+        [("p", "Metin"), ("h1", "Başlık 1"), ("pre", "Kod bloğu"), ("h2", "Başlık 2"), ("h3", "Başlık 3"), ("blockquote", "Alıntı")];
+    private ElementReference _root;
+    private string? _lastValue;
+    private bool? _lastDisabled;
+    private static readonly (string Command, string Icon, string Label)[][] Tools =
+    [
+        [("undo","undo","Geri al"),("redo","redo","Yinele")],
+        [("bold","bold","Kalın"),("italic","italic","İtalik"),("underline","underline","Altı çizili"),("strikeThrough","strikethrough","Üstü çizili")],
+        [("insertUnorderedList","list","Madde işaretli liste"),("insertOrderedList","list-ordered","Numaralı liste"),("quote","quote","Alıntı"),("link","link","Bağlantı ekle")],
+        [("indent","indent-increase","Girintiyi artır"),("outdent","indent-decrease","Girintiyi azalt"),("removeFormat","remove-formatting","Biçimlendirmeyi temizle")],
+        [("unlink","unlink","Bağlantıyı kaldır"),("table","table","Tablo ekle")]
+    ];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender && _lastValue == Value && _lastDisabled == Disabled) return;
+        _lastValue = Value;
+        _lastDisabled = Disabled;
+        try { await JS.InvokeVoidAsync("dernekArticle.sync", _root, Value, ArticleContent.ToHtml(Value), Disabled); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+    private Task ChangedAsync(ChangeEventArgs e)
+    {
+        var changed = e.Value?.ToString() ?? "";
+        _lastValue = changed;
+        return ValueChanged.InvokeAsync(changed);
+    }
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("dernekArticle.dispose", _root); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        catch (InvalidOperationException) { }
+    }
+}

@@ -1,0 +1,81 @@
+@inject IAdminService AdminService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Platform Admin" Title="Tüm Bağışçılar" Subtitle="Tüm derneklerin bağışçı sicilleri ve kayıtlı bağış geçmişi tek yerde." />
+<UiAlert Text="@_error" IsError="true" />
+<div class="kpi-grid">
+    <KpiCard Title="Bağışçı Kayıtları" Icon="groups" Value="@_donors.Count.ToString("N0")" Subtitle="Dernek bazında" />
+    <KpiCard Title="Bağış Makbuzları" Icon="receipt_long" Value="@_donors.Sum(d => d.Donations.Count).ToString("N0")" />
+    <KpiCard Title="Kayıtlı Bağış Hacmi" Icon="payments" Value="@UiFormat.MoneyTry(_donors.Sum(d => d.RecordedDonationTotalTry))" AccentClass="green" />
+</div>
+<UiGrid TItem="GlobalDonorItem" Schema="GridSchemas.GlobalDonors" Title="Bağışçı Sicili" Icon="volunteer_activism" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı, dernek veya kampanya ara...">
+    <RowTemplate Context="d">
+        <td><b>@d.Name</b><br /><span class="small muted">@(d.RegisteredDonor?.Code ?? "Sicil kaydı yok")</span></td>
+        <td>@d.TenantName</td>
+        <td>@(d.RegisteredDonor?.Type ?? "—")</td>
+        <td class="num">@d.Donations.Count</td>
+        <td class="num">@UiFormat.MoneyTry(d.RecordedDonationTotalTry)</td>
+        <td style="text-align:right"><UiButton Variant="Tonal" Small="true" Icon="history" OnClick="() => _selected = d">Hareketler</UiButton></td>
+    </RowTemplate>
+</UiGrid>
+<UiDrawer Open="@(_selected is not null)" Title="@(_selected?.Name ?? "")" Subtitle="@(_selected?.TenantName ?? "")" OnClose="() => _selected = null">
+    @if (_selected is { } donor)
+    {
+        <UiCard Title="Bağışçı Özeti" Icon="person" Flush="true">
+            <div class="listrow"><span class="muted grow">Kayıtlı bağış</span><b>@donor.Donations.Count</b></div>
+            <div class="listrow"><span class="muted grow">Kayıtlı tutar</span><b>@UiFormat.MoneyTry(donor.RecordedDonationTotalTry)</b></div>
+            @if (donor.RegisteredDonor is { } registered)
+            {
+                <div class="listrow"><span class="muted grow">Sicildeki toplam bağış</span><b>@UiFormat.MoneyTry(registered.TotalDonatedTry)</b></div>
+                <div class="listrow"><span class="muted grow">Sicildeki işlem adedi</span><b>@registered.DonationCount</b></div>
+            }
+        </UiCard>
+        <div class="mt">
+            <UiCard Title="Bağış Hareketleri" Icon="receipt_long" Flush="true">
+                @if (donor.Donations.Count == 0)
+                {
+                    <div class="ui-empty">Bu dernekte eşleşen bağış makbuzu bulunamadı.</div>
+                }
+                @foreach (var donation in donor.Donations)
+                {
+                    <div class="listrow">
+                        <div class="grow"><b>@donation.Campaign</b><div class="muted small">@donation.ReceiptNo · @UiFormat.Date(donation.Date)</div><div class="muted small">Kaydeden: @(donation.RecordedByName ?? "Bilinmiyor")</div><StatusBadge Text="@DisplayNames.Of(donation.Status)" /></div>
+                        <b>@UiFormat.Money(donation.Amount, donation.Currency)</b>
+                    </div>
+                }
+            </UiCard>
+        </div>
+        @if (donor.Sacrifices.Count > 0)
+        {
+            <div class="mt">
+                <UiCard Title="Kurban Kayıtları" Icon="pets" Flush="true">
+                    @foreach (var record in donor.Sacrifices)
+                    {
+                        <div class="listrow">
+                            <div class="grow"><b>@DisplayNames.Of(record.QurbaniType) · @record.Country</b><div class="muted small">@record.CertificateNo · @record.Shares hisse</div><StatusBadge Text="@DisplayNames.Of(record.SlaughterStatus)" /></div>
+                            <b>@UiFormat.MoneyTry(record.AmountTry)</b>
+                        </div>
+                    }
+                </UiCard>
+            </div>
+        }
+        <p class="small muted">Yeni kayıtlar bağışçı sicil kimliği üzerinden eşleşir. Eski kayıtlar yalnızca aynı dernekte tekil ad eşleşmesi varsa ilişkilendirilir.</p>
+    }
+</UiDrawer>
+
+@code {
+    private List<GlobalDonorItem> _donors = [];
+    private GlobalDonorItem? _selected;
+    private string _query = "", _error = "";
+
+    private IEnumerable<GlobalDonorItem> Filtered => _donors.Where(d =>
+        ErpLogic.ContainsTr(d.Name, _query) || ErpLogic.ContainsTr(d.TenantName, _query) ||
+        d.Donations.Any(m => ErpLogic.ContainsTr(m.Campaign, _query) || ErpLogic.ContainsTr(m.ReceiptNo, _query)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInit.ApplyAsync();
+        try { _donors = await AdminService.ListGlobalDonorsAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

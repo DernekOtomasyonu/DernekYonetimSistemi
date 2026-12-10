@@ -1,0 +1,127 @@
+@inject ComplianceService Service
+@inject IMemberService Members
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Title="@Title" Subtitle="Belgeye dayalı kayıtlar, sorumlular, tarihler ve inceleme geçmişi. Resmî kurumlara otomatik bildirim yapılmaz.">
+    <Actions>@if (Slug == "internal-audit") { <UiButton Variant="Outlined" Icon="fact_check" OnClick="() => _auditOpen = true">Dönem Kontrol Listesi</UiButton> }<UiButton Icon="add" Variant="Primary" OnClick="() => _open = true">Yeni Kayıt</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+@if (Slug == "privacy")
+{
+    <UiGrid TItem="PrivacyDocument" Items="@_documents" Title="Yayınlanan metin sürümleri" Schema="@DocColumns">
+        <RowTemplate Context="d"><td>@d.Title</td><td>@(d.Kind == PrivacyDocumentKind.Notice ? "Aydınlatma" : "Açık rıza")</td><td>@d.Version</td><td>@d.Purpose</td><td><UiButton Small="true" Variant="Text" OnClick="() => ShowDocument(d)">Görüntüle / İşlem Kaydet</UiButton></td></RowTemplate>
+    </UiGrid>
+    <UiGrid TItem="PrivacyEvent" Items="@_events" Title="Aydınlatma ve rıza geçmişi" Schema="@EventColumns">
+        <RowTemplate Context="e"><td>@_documents.FirstOrDefault(d => d.Id == e.DocumentId)?.Title</td><td>@PersonName(e)</td><td>@(e.ConsentGranted is null ? "Aydınlatıldı" : e.ConsentGranted.Value ? "Rıza verildi" : "Rıza geri çekildi / reddedildi")</td><td>@e.Method</td><td>@e.EvidenceReference</td><td>@UiFormat.Date(e.OccurredAtUtc)</td></RowTemplate>
+    </UiGrid>
+}
+else
+{
+    <UiGrid TItem="ComplianceRecord" Items="@_records.Where(x => Allowed.Contains(x.Kind))" Title="Takip kayıtları" Schema="@RecordColumns">
+        <RowTemplate Context="r"><td><b>@r.Title</b><br /><small>@KindLabel(r.Kind)</small></td><td>@r.SubjectReference</td><td>@r.ResponsiblePerson</td><td>@UiFormat.Date(r.DueDateUtc)</td><td>@StatusLabel(r.Status)</td><td>@OutcomeLabel(r.ReviewOutcome)</td><td>@r.EvidenceReference</td><td><UiButton Small="true" Variant="Text" OnClick="() => OpenReview(r)">Ayrıntılar</UiButton></td></RowTemplate>
+    </UiGrid>
+}
+<RecordFormDialog Visible="@_auditOpen" Title="İç Denetim Dönemi" Icon="fact_check" SaveLabel="Kontrol Listesi Oluştur" OnClose="() => _auditOpen = false" OnSave="CreateChecklistAsync" Error="@_error">
+    <RecordFormSection Title="Denetim dönemi" Icon="calendar_month" Description="Kontroller taslak olarak oluşturulur; her kontrol kanıt ve bağımsız inceleme gerektirir.">
+        <UiTextField Label="Denetim yılı" Type="number" @bind-Value="_year" />
+        <UiTextField Label="Sorumlu" @bind-Value="_auditPerson" />
+        <UiTextField Label="Son tarih" Type="date" @bind-Value="_auditDue" />
+    </RecordFormSection>
+</RecordFormDialog>
+<RecordFormDialog Visible="@_open" Title="Yeni Kayıt" Icon="description" SaveLabel="Kaydet" Error="@_error" OnClose="() => _open = false" OnSave="SaveAsync">
+    @if (Slug == "privacy")
+    {
+        <RecordFormSection Title="Metin sürümü" Icon="policy" Description="Aydınlatma ile açık rıza metinlerini ayrı belgeler olarak yayınlayınız. Yayınlanan sürüm değiştirilemez.">
+            <UiSelect Label="Metin türü" Items="@PrivacyKinds" @bind-Value="_privacyKind" />
+            <UiTextField Label="Başlık" @bind-Value="_title" Required="true" />
+            <UiTextField Label="Sürüm" @bind-Value="_version" Required="true" />
+            <UiTextField Label="İşleme amacı" @bind-Value="_purpose" Required="true" />
+            <UiTextField Label="Hukuki işleme şartı" @bind-Value="_basis" Required="true" />
+            <UiTextField Label="Veri sorumlusu kimliği ve iletişim" @bind-Value="_controller" Required="true" />
+            <UiTextField Label="İşlenen veri kategorileri" @bind-Value="_categories" Required="true" />
+            @if (_privacyKind == "Notice")
+            {
+                <UiTextField Label="Toplama yöntemi" @bind-Value="_collectionMethod" Required="true" />
+                <UiTextField Label="Aktarım alıcıları ve amaçları (yoksa belirtiniz)" @bind-Value="_recipients" Required="true" />
+                <UiTextField Label="İlgili kişi hakları ve başvuru yolu" @bind-Value="_rights" Required="true" />
+            }
+            else { <UiSelect Label="Açık rıza kapsamı" Items="@ScopeItems" @bind-Value="_scope" /> }
+            <UiRichTextEditor Label="Metin" @bind-Value="_details" />
+        </RecordFormSection>
+    }
+    else
+    {
+        <RecordFormSection Title="Kayıt bilgileri" Icon="description">
+            <UiSelect Label="Kayıt türü" Items="@Allowed.Select(k => new UiSelect.SelectItem(k.ToString(), KindLabel(k)))" @bind-Value="_kind" />
+            <UiTextField Label="Başlık" @bind-Value="_title" Required="true" />
+            <UiTextField Label="İlgili karar / üye / proje / dönem referansı" @bind-Value="_subject" Required="true" />
+            <UiTextField Label="Sorumlu" @bind-Value="_person" Required="true" />
+            <UiTextField Label="Son tarih" Type="date" @bind-Value="_due" Required="true" />
+            <UiRichTextEditor Label="Ayrıntılar ve yapılacak işlemler" @bind-Value="_details" />
+        </RecordFormSection>
+    }
+</RecordFormDialog>
+<RecordFormDialog Visible="@(_review is not null)" Title="Kayıt Ayrıntıları" Icon="description" SubmitDisabled="@(_review?.Status == ComplianceStatus.Completed)" SaveLabel="@(_review?.Status == ComplianceStatus.Draft ? "İncelemeye Gönder" : "Kanıtla Tamamla")" Error="@_error" OnClose="() => _review = null" OnSave="AdvanceAsync">
+    @if (_review is { } r)
+    {
+        <h3>@r.Title</h3><UiArticleView Value="@r.Details" /><p>@StatusLabel(r.Status)</p>
+        @if (r.Status != ComplianceStatus.Draft)
+        {
+            <UiTextField Label="Belge / kanıt referansı" @bind-Value="_evidence" />
+            @if (r.Status == ComplianceStatus.UnderReview)
+            {
+                <UiSelect Label="İnceleme sonucu" Items="@OutcomeItems" @bind-Value="_outcome" />
+                <UiRichTextEditor Label="İnceleme notu / gerekçe" @bind-Value="_reviewNotes" />
+                @if (_outcome == "Nonconforming") { <UiTextField Label="Düzeltici faaliyet son tarihi" Type="date" @bind-Value="_followUp" /> }
+            }
+            else { <p>@OutcomeLabel(r.ReviewOutcome)</p><UiArticleView Value="@r.ReviewNotes" /> }
+        }
+    }
+</RecordFormDialog>
+<RecordFormDialog Visible="@(_document is not null)" Title="KVKK Metni ve İşlem Kaydı" Icon="policy" SaveLabel="İşlemi Kaydet" Error="@_error" OnClose="() => _document = null" OnSave="RecordEventAsync">
+    @if (_document is { } d)
+    {
+        <h3>@d.Title — @d.Version</h3><UiArticleView Value="@d.Content" />
+        <UiSelect Label="İlgili kişi" Items="@People" @bind-Value="_selectedPerson" />
+        @if (d.Kind == PrivacyDocumentKind.Consent) { <UiSwitch Label="Açık rıza verildi (kapalı: ret / geri çekme)" @bind-Value="_consent" /> }
+        <UiTextField Label="İşlem yöntemi" @bind-Value="_method" Required="true" />
+        <UiSelect Label="Arşivdeki aydınlatma / açık rıza kanıtı" Items="@EvidenceItems" @bind-Value="_fileId" Required="true" /><UiTextField Label="Kanıt / işlem açıklaması" @bind-Value="_evidence" Required="true" />
+    }
+</RecordFormDialog>
+
+@code {
+    private static UiGridColumn<T> Col<T>(string name, Func<T, object?> get) => new(name, get, get);
+    private UiGridSchema<PrivacyDocument> DocColumns => new(d => d.Id, [Col<PrivacyDocument>("Başlık", d => d.Title), Col<PrivacyDocument>("Tür", d => d.Kind), Col<PrivacyDocument>("Sürüm", d => d.Version), Col<PrivacyDocument>("Amaç", d => d.Purpose), new("İşlem", null, null, Action: true)]);
+    private UiGridSchema<PrivacyEvent> EventColumns => new(e => e.Id, [Col<PrivacyEvent>("Metin", e => _documents.FirstOrDefault(d => d.Id == e.DocumentId)?.Title), Col<PrivacyEvent>("Kişi", PersonName), Col<PrivacyEvent>("İşlem", e => e.ConsentGranted is null ? "Aydınlatıldı" : e.ConsentGranted.Value ? "Rıza verildi" : "Ret / geri çekme"), Col<PrivacyEvent>("Yöntem", e => e.Method), Col<PrivacyEvent>("Kanıt", e => e.EvidenceReference), Col<PrivacyEvent>("Tarih", e => e.OccurredAtUtc)]);
+    private UiGridSchema<ComplianceRecord> RecordColumns => new(r => r.Id, [Col<ComplianceRecord>("Başlık", r => r.Title), Col<ComplianceRecord>("Referans", r => r.SubjectReference), Col<ComplianceRecord>("Sorumlu", r => r.ResponsiblePerson), Col<ComplianceRecord>("Son tarih", r => r.DueDateUtc), Col<ComplianceRecord>("Durum", r => StatusLabel(r.Status)), Col<ComplianceRecord>("İnceleme sonucu", r => OutcomeLabel(r.ReviewOutcome)), Col<ComplianceRecord>("Kanıt", r => r.EvidenceReference), new("İşlem", null, null, Action: true)]);
+    [Parameter] public string Slug { get; set; } = "";
+    private string Title => Slug switch { "privacy" => "KVKK Yönetimi", "internal-audit" => "İç Denetim", _ => "Mevzuat ve Resmî Kayıtlar" };
+    private ComplianceKind[] Allowed => Slug == "internal-audit" ? [ComplianceKind.AuditFinding, ComplianceKind.ExpenseEvidence, ComplianceKind.CorrectiveAction] : Enum.GetValues<ComplianceKind>().Where(k => k != ComplianceKind.AuditFinding && k != ComplianceKind.ExpenseEvidence && k != ComplianceKind.CorrectiveAction).ToArray();
+    private List<ComplianceService.EvidenceInfo> _files = [];
+    private string _controller = "", _categories = "", _collectionMethod = "", _recipients = "", _rights = "", _scope = "Other", _fileId = "";
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_files.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title)));
+    private static UiSelect.SelectItem[] ScopeItems => [new("Other", "Diğer belirli amaç"), new("Email", "E-posta"), new("Sms", "SMS")];
+    private List<ComplianceRecord> _records = []; private List<PrivacyDocument> _documents = []; private List<PrivacyEvent> _events = [];
+    private List<Member> _members = []; private List<Donor> _donors = [];
+    private ComplianceRecord? _review; private PrivacyDocument? _document;
+    private bool _open, _consent, _auditOpen;
+    private string _outcome = "Verified", _reviewNotes = "", _followUp = DateTime.Today.AddDays(30).ToString("yyyy-MM-dd");
+    private static UiSelect.SelectItem[] OutcomeItems => [new("Verified", "Uygun"), new("Nonconforming", "Uygunsuz / eksik"), new("NotApplicable", "Uygulanamaz")];
+    private string _year = DateTime.Today.Year.ToString(), _auditPerson = "", _auditDue = DateTime.Today.AddMonths(1).ToString("yyyy-MM-dd");
+    private async Task CreateChecklistAsync() { try { await Service.CreateAuditChecklistAsync(int.Parse(_year), _auditPerson, DateTime.Parse(_auditDue)); _auditOpen = false; _error = ""; _message = "Denetim kontrol listesi oluşturuldu."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private string _error = "", _message = "", _title = "", _kind = "", _subject = "", _person = "", _due = DateTime.Today.ToString("yyyy-MM-dd"), _details = "", _version = "", _purpose = "", _basis = "", _privacyKind = "Notice", _selectedPerson = "", _method = "", _evidence = "";
+    private static string KindLabel(ComplianceKind kind) => kind switch { ComplianceKind.CollectionAuthority => "Tahsilat Yetkisi", ComplianceKind.BoardDecision => "Yönetim Kurulu Kararı", ComplianceKind.GeneralAssembly => "Genel Kurul", ComplianceKind.MembershipNotice => "Üyelik Bildirimi", ComplianceKind.OfficialRegister => "Resmî Defter", ComplianceKind.AnnualDeclaration => "Yıllık Beyanname", ComplianceKind.CollectionPermit => "Yardım Toplama İzni", ComplianceKind.ForeignAidNotice => "Yurt Dışı Yardım", ComplianceKind.AuditFinding => "Denetim Bulgusu", ComplianceKind.ExpenseEvidence => "Harcama Belgesi", ComplianceKind.RiskReview => "Risk İncelemesi", ComplianceKind.CorrectiveAction => "Düzeltici Faaliyet", ComplianceKind.RetentionPolicy => "Saklama ve İmha Politikası", ComplianceKind.DataProcessingInventory => "Veri İşleme Envanteri", ComplianceKind.FacilityRecord => "Taşınmaz / Tesis", ComplianceKind.CommercialActivity => "İktisadi İşletme / Sandık", ComplianceKind.BylawChange => "Tüzük Değişikliği", _ => "İlgili Kişi Başvurusu" };
+    private static string OutcomeLabel(ReviewOutcome? outcome) => outcome switch { ReviewOutcome.Verified => "Uygun", ReviewOutcome.Nonconforming => "Eksik", ReviewOutcome.NotApplicable => "Uygulanamaz", _ => "—" };
+    private static string StatusLabel(ComplianceStatus s) => s switch { ComplianceStatus.Draft => "Taslak", ComplianceStatus.UnderReview => "İncelemede", _ => "Tamamlandı" };
+    private static UiSelect.SelectItem[] PrivacyKinds => [new("Notice", "Aydınlatma"), new("Consent", "Açık rıza")];
+    private IEnumerable<UiSelect.SelectItem> People => new[] { new UiSelect.SelectItem("", "Kişi seçiniz") }.Concat(_members.Select(m => new UiSelect.SelectItem("m" + m.Id, m.FullName + " (Üye)"))).Concat(_donors.Select(d => new UiSelect.SelectItem("d" + d.Id, d.Name + " (Bağışçı)")));
+    private string PersonName(PrivacyEvent e) => e.MemberId.HasValue ? _members.FirstOrDefault(m => m.Id == e.MemberId)?.FullName ?? "Üye" : _donors.FirstOrDefault(d => d.Id == e.DonorId)?.Name ?? "Bağışçı";
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); _kind = Allowed[0].ToString(); await ReloadAsync(); }
+    private async Task ReloadAsync() { try { if (Slug == "privacy") { _documents = await Service.ListDocumentsAsync(); _events = await Service.ListEventsAsync(); _members = await Members.ListAsync(); _donors = await Members.ListDonorsAsync(); _files = await Service.ListEvidenceAsync(); } else _records = await Service.ListAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SaveAsync() { try { if (Slug == "privacy") await Service.PublishAsync(Enum.Parse<PrivacyDocumentKind>(_privacyKind), _title, _version, _purpose, _basis, _details, _controller, _collectionMethod, _categories, _recipients, _rights, _privacyKind == "Consent" ? Enum.Parse<PrivacyConsentScope>(_scope) : null); else await Service.CreateAsync(Enum.Parse<ComplianceKind>(_kind), _title, _subject, _person, _details, DateTime.Parse(_due)); _open = false; _title = _details = _error = ""; _message = "Kayıt oluşturuldu."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private void OpenReview(ComplianceRecord r) { _review = r; _evidence = r.EvidenceReference ?? ""; _outcome = "Verified"; _reviewNotes = _error = ""; }
+    private async Task AdvanceAsync() { if (_review is null) return; try { await Service.AdvanceAsync(_review.Id, _evidence, Enum.Parse<ReviewOutcome>(_outcome), _reviewNotes, _outcome == "Nonconforming" ? DateTime.Parse(_followUp) : null); _review = null; _error = ""; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private void ShowDocument(PrivacyDocument d) { _document = d; _selectedPerson = _method = _evidence = _fileId = _error = ""; _consent = false; }
+    private async Task RecordEventAsync() { if (_document is null) return; try { if (_selectedPerson.Length < 2) throw new InvalidOperationException("Kişi seçiniz."); var id = Guid.Parse(_selectedPerson[1..]); await Service.RecordPrivacyEventAsync(_document.Id, _selectedPerson[0] == 'm' ? id : null, _selectedPerson[0] == 'd' ? id : null, _document.Kind == PrivacyDocumentKind.Notice ? null : _consent, _method, _evidence, Guid.Parse(_fileId)); _document = null; _error = ""; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+}

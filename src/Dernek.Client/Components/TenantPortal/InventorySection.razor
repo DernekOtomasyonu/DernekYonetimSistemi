@@ -1,0 +1,47 @@
+@inject IAidService AidService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Ayni Yardımlar" Subtitle="Depo, lot/SKT takibi, gıda kolisi ve lojistik stok sevkiyatı." />
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiGrid TItem="InKindInventory" Schema="GridSchemas.Inventory" Title="Depo Stoku" Icon="inventory_2" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Malzeme veya depo ara..." EmptyTitle="Stok yok">
+    <RowTemplate Context="i">
+        <td><b>@i.ItemName</b><br /><span class="muted small">@i.Unit</span></td>
+        <td>@i.Warehouse</td>
+        <td>@DisplayNames.Of(i.Category)</td>
+        <td class="num">@i.StockQty.ToString("N0")</td>
+        <td class="num">@i.ReservedQty</td>
+        <td><span class="muted">@i.LotCode</span><br /><span class="small muted">@UiFormat.Date(i.ExpiryDate)</span></td>
+        <td><StatusBadge Text="@DisplayNames.Of(i.Status)" /></td>
+        <td style="text-align:right"><UiButton Variant="Tonal" Small="true" Icon="local_shipping" OnClick="() => SelectItem(i)">Sevk Et</UiButton></td>
+    </RowTemplate>
+</UiGrid>
+
+<UiDialog Visible="_selected is not null" Title="Stok Sevkiyatı" Icon="local_shipping" OnClose="() => _selected = null" ShowDefaultFooter="false">
+    <p class="muted">@(_selected?.ItemName) · Mevcut: @(_selected?.StockQty)</p>
+    <UiTextField Label="Sevk Miktarı" Type="number" @bind-Value="_qty" />
+    <div class="ui-dialog-foot" style="border:0;padding:0">
+        <UiButton Variant="Text" OnClick="() => _selected = null">Vazgeç</UiButton>
+        <UiButton Variant="Primary" Icon="local_shipping" OnClick="DispatchAsync">Sevkiyatı Çıkar</UiButton>
+    </div>
+</UiDialog>
+
+@code {
+    private List<InKindInventory> _items = [];
+    private InKindInventory? _selected;
+    private string _query = "", _qty = "10", _error = "", _message = "";
+    private IEnumerable<InKindInventory> Filtered => _items.Where(i => ErpLogic.ContainsTr(i.ItemName, _query) || ErpLogic.ContainsTr(i.Warehouse, _query));
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync() { _error = ""; try { _items = await AidService.ListInventoryAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private void SelectItem(InKindInventory item) { _selected = item; _qty = "10"; }
+    private async Task DispatchAsync()
+    {
+        if (_selected is null) return;
+        var qty = int.TryParse(_qty, out var q) ? q : 0;
+        if (qty <= 0) { _error = "Geçerli miktar girin."; return; }
+        await AidService.DispatchStockAsync(_selected.Id, qty);
+        _message = "Sevkiyat çıkarıldı."; _selected = null;
+        await ReloadAsync();
+    }
+}

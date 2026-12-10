@@ -1,0 +1,10 @@
+<div>
+    @if (!string.IsNullOrEmpty(Label)) { <div class="small muted mb" style="margin-bottom:.3rem">@Label <b>@Pct%</b></div> }
+    <div class="ui-progress"><div style="width:@Pct%"></div></div>
+</div>
+
+@code {
+    [Parameter] public int Value { get; set; }
+    [Parameter] public string Label { get; set; } = "";
+    private int Pct => Math.Clamp(Value, 0, 100);
+}

@@ -1,0 +1,52 @@
+@inject IMemberService Members
+@inject ComplianceService Compliance
+@inject TenantContextInitializer TenantInit
+<PageHeader Title="Üyelik Başvuruları ve Bildirimler" Subtitle="Başvuru, kurul kararı, sona erme ve belgeye dayalı bildirim kayıtları.">
+    <Actions><UiButton Variant="Primary" Icon="person_add" Href="/association/modules/members-dues">Üye Başvurusu Oluştur</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiGrid TItem="Member" Schema="@Schema" Items="@_items" Title="Üyelik Süreçleri" Icon="group">
+    <RowTemplate Context="m">
+        <td>@m.FullName</td><td>@m.Code</td><td>@Label(m.MembershipStatus)</td><td>@(m.ApplicationDateUtc.HasValue ? UiFormat.Date(m.ApplicationDateUtc.Value) : "—")</td>
+        <td>@m.BoardDecisionNo</td><td>@(m.NoticeDateUtc.HasValue ? UiFormat.Date(m.NoticeDateUtc.Value) : "Bekliyor")</td>
+        <td>@if (m.MembershipStatus == MembershipStatus.PendingApplication) { <UiButton Variant="Text" Small="true" OnClick='() => Open(m, "decision")'>Kurul Kararı</UiButton> }
+            @if (m.MembershipStatus == MembershipStatus.Active) { <UiButton Variant="Text" Small="true" OnClick='() => Open(m, "termination")'>Sona Erdir</UiButton> }
+            @if (m.MembershipStatus != MembershipStatus.PendingApplication && !m.NoticeDateUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick='() => Open(m, "notice")'>Bildirim</UiButton> }</td>
+    </RowTemplate>
+</UiGrid>
+<RecordFormDialog Visible="@(_member is not null)" Title="@DialogTitle" Icon="description" SaveLabel="Kaydet" Error="@_error" OnClose="() => _member = null" OnSave="SaveAsync">
+    <RecordFormSection Title="@(_member?.FullName ?? "")" Icon="badge">
+        @if (_mode == "decision") { <UiSwitch Label="Başvuruyu kabul et (kapalı: ret)" @bind-Value="_accept" /><UiTextField Label="Kurul karar numarası" @bind-Value="_number" Required="true" /> }
+        <UiTextField Label="@(_mode == "notice" ? "Bildirim tarihi" : "Karar / sona erme tarihi")" Type="date" @bind-Value="_date" Required="true" />
+        @if (_mode != "notice") { <UiRichTextEditor Label="Gerekçe" @bind-Value="_reason" /> }
+        <UiSelect Label="Arşivdeki belge" Items="@Files" @bind-Value="_evidence" Required="true" />
+    </RecordFormSection>
+</RecordFormDialog>
+@code {
+    private List<Member> _items = [];
+    private List<ComplianceService.EvidenceInfo> _files = [];
+    private Member? _member;
+    private bool _accept;
+    private string _mode = "", _number = "", _date = "", _reason = "", _evidence = "", _error = "", _message = "";
+    private string DialogTitle => _mode switch { "decision" => "Üyelik Kurul Kararı", "termination" => "Üyeliği Sona Erdir", _ => "Üyelik Bildirimi" };
+    private IEnumerable<UiSelect.SelectItem> Files => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_files.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title)));
+    private static string Label(MembershipStatus s) => s switch { MembershipStatus.Active => "Aktif", MembershipStatus.PendingApplication => "Başvuru", MembershipStatus.Rejected => "Reddedildi", _ => "Sona erdi" };
+    private static UiGridSchema<Member> Schema { get; } = new(m => m.Id, [new("Üye / başvuran", m => m.FullName, m => m.FullName), new("Sicil kodu", m => m.Code, m => m.Code), new("Durum", m => Label(m.MembershipStatus), m => Label(m.MembershipStatus)),new("Başvuru", m => m.ApplicationDateUtc, m => m.ApplicationDateUtc), new("Karar", m => m.BoardDecisionNo, m => m.BoardDecisionNo), new("Bildirim tarihi", m => m.NoticeDateUtc, m => m.NoticeDateUtc), new("İşlem", null, null, Action: true)]);
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync() { try { _items = await Members.ListLifecycleAsync(); _files = await Compliance.ListEvidenceAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private void Open(Member m, string mode) { _member = m; _mode = mode; _accept = false; _number = _reason = _evidence = _error = ""; _date = DateTime.Today.ToString("yyyy-MM-dd"); }
+    private async Task SaveAsync()
+    {
+        if (_member is null) return;
+        try
+        {
+            var doc = Guid.Parse(_evidence); var date = DateTime.Parse(_date);
+            if (_mode == "decision") await Members.DecideApplicationAsync(_member.Id, _accept, _number, date, doc, _reason);
+            else if (_mode == "termination") await Members.TerminateMembershipAsync(_member.Id, date, _reason, doc);
+            else await Members.RecordMembershipNoticeAsync(_member.Id, date, doc);
+            _member = null; _message = "Üyelik süreç kaydı kaydedildi."; await ReloadAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+}

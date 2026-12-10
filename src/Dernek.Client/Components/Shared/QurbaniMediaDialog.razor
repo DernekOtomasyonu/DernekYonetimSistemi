@@ -1,0 +1,26 @@
+@* Kurban kesim medya goruntuleyici: Dernek modulu + Uye portali ortak kullanir. *@
+<UiDialog Visible="Record is not null" Title="@(Record?.MediaTitle ?? "Kurban Medyası")" Icon="smart_display" Wide="true" OnClose="OnClose">
+    @if (Record is not null)
+    {
+        <div class="video-ph">
+            <UiIcon Name="play_circle" />
+            <div>Kesim Videosu · @Record.MediaVideoDuration</div>
+            <div class="small" style="opacity:.8">@Record.CertificateNo · @Record.FieldTeam</div>
+        </div>
+        <div class="form-row mt">
+            <div class="small muted">Fotoğraf: <b style="color:var(--ui-text)">@Record.MediaPhotoCount</b> görsel</div>
+            <div class="small muted">Durum: <StatusBadge Text="@DisplayNames.Of(Record.MediaStatus)" /></div>
+        </div>
+        <div class="row mt">
+            @for (var i = 1; i <= Math.Min(Record.MediaPhotoCount, 6); i++)
+            {
+                <span class="ui-chip ui-chip--info"><UiIcon Name="photo" /> Foto @i</span>
+            }
+        </div>
+    }
+</UiDialog>
+
+@code {
+    [Parameter] public QurbaniRecord? Record { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+}

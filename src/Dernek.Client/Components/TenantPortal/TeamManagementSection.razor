@@ -1,0 +1,250 @@
+@inject ITeamService TeamService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Kurumsal" Title="Dernek Ekibi" Subtitle="Yönetim kurulu, saha ekipleri, kadın kolları, gönüllüler ve personel kayıtlarını yönetin.">
+    <Actions>
+        <UiButton Variant="Outlined" Icon="group_add" OnClick="() => OpenTeam(null)">Yeni Ekip</UiButton>
+        <UiButton Variant="Primary" Icon="person_add" OnClick="() => OpenStaff(null)" Disabled="@(_teams.Count == 0)">Yeni Personel</UiButton>
+    </Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+
+<div class="team-summary">
+    <div><span>Toplam ekip</span><strong>@_teams.Count</strong></div>
+    <div><span>Toplam personel</span><strong>@_staff.Count</strong></div>
+    <div><span>Aktif</span><strong>@_staff.Count(s => s.Status == HrStatus.Active)</strong></div>
+    <div><span>İzinde / Pasif</span><strong>@_staff.Count(s => s.Status != HrStatus.Active)</strong></div>
+</div>
+
+<div class="team-heading"><h2>Ekipler</h2><button type="button" class="ui-btn ui-btn--tonal ui-btn--sm" @onclick="() => _selectedTeam = null">Tüm personel</button></div>
+<div class="team-card-grid">
+    @foreach (var team in _teams)
+    {
+        <article class="team-card @(_selectedTeam == team.Id ? "team-card-selected" : "")" @key="team.Id">
+            <button type="button" class="team-card-main" @onclick="() => SelectTeam(team.Id)" aria-pressed="@(_selectedTeam == team.Id ? "true" : "false")">
+                <span class="team-card-icon"><UiIcon Name="groups" /></span>
+                <span class="team-card-copy"><strong>@team.Name</strong><small>@team.StaffCount kişi</small></span>
+                <UiIcon Name="chevron_right" />
+            </button>
+            @if (!string.IsNullOrEmpty(team.Description)) { <p class="team-description">@ArticleContent.PlainText(team.Description)</p> }
+            <div class="team-card-actions">
+                <UiButton Small="true" Icon="person_add" OnClick="() => AddToTeam(team.Id)">Personel Ekle</UiButton>
+                <button type="button" class="ui-icon-btn" title="Ekibi düzenle" aria-label="@($"{team.Name} ekibini düzenle")" @onclick="() => OpenTeam(team)"><UiIcon Name="edit" /></button>
+                <button type="button" class="ui-icon-btn team-delete" title="Ekibi kaldır" aria-label="@($"{team.Name} ekibini kaldır")" @onclick="() => ConfirmTeamDelete(team)"><UiIcon Name="delete_outline" /></button>
+            </div>
+        </article>
+    }
+</div>
+
+<UiGrid TItem="TeamStaffItem" Schema="GridSchemas.TeamStaff" Title="@StaffTitle" Icon="badge" Items="@FilteredStaff" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Ad, görev, ekip veya iletişim ara..." EmptyTitle="Personel bulunamadı" EmptyText="Yeni Personel butonuyla bir kayıt oluşturabilirsiniz.">
+    <ToolbarActions><UiSelect Label="Durum" @bind-Value="_status" Items="@StatusItems" /></ToolbarActions>
+    <RowTemplate Context="person">
+        <td>
+            <div class="team-person-cell">
+                @if (person.HasPhoto) { <img class="team-person-photo" src="@PhotoUrl(person)" alt="@person.FullName" loading="lazy" /> }
+                else { <Avatar Name="@person.FullName" /> }
+                <span><b>@person.FullName</b><br /><span class="muted small">@person.Code</span></span>
+            </div>
+        </td>
+        <td>@person.Role<br /><span class="muted small">@person.Department</span></td>
+        <td>@person.TeamName</td><td>@person.Branch</td>
+        <td>@person.Email<br /><span class="muted small">@person.Phone</span></td>
+        <td>@DisplayNames.Of(person.ContractType)</td>
+        <td class="num">@person.LeaveBalanceDays gün</td>
+        <td><StatusBadge Text="@DisplayNames.Of(person.Status)" /></td>
+        <td class="team-row-actions"><UiButton Variant="Tonal" Small="true" Icon="edit" OnClick="() => OpenStaff(person)">Düzenle</UiButton><UiButton Variant="Text" Small="true" Icon="delete_outline" OnClick="() => ConfirmStaffDelete(person)">Kaldır</UiButton></td>
+    </RowTemplate>
+</UiGrid>
+
+<UiDialog Visible="@(_teamEdit is not null)" Title="@(_teamId.HasValue ? "Ekip Düzenle" : "Yeni Ekip")" Icon="groups" Wide="true" OnClose="CloseEdit" ShowDefaultFooter="false">
+    @if (_teamEdit is not null)
+    {
+        <UiAlert Text="@_dialogError" IsError="true" />
+        <UiTextField Label="Ekip Adı" @bind-Value="_teamEdit.Name" Required="true" Disabled="@_busy" />
+        <UiRichTextEditor Label="Açıklama" Placeholder="Ekibin görevlerini ve amaçlarını yazın…" @bind-Value="_teamEdit.Description" Disabled="@_busy" />
+        <UiTextField Label="Görüntüleme Sırası" Type="number" @bind-Value="_teamSort" Disabled="@_busy" />
+        <div class="ui-dialog-foot" style="border:0;padding:0">
+            <UiButton OnClick="CloseEdit" Disabled="@_busy">Vazgeç</UiButton>
+            <UiButton Variant="Primary" Icon="save" OnClick="SaveTeamAsync" Disabled="@_busy">Ekibi Kaydet</UiButton>
+        </div>
+    }
+</UiDialog>
+
+<UiDialog Visible="@(_staffEdit is not null)" Title="@(_staffId.HasValue ? "Personeli Düzenle" : "Yeni Personel")" Icon="person" Wide="true" OnClose="CloseEdit" ShowDefaultFooter="false">
+    @if (_staffEdit is not null)
+    {
+        <UiAlert Text="@_dialogError" IsError="true" />
+        <div class="team-photo-editor">
+            @if (!string.IsNullOrEmpty(_photoPreview)) { <img src="@_photoPreview" alt="Personel fotoğrafı" /> }
+            else { <Avatar Name="@(_staffEdit.FullName.Length == 0 ? "?" : _staffEdit.FullName)" /> }
+            <div>
+                <label class="team-upload-label">
+                    <UiIcon Name="photo_camera" /> Fotoğraf yükle
+                    <InputFile OnChange="ReadPhotoAsync" accept="image/jpeg,image/png,image/webp" disabled="@_busy" />
+                </label>
+                <div class="small muted">JPEG, PNG veya WebP · en fazla 2 MB</div>
+                @if (!string.IsNullOrEmpty(_photoPreview)) { <UiButton Small="true" Icon="delete_outline" OnClick="RemovePhoto" Disabled="@_busy">Fotoğrafı kaldır</UiButton> }
+            </div>
+        </div>
+        <div class="form-row">
+            <UiTextField Label="Ad Soyad" @bind-Value="_staffEdit.FullName" Required="true" Disabled="@_busy" />
+            <UiTextField Label="Görev / Unvan" @bind-Value="_staffEdit.Role" Required="true" Disabled="@_busy" />
+            <UiSelect Label="Ekip" @bind-Value="_staffTeamId" Items="@TeamItems" Required="true" Disabled="@_busy" />
+            <UiTextField Label="Bölüm" @bind-Value="_staffEdit.Department" Disabled="@_busy" />
+            <UiTextField Label="Şube" @bind-Value="_staffEdit.Branch" Disabled="@_busy" />
+            <UiTextField Label="E-posta" Type="email" @bind-Value="_staffEdit.Email" Disabled="@_busy" />
+            <UiTextField Label="Telefon" Type="tel" @bind-Value="_staffEdit.Phone" Disabled="@_busy" />
+            <UiTextField Label="Başlangıç Tarihi" Type="date" @bind-Value="_startDate" Disabled="@_busy" />
+            <UiSelect Label="Personel Türü" @bind-Value="_contract" Items="EnumSelect.Of<HrContractType>()" Disabled="@_busy" />
+            <UiSelect Label="Durum" @bind-Value="_staffStatus" Items="EnumSelect.Of<HrStatus>()" Disabled="@_busy" />
+            <UiTextField Label="İzin Bakiyesi (Gün)" Type="number" @bind-Value="_leave" Disabled="@_busy" />
+        </div>
+        <UiRichTextEditor Label="Özgeçmiş / Hakkında" Placeholder="Personelin özgeçmişi ve çalışma deneyimlerini yazın…" @bind-Value="_staffEdit.Bio" Disabled="@_busy" />
+        <div class="ui-dialog-foot" style="border:0;padding:0">
+            <UiButton OnClick="CloseEdit" Disabled="@_busy">Vazgeç</UiButton>
+            <UiButton Variant="Primary" Icon="save" OnClick="SaveStaffAsync" Disabled="@_busy">@(_busy ? "Kaydediliyor…" : "Personeli Kaydet")</UiButton>
+        </div>
+    }
+</UiDialog>
+
+<UiDialog Visible="@(_deleteId.HasValue)" Title="@(_deletingTeam ? "Ekibi Kaldır" : "Personeli Kaldır")" Icon="delete_outline" OnClose="CloseDelete" ShowDefaultFooter="false">
+    <UiAlert Text="@_dialogError" IsError="true" />
+    <p><strong>@_deleteName</strong> kaydını kaldırmak istediğinize emin misiniz?</p>
+    <p class="small muted">@(_deletingTeam ? "Ekipte personel bulunuyorsa önce başka ekibe taşımalısınız." : "Personel kaydı ve fotoğrafı kaldırılacaktır. İşlem geri alınamaz.")</p>
+    <div class="ui-dialog-foot" style="border:0;padding:0">
+        <UiButton OnClick="CloseDelete" Disabled="@_busy">Vazgeç</UiButton>
+        <UiButton Variant="Danger" Icon="delete" OnClick="DeleteAsync" Disabled="@_busy">Kaldır</UiButton>
+    </div>
+</UiDialog>
+
+@code {
+    private List<TeamListItem> _teams = [];
+    private List<TeamStaffItem> _staff = [];
+    private Guid? _selectedTeam, _teamId, _staffId, _deleteId;
+    private TeamEditDto? _teamEdit;
+    private StaffEditDto? _staffEdit;
+    private bool _busy, _deletingTeam;
+    private string _query = "", _status = "", _error = "", _message = "", _dialogError = "", _deleteName = "";
+    private string _teamSort = "", _staffTeamId = "", _contract = "", _staffStatus = "", _leave = "", _startDate = "", _photoPreview = "";
+
+    private string StaffTitle => _teams.FirstOrDefault(t => t.Id == _selectedTeam)?.Name ?? "Tüm Personel";
+    private IEnumerable<TeamStaffItem> FilteredStaff => _staff.Where(s =>
+        (!_selectedTeam.HasValue || s.TeamId == _selectedTeam) &&
+        (string.IsNullOrEmpty(_status) || s.Status.ToString() == _status) &&
+        (ErpLogic.ContainsTr(s.FullName, _query) || ErpLogic.ContainsTr(s.Role, _query) ||
+         ErpLogic.ContainsTr(s.TeamName, _query) || ErpLogic.ContainsTr(s.Email, _query) || ErpLogic.ContainsTr(s.Phone, _query)));
+    private IEnumerable<UiSelect.SelectItem> TeamItems => _teams.Select(t => new UiSelect.SelectItem(t.Id.ToString(), t.Name));
+    private IEnumerable<UiSelect.SelectItem> StatusItems => new[] { new UiSelect.SelectItem("", "Tümü") }.Concat(EnumSelect.Of<HrStatus>());
+
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+
+    private async Task ReloadAsync()
+    {
+        try
+        {
+            _teams = await TeamService.ListTeamsAsync();
+            _staff = await TeamService.ListStaffAsync();
+            if (_selectedTeam.HasValue && !_teams.Any(t => t.Id == _selectedTeam)) _selectedTeam = null;
+        }
+        catch (Exception) { _error = "Ekip bilgileri yüklenemedi."; }
+    }
+
+    private static string PhotoUrl(TeamStaffItem staff) => $"/association/team/photos/{staff.Id}?v={staff.UpdatedAtUtc?.Ticks ?? 0}";
+    private void SelectTeam(Guid id) { _selectedTeam = _selectedTeam == id ? null : id; _query = ""; }
+    private void AddToTeam(Guid id) { _selectedTeam = id; OpenStaff(null); }
+    private void OpenTeam(TeamListItem? team)
+    {
+        _dialogError = ""; _teamId = team?.Id;
+        _teamEdit = new() { Name = team?.Name ?? "", Description = team?.Description ?? "" };
+        _teamSort = (team?.SortOrder ?? (_teams.Count == 0 ? 1 : _teams.Max(t => t.SortOrder) + 1)).ToString();
+    }
+    private void OpenStaff(TeamStaffItem? person)
+    {
+        _dialogError = ""; _staffId = person?.Id;
+        _staffEdit = new()
+        {
+            TeamId = person?.TeamId ?? _selectedTeam ?? _teams.FirstOrDefault()?.Id,
+            FullName = person?.FullName ?? "", Role = person?.Role ?? "", Department = person?.Department ?? "",
+            Branch = person?.Branch ?? "", Email = person?.Email ?? "", Phone = person?.Phone ?? "", Bio = person?.Bio ?? "",
+            ContractType = person?.ContractType ?? HrContractType.FullTime, Status = person?.Status ?? HrStatus.Active,
+            LeaveBalanceDays = person?.LeaveBalanceDays ?? 0, StartDate = person?.StartDate
+        };
+        _staffTeamId = _staffEdit.TeamId?.ToString() ?? "";
+        _contract = _staffEdit.ContractType.ToString(); _staffStatus = _staffEdit.Status.ToString();
+        _leave = _staffEdit.LeaveBalanceDays.ToString(); _startDate = _staffEdit.StartDate?.ToString("yyyy-MM-dd") ?? "";
+        _photoPreview = person?.HasPhoto == true ? PhotoUrl(person) : "";
+    }
+    private async Task ReadPhotoAsync(InputFileChangeEventArgs e)
+    {
+        if (_busy || _staffEdit is null) return;
+        _busy = true; _dialogError = "";
+        try
+        {
+            var file = e.File;
+            using var stream = file.OpenReadStream(TeamServiceMaxPhoto);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+            var mime = global::Dernek.Business.Services.TeamService.DetectPhotoType(bytes);
+            _staffEdit.NewPhoto = bytes; _staffEdit.RemovePhoto = false;
+            _photoPreview = $"data:{mime};base64,{Convert.ToBase64String(bytes)}";
+        }
+        catch (Exception) { _dialogError = "Geçerli bir JPEG, PNG veya WebP fotoğraf seçiniz (en fazla 2 MB)."; }
+        finally { _busy = false; }
+    }
+    private const int TeamServiceMaxPhoto = global::Dernek.Business.Services.TeamService.MaxPhotoBytes;
+    private void RemovePhoto() { if (_staffEdit is not null) { _staffEdit.NewPhoto = null; _staffEdit.RemovePhoto = true; _photoPreview = ""; } }
+    private void CloseEdit() { if (!_busy) { _teamEdit = null; _staffEdit = null; _dialogError = ""; _photoPreview = ""; } }
+
+    private async Task SaveTeamAsync()
+    {
+        if (_busy || _teamEdit is null) return;
+        _busy = true; _dialogError = "";
+        try
+        {
+            if (!int.TryParse(_teamSort, out var sort)) throw new InvalidOperationException("Geçerli bir sıra değeri giriniz.");
+            _teamEdit.SortOrder = sort;
+            await TeamService.SaveTeamAsync(_teamId, _teamEdit);
+            _teamEdit = null; _message = "Ekip kaydedildi."; await ReloadAsync();
+        }
+        catch (InvalidOperationException ex) { _dialogError = ex.Message; }
+        catch (Exception) { _dialogError = "Ekip kaydedilemedi."; }
+        finally { _busy = false; }
+    }
+    private async Task SaveStaffAsync()
+    {
+        if (_busy || _staffEdit is null) return;
+        _busy = true; _dialogError = "";
+        try
+        {
+            if (!Guid.TryParse(_staffTeamId, out var teamId)) throw new InvalidOperationException("Bir ekip seçiniz.");
+            if (!int.TryParse(_leave, out var days)) throw new InvalidOperationException("İzin bakiyesi geçerli bir sayı olmalıdır.");
+            _staffEdit.TeamId = teamId; _staffEdit.LeaveBalanceDays = days;
+            _staffEdit.ContractType = EnumSelect.Parse<HrContractType>(_contract); _staffEdit.Status = EnumSelect.Parse<HrStatus>(_staffStatus);
+            _staffEdit.StartDate = DateTime.TryParseExact(_startDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date) ? date : null;
+            await TeamService.SaveStaffAsync(_staffId, _staffEdit);
+            _staffEdit = null; _photoPreview = ""; _message = "Personel kaydedildi."; await ReloadAsync();
+        }
+        catch (InvalidOperationException ex) { _dialogError = ex.Message; }
+        catch (Exception) { _dialogError = "Personel kaydedilemedi."; }
+        finally { _busy = false; }
+    }
+    private void ConfirmTeamDelete(TeamListItem team) { _deletingTeam = true; _deleteId = team.Id; _deleteName = team.Name; _dialogError = ""; }
+    private void ConfirmStaffDelete(TeamStaffItem staff) { _deletingTeam = false; _deleteId = staff.Id; _deleteName = staff.FullName; _dialogError = ""; }
+    private void CloseDelete() { if (!_busy) { _deleteId = null; _dialogError = ""; } }
+    private async Task DeleteAsync()
+    {
+        if (_busy || !_deleteId.HasValue) return;
+        _busy = true; _dialogError = "";
+        try
+        {
+            if (_deletingTeam) await TeamService.DeleteTeamAsync(_deleteId.Value);
+            else await TeamService.DeleteStaffAsync(_deleteId.Value);
+            _deleteId = null; _message = "Kayıt kaldırıldı."; await ReloadAsync();
+        }
+        catch (InvalidOperationException ex) { _dialogError = ex.Message; }
+        catch (Exception) { _dialogError = "Kayıt kaldırılamadı."; }
+        finally { _busy = false; }
+    }
+}

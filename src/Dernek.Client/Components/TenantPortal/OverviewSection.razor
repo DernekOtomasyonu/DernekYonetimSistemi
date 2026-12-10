@@ -1,0 +1,117 @@
+@inject IFinanceService FinanceService
+@inject IMemberService MemberService
+@inject IAidService AidService
+@inject IAutomationService AutomationService
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Title="Genel Bakış" Subtitle="Derneğinizin güncel durumu ve bekleyen işlemler.">
+    <Actions>
+        <UiButton Variant="Outlined" Icon="person_add" OnClick='() => (Actions?.OpenQuickAction("member") ?? Task.CompletedTask)'>Yeni Üye</UiButton>
+        <UiButton Variant="Primary" Icon="volunteer_activism" OnClick='() => (Actions?.OpenQuickAction("donation") ?? Task.CompletedTask)'>Yeni Bağış</UiButton>
+    </Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+
+@if (_dashboard is not null)
+{
+    <div class="association-summary">
+        <KpiCard Title="Toplam Üye" Icon="group" Value="@_dashboard.Dues.Total.ToString()" Subtitle="@($"Oy hakkı: {_dashboard.Dues.VotingEligible}")" />
+        <KpiCard Title="Aidat Durumu" Icon="verified" Value="@($"%{_dashboard.Dues.CompliancePct}")" Subtitle="@($"Gecikmiş: {_dashboard.Dues.Overdue} · Bekleyen: {_dashboard.Dues.Pending}")" AccentClass="orange" />
+        <KpiCard Title="Nakit Bakiyesi (TL)" Icon="account_balance_wallet" Value="@UiFormat.MoneyTry(_dashboard.NetTry)" Subtitle="@($"Giriş {UiFormat.MoneyTry(_dashboard.CashInTry)} · Çıkış {UiFormat.MoneyTry(_dashboard.CashOutTry)}")" AccentClass="green" />
+    </div>
+}
+
+<div class="association-overview-columns">
+    <UiCard Title="Bekleyen İşlemler" Icon="pending_actions" Flush="true" Class="association-overview-card">
+        <Actions><span class="overview-count">@(_pendingCashflow.Count + _pendingAids.Count)</span></Actions>
+        <ChildContent>
+        @foreach (var c in _pendingCashflow.Take(_showAllPending ? int.MaxValue : 4))
+        {
+            <div class="listrow">
+                <div style="flex:1;min-width:0"><div style="font-weight:500">@c.Description</div><div class="small muted">@c.Code · @UiFormat.Date(c.Date)</div></div>
+                <b>@UiFormat.Money(c.Amount, c.Currency)</b>
+                <UiButton Variant="Tonal" Small="true" Icon="check" Href="@AppRoutes.AssociationModulePath("dues-cashflow")">İncele</UiButton>
+            </div>
+        }
+        @foreach (var a in _pendingAids.Take(_showAllPending ? int.MaxValue : Math.Max(0, 4 - _pendingCashflow.Count)))
+        {
+            <div class="listrow">
+                <div style="flex:1;min-width:0"><div style="font-weight:500">@a.BeneficiaryName</div><div class="small muted">@DisplayNames.Of(a.AidProgram) · @a.City</div></div>
+                <b>@UiFormat.MoneyTry(a.AmountTry)</b>
+                <UiButton Variant="Tonal" Small="true" Icon="check" Href="@AppRoutes.AssociationModulePath("cash-aid")">İncele</UiButton>
+            </div>
+        }
+        @if (_pendingCashflow.Count + _pendingAids.Count == 0) { <div class="overview-empty"><UiIcon Name="check_circle" /> Bekleyen işlem yok</div> }
+        @if (_pendingCashflow.Count + _pendingAids.Count > 4) { <button type="button" class="overview-more" @onclick="() => _showAllPending = !_showAllPending">@(_showAllPending ? "Daha az göster" : "Tümünü göster") <UiIcon Name="@(_showAllPending ? "expand_less" : "expand_more")" /></button> }
+        </ChildContent>
+    </UiCard>
+
+    <UiCard Title="Geciken Aidatlar" Icon="warning" Flush="true" Class="association-overview-card">
+        <Actions><span class="overview-count">@_overdue.Count</span></Actions>
+        <ChildContent>
+        @foreach (var m in _overdue.Take(_showAllOverdue ? int.MaxValue : 4))
+        {
+            <div class="listrow">
+                <Avatar Name="@m.FullName" />
+                <div style="flex:1;min-width:0"><div style="font-weight:500">@m.FullName</div><div class="small muted">@m.Branch · @UiFormat.Money(m.AnnualDuesAmount, m.Currency)</div></div>
+                <StatusBadge Text="@DisplayNames.Of(m.DuesStatus)" />
+                <UiButton Variant="Tonal" Small="true" OnClick="() => CollectAsync(m.Id)">Tahsil Et</UiButton>
+            </div>
+        }
+        @if (_overdue.Count == 0) { <div class="overview-empty"><UiIcon Name="check_circle" /> Geciken aidat yok</div> }
+        @if (_overdue.Count > 4) { <button type="button" class="overview-more" @onclick="() => _showAllOverdue = !_showAllOverdue">@(_showAllOverdue ? "Daha az göster" : "Tümünü göster") <UiIcon Name="@(_showAllOverdue ? "expand_less" : "expand_more")" /></button> }
+        </ChildContent>
+    </UiCard>
+</div>
+
+<details class="ui-card association-tools">
+    <summary><span><UiIcon Name="bolt" /> Otomasyonlar</span><UiIcon Name="expand_more" /></summary>
+    <div>
+    @foreach (var r in _automations)
+    {
+        <div class="listrow">
+            <div style="flex:1;min-width:12rem"><div style="font-weight:500">@r.Title</div><div class="small muted">@r.Trigger · Son: @r.LastRun (@r.ExecutionsCount)</div></div>
+            <UiButton Variant="Text" Small="true" Icon="play_arrow" Disabled="@(!r.Enabled)" OnClick="() => RunAutomationAsync(r.Id)">Çalıştır</UiButton>
+            <UiSwitch Label="@r.Title" HideLabel="true" Value="@r.Enabled" ValueChanged="() => ToggleAutomationAsync(r.Id)" />
+        </div>
+    }
+    </div>
+</details>
+
+@code {
+    [Parameter] public CurrencyCode Currency { get; set; } = CurrencyCode.TRY;
+    [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
+
+    private bool _showAllPending, _showAllOverdue;
+    private TenantDashboard? _dashboard;
+    private List<CashflowEntry> _pendingCashflow = [];
+    private List<CashAid> _pendingAids = [];
+    private List<Member> _overdue = [];
+    private List<AutomationRule> _automations = [];
+    private string _error = "", _message = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInit.ApplyAsync();
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try
+        {
+            _dashboard = await FinanceService.GetDashboardAsync();
+            _pendingCashflow = (await FinanceService.ListCashflowAsync()).Where(c => c.Status == MovementStatus.Pending).ToList();
+            _pendingAids = (await AidService.ListCashAidsAsync()).Where(a => a.Status == CashAidStatus.PendingApproval).ToList();
+            _overdue = (await MemberService.ListAsync()).Where(m => m.DuesStatus == DuesStatus.Overdue).ToList();
+            _automations = await AutomationService.ListAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+
+    private async Task CollectAsync(Guid id) { await MemberService.CollectDuesAsync(id); _message = "Aidat tahsil edildi."; await ReloadAsync(); }
+    private async Task ToggleAutomationAsync(Guid id) { await AutomationService.ToggleAsync(id); await ReloadAsync(); }
+    private async Task RunAutomationAsync(Guid id) { await AutomationService.RunAsync(id); _message = "Otomasyon çalıştırıldı."; await ReloadAsync(); }
+}

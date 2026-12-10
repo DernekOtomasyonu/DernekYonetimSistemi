@@ -1,0 +1,34 @@
+@inject TelegramService Service
+@inject TenantContextInitializer TenantInit
+@inject NavigationManager Navigation
+<PageHeader Title="Telegram Videoları" Subtitle="Mini App'ten gelen videolar, CRM gönderenleri ve inceleme süreci.">
+    <Actions><UiButton Variant="Outlined" Icon="refresh" OnClick="ReloadAsync">Yenile</UiButton><UiButton Variant="Primary" Icon="settings" Href="/association/settings/telegram">Telegram Ayarları</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" /><UiAlert Text="@_message" />
+<div class="kpi-grid">
+    <KpiCard Title="Gelen Video" Icon="video_library" Value="@_items.Count.ToString()" />
+    <KpiCard Title="İnceleme Bekliyor" Icon="pending_actions" Value="@_items.Count(x=>x.Status==TelegramVideoStatus.PendingReview).ToString()" />
+    <KpiCard Title="İncelendi" Icon="verified" Value="@_items.Count(x=>x.Status==TelegramVideoStatus.Reviewed).ToString()" />
+</div>
+<UiGrid TItem="TelegramService.VideoInfo" Schema="@Schema" Items="@VisibleItems" Title="CRM Video Gelen Kutusu" Icon="video_library" ShowSearch="true" @bind-SearchText="_search">
+    <RowTemplate Context="v"><td><b>@v.SenderName</b><br/><small>@v.SenderUsername</small></td><td>@v.FileName</td><td>@v.Description</td><td>@((v.Size/1024d/1024).ToString("N1")) MB</td><td>@v.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td><td><StatusBadge Text="@Label(v.Status)" /></td><td><UiButton Variant="Text" Small="true" Icon="play_circle" OnClick="()=>_selected=v">İncele</UiButton></td></RowTemplate>
+</UiGrid>
+<UiDialog Visible="@(_selected!=null)" Title="Video İncelemesi" Icon="video_library" Wide="true" OnClose="()=>_selected=null">
+    @if(_selected is {} v){<div class="record-form-section"><b>@v.SenderName · @v.FileName</b><p>@v.Description</p><video controls playsinline preload="metadata" src="@VideoUrl(v.Id)" style="width:100%;max-height:60vh;background:#111;border-radius:8px"></video>
+    <div class="row mt"><UiButton Variant="Outlined" Href="@VideoUrl(v.Id)" Icon="download">Videoyu Aç</UiButton><UiButton Variant="Primary" Icon="check" OnClick="()=>ReviewAsync(v.Id,TelegramVideoStatus.Reviewed)">İncelendi</UiButton><UiButton Variant="Outlined" Icon="close" OnClick="()=>ReviewAsync(v.Id,TelegramVideoStatus.Rejected)">Reddet</UiButton></div></div>}
+</UiDialog>
+@code{
+    private List<TelegramService.VideoInfo> _items=[];
+    private Guid? ContactFilter
+    {
+        get { var query=Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(Navigation.Uri).Query);return query.TryGetValue("contact",out var value)&&Guid.TryParse(value.ToString(),out var id)?id:null; }
+    }
+    private IEnumerable<TelegramService.VideoInfo> VisibleItems=>_items.Where(x=>!ContactFilter.HasValue||x.CrmContactId==ContactFilter.Value);
+    private TelegramService.VideoInfo? _selected;private string _error="",_message="",_search="";
+    private static string Label(TelegramVideoStatus s)=>s switch{TelegramVideoStatus.Reviewed=>"İncelendi",TelegramVideoStatus.Rejected=>"Reddedildi",_=>"Bekliyor"};
+    private static string VideoUrl(Guid id)=>$"/association/telegram/videos/{id}";
+    private static UiGridSchema<TelegramService.VideoInfo> Schema{get;}=new(v=>v.Id,[new("Gönderen",v=>v.SenderName,v=>v.SenderName),new("Dosya",v=>v.FileName,v=>v.FileName),new("Açıklama",v=>v.Description,v=>v.Description),new("MB",v=>v.Size,v=>v.Size/1024d/1024),new("Tarih",v=>v.CreatedAtUtc,v=>v.CreatedAtUtc),new("Durum",v=>Label(v.Status),v=>Label(v.Status)),new("İşlem",null,null,Action:true)]);
+    protected override async Task OnInitializedAsync(){await TenantInit.ApplyAsync();await ReloadAsync();}
+    private async Task ReloadAsync(){try{_items=await Service.ListVideosAsync();_error="";}catch(Exception ex){_error=ex.Message;}}
+    private async Task ReviewAsync(Guid id,TelegramVideoStatus status){try{await Service.ReviewAsync(id,status);_selected=null;_message="İnceleme kaydedildi.";await ReloadAsync();}catch(Exception ex){_error=ex.Message;}}
+}

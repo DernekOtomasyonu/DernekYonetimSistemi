@@ -1,0 +1,16 @@
+@page "/member/login"
+@attribute [ExcludeFromInteractiveRouting]
+@inject IAuthService AuthService
+@inject NavigationManager Nav
+
+<LoginForm Role="UserRole.Member" Error="@Error" Tenants="_tenants" DemoEmail="ahmet.karahan@hallet.org.tr" />
+
+@code {
+    private List<Tenant> _tenants = [];
+    private string Error => Nav.Uri.Contains("error=1") ? "E-posta veya şifre hatalı. Tekrar deneyin." : "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _tenants = await AuthService.ListTenantsAsync(); } catch { _tenants = []; }
+    }
+}

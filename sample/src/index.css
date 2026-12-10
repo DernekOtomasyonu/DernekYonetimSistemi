@@ -1,0 +1,134 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif;
+    --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --ui-scale: 1;
+  }
+
+  html[data-font-scale="standard"] {
+    --ui-scale: 1;
+  }
+
+  html[data-font-scale="large"] {
+    --ui-scale: 1.125;
+  }
+
+  html[data-font-scale="xlarge"] {
+    --ui-scale: 1.25;
+  }
+
+  html {
+    font-family: var(--font-body);
+    font-size: 16px;
+    background-color: #ffffff;
+    color: #1c1c1e;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    font-size: calc(16px * var(--ui-scale, 1));
+    line-height: 1.5;
+  }
+
+  button,
+  input,
+  select,
+  textarea,
+  th,
+  td {
+    font-size: calc(16px * var(--ui-scale, 1));
+  }
+
+  html.dark {
+    background-color: #000000;
+    color: #ffffff;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Minimum 16px Dynamic Typography Scale */
+.text-ui-base {
+  font-size: calc(16px * var(--ui-scale, 1));
+  line-height: 1.5;
+}
+
+.text-ui-md {
+  font-size: calc(17px * var(--ui-scale, 1));
+  line-height: 1.45;
+}
+
+.text-ui-lg {
+  font-size: calc(20px * var(--ui-scale, 1));
+  line-height: 1.35;
+}
+
+.text-ui-xl {
+  font-size: calc(24px * var(--ui-scale, 1));
+  line-height: 1.25;
+}
+
+.text-ui-2xl {
+  font-size: calc(30px * var(--ui-scale, 1));
+  line-height: 1.18;
+}
+
+/* Apple iOS / macOS Tactile Spring Press Physics */
+.ios-press {
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 120ms ease,
+              box-shadow 130ms ease;
+  will-change: transform;
+}
+
+.ios-press:active:not(:disabled) {
+  transform: scale(0.965);
+}
+
+.ios-press-card {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 150ms ease;
+}
+
+.ios-press-card:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ios-press,
+  .ios-press-card {
+    transition: none;
+  }
+  .ios-press:active:not(:disabled),
+  .ios-press-card:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Subtle native-feeling scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(142, 142, 147, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(142, 142, 147, 0.45);
+}

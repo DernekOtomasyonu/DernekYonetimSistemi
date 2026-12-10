@@ -1,0 +1,44 @@
+@inject IAidService AidService
+@inject TenantContextInitializer TenantInit
+
+<RecordFormDialog Visible="@Visible" Title="Yeni Nakdi Yardım Dosyası" Icon="payments" SaveLabel="Yardım Dosyasını Kaydet" Error="@_error" Saving="@_saving" OnClose="OnClose" OnSave="SaveAsync" Description="Yararlanıcı ve yardım bilgilerini kaydedin. Ödeme onay sürecine ayrı olarak iletilir.">
+    <RecordFormSection Title="Yararlanıcı bilgileri" Icon="groups">
+        <div class="record-form-grid">
+            <UiTextField Label="Yararlanıcı / Hane" Required="true" @bind-Value="_beneficiary" />
+            <UiTextField Label="Hane Büyüklüğü" Type="number" Required="true" @bind-Value="_household" />
+            <UiTextField Label="Ülke" Required="true" @bind-Value="_country" />
+            <UiTextField Label="Şehir" Required="true" @bind-Value="_city" />
+            <UiTextField Label="Bölge / İlçe" @bind-Value="_region" />
+        </div>
+    </RecordFormSection>
+    <RecordFormSection Title="Yardım bilgileri" Icon="volunteer_activism">
+        <div class="record-form-grid">
+            <UiSelect Label="Yardım Programı" Items="EnumSelect.Of<CashAidProgram>()" @bind-Value="_program" />
+            <UiTextField Label="Tutar (TRY)" Type="number" Required="true" @bind-Value="_amount" />
+            <UiSelect Label="Yardım Sıklığı" Items="EnumSelect.Of<CashAidFrequency>()" @bind-Value="_frequency" />
+        </div>
+    </RecordFormSection>
+</RecordFormDialog>
+
+@code {
+    [Parameter] public bool Visible { get; set; } = true;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+    private bool _saving;
+    private string _error = "", _beneficiary = "", _household = "1", _country = "Türkiye", _city = "", _region = "", _amount = "";
+    private string _program = nameof(CashAidProgram.EmergencyCashAid), _frequency = nameof(CashAidFrequency.OneTime);
+    private async Task SaveAsync()
+    {
+        if (_saving) return;
+        _saving = true; _error = "";
+        try
+        {
+            await TenantInit.ApplyAsync();
+            await AidService.AddCashAidAsync(new NewCashAidDto(_beneficiary, RecordFormValues.PositiveInt(_household,"Hane büyüklüğü"),
+                EnumSelect.Parse<CashAidProgram>(_program), _city, RecordFormValues.Money(_amount,"Yardım tutarı"), _country, _region, EnumSelect.Parse<CashAidFrequency>(_frequency)));
+            await OnSaved.InvokeAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _saving = false; }
+    }
+}
