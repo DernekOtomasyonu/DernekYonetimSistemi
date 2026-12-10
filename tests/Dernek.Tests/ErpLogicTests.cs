@@ -89,15 +89,15 @@ public class ErpLogicTests
     [Fact]
     public void PasswordHasher_RoundTrip()
     {
-        var hash = PasswordHasher.Hash("Hallet2026!");
-        Assert.True(PasswordHasher.Verify("Hallet2026!", hash));
+        var hash = PasswordHasher.Hash("DernekOtomasyonu2026!");
+        Assert.True(PasswordHasher.Verify("DernekOtomasyonu2026!", hash));
         Assert.False(PasswordHasher.Verify("yanlis", hash));
     }
 
     [Fact]
     public void ContainsTr_TurkishCaseInsensitive()
     {
-        Assert.True(ErpLogic.ContainsTr("Hallet İnsani", "insani"));
+        Assert.True(ErpLogic.ContainsTr("DernekOtomasyonu İnsani", "insani"));
         Assert.True(ErpLogic.ContainsTr("İstanbul", "istanbul"));
         Assert.False(ErpLogic.ContainsTr("İstanbul", "ankara"));
     }

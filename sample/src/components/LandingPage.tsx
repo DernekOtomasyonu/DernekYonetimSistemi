@@ -36,7 +36,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* 3-Zone Apple Frosted Header */}
       <header className="sticky top-0 z-30 h-16 px-5 lg:px-10 flex items-center justify-between gap-6 bg-white/95 dark:bg-[#000000]/80 backdrop-blur-xl border-b border-black/[0.08] dark:border-white/[0.1]">
         <span className="font-display text-ui-lg font-bold tracking-tight text-[#1C1C1E] dark:text-white">
-          Hallet
+          DernekOtomasyonu
         </span>
 
         <nav aria-label="Platform Bölümleri" className="hidden md:flex items-center gap-8 text-ui-base font-medium text-[#6E6E73] dark:text-[#98989D]">
@@ -110,7 +110,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <span className="w-2.5 h-2.5 rounded-full bg-[#28C840]" />
                   </div>
                   <span className="text-ui-base font-mono-num text-[#6E6E73] dark:text-[#98989D]">
-                    Hallet Çekirdek Özeti
+                    DernekOtomasyonu Çekirdek Özeti
                   </span>
                 </div>
 
@@ -328,7 +328,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <div className="max-w-[1140px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-ui-base text-[#6E6E73] dark:text-[#98989D]">
           <div className="flex items-center gap-3">
             <span className="font-display font-bold text-ui-md text-[#1C1C1E] dark:text-white">
-              Hallet
+              DernekOtomasyonu
             </span>
             <span>·</span>
             <span>Dernek, Vakıf ve STK Otomasyon Altyapısı</span>

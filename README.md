@@ -1,4 +1,4 @@
-# Hallet — Dernek / Vakıf Otomasyonu
+# DernekOtomasyonu — Dernek / Vakıf Otomasyonu
 
 .NET 11 + Blazor Server (Interactive) + EF Core. Arayüz, `sample/` altındaki React prototipinin
 tüm modüllerini **ortak Material tasarım sistemi** dilinde yeniden uygular:
@@ -21,11 +21,11 @@ Admin, bir kiracının paneline cookie claim'iyle *impersonation* yapabilir
 
 ### Demo hesapları (seed)
 
-Parola hepsinde: `Hallet2026!` (production'da değiştirin)
+Parola hepsinde: `DernekOtomasyonu2026!` (production'da değiştirin)
 
-- Platform Admin: `superadmin@hallet.org.tr`
-- Dernek (Hallet): `kerem.basar@hallet.org.tr` · diğer dernekler: `baskan@assoc-0X.org.tr`
-- Üye: `ahmet.karahan@hallet.org.tr` (UYE-1001)
+- Platform Admin: `superadmin@dernekotomasyonu.org.tr`
+- Dernek (DernekOtomasyonu): `kerem.basar@dernekotomasyonu.org.tr` · diğer dernekler: `baskan@assoc-0X.org.tr`
+- Üye: `ahmet.karahan@dernekotomasyonu.org.tr` (UYE-1001)
 
 ## Projeler
 
@@ -115,7 +115,7 @@ dotnet test Dernek.slnx
 
 ## Notlar
 
-- Parolalar PBKDF2-SHA256 ile hashlenir. Demo parolası `Hallet2026!` — production'da değiştirin.
+- Parolalar PBKDF2-SHA256 ile hashlenir. Demo parolası `DernekOtomasyonu2026!` — production'da değiştirin.
 - Login POST uçları (`/auth/admin-login`, `/auth/association-login`, `/auth/member-login`) antiforgery'sizdir
   (Blazor interactive formları için pratik yol); production'da antiforgery/token eklenmesi önerilir.
 - Yazı boyutu ayarı (16/18/20px) ve koyu tema `localStorage`'da saklanır (`dernek.js`).

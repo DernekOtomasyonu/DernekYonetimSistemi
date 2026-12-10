@@ -325,14 +325,14 @@ export function App() {
   const [currency, setCurrency] = useState<CurrencyCode>('TRY');
   const [fontScale, setFontScale] = useState<FontScale>(() => {
     if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem('hallet-font-scale');
+      const saved = window.localStorage.getItem('dernekotomasyonu-font-scale');
       if (saved === 'standard' || saved === 'large' || saved === 'xlarge') return saved;
     }
     return 'standard';
   });
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem('hallet-theme');
+      const saved = window.localStorage.getItem('dernekotomasyonu-theme');
       if (saved === 'dark' || saved === 'light') return saved;
     }
     return 'light';
@@ -349,7 +349,7 @@ export function App() {
       root.classList.remove('dark');
     }
     try {
-      window.localStorage.setItem('hallet-theme', theme);
+      window.localStorage.setItem('dernekotomasyonu-theme', theme);
     } catch {
       // Ignore storage failures in restricted contexts
     }
@@ -358,7 +358,7 @@ export function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-font-scale', fontScale);
     try {
-      window.localStorage.setItem('hallet-font-scale', fontScale);
+      window.localStorage.setItem('dernekotomasyonu-font-scale', fontScale);
     } catch {
       // Ignore storage failures in restricted contexts
     }

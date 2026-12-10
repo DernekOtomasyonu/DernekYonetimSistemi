@@ -14,15 +14,15 @@ namespace Dernek.Data.Seed;
 /// Ilk tenant tum operasyonel veriyi alir; diger tenantlar App.tsx'deki gibi
 /// uretilmis minimal veri alir. Global hareketler CashflowEntry olarak ilgili kiracıya yazilir
 /// (ayri GlobalMovement tablosu yok - Admin onlari tum kiracilarin cashflow'undan okur).
-/// Demo parolasi: Hallet2026! (README'de belirtilir, production'da degistirin).
+/// Demo parolasi: DernekOtomasyonu2026! (README'de belirtilir, production'da degistirin).
 /// </summary>
 public static class DernekDbSeeder
 {
-    public const string DemoPassword = "Hallet2026!";
+    public const string DemoPassword = "DernekOtomasyonu2026!";
 
     private static readonly Dictionary<string, string> Slugs = new()
     {
-        ["ASSOC-01"] = "hallet", ["ASSOC-02"] = "anadolu", ["ASSOC-03"] = "marmara", ["ASSOC-04"] = "ege"
+        ["ASSOC-01"] = "dernekotomasyonu", ["ASSOC-02"] = "anadolu", ["ASSOC-03"] = "marmara", ["ASSOC-04"] = "ege"
     };
 
     public static async Task SeedIfEmptyAsync(DernekDbContext db, CancellationToken ct = default)
@@ -174,16 +174,16 @@ public static class DernekDbSeeder
 
         // ---- Kullanicilar (3 parca) ----
         var hash = PasswordHasher.Hash(DemoPassword);
-        db.Users.Add(new AppUser { Code = "USR-ADMIN", Email = "superadmin@hallet.org.tr", PasswordHash = hash, FullName = "Platform Süper Admin", Role = UserRole.PlatformAdmin, TenantId = null });
+        db.Users.Add(new AppUser { Code = "USR-ADMIN", Email = "superadmin@dernekotomasyonu.org.tr", PasswordHash = hash, FullName = "Platform Süper Admin", Role = UserRole.PlatformAdmin, TenantId = null });
         foreach (var (code, tenant) in tenants)
         {
-            var email = code == "ASSOC-01" ? "kerem.basar@hallet.org.tr" : $"baskan@{code.ToLowerInvariant()}.org.tr";
+            var email = code == "ASSOC-01" ? "kerem.basar@dernekotomasyonu.org.tr" : $"baskan@{code.ToLowerInvariant()}.org.tr";
             db.Users.Add(new AppUser { Code = $"USR-{code}", Email = email, PasswordHash = hash, FullName = tenant.President, Role = UserRole.TenantAdmin, TenantId = tenant.Id });
         }
         await db.SaveChangesAsync(ct); // uye kullanicisi baglantisi icin once yaz
         var demoMember = await db.Members.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Code == "UYE-1001", ct);
         if (demoMember is not null)
-            db.Users.Add(new AppUser { Code = "USR-MEMBER-01", Email = "ahmet.karahan@hallet.org.tr", PasswordHash = hash, FullName = demoMember.FullName, Role = UserRole.Member, TenantId = t1.Id, MemberId = demoMember.Id });
+            db.Users.Add(new AppUser { Code = "USR-MEMBER-01", Email = "ahmet.karahan@dernekotomasyonu.org.tr", PasswordHash = hash, FullName = demoMember.FullName, Role = UserRole.Member, TenantId = t1.Id, MemberId = demoMember.Id });
 
         await db.SaveChangesAsync(ct);
 

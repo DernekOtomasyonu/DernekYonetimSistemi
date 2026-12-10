@@ -30,7 +30,7 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(opt =>
     {
-        opt.Cookie.Name = "Hallet.Auth";
+        opt.Cookie.Name = "DernekOtomasyonu.Auth";
         opt.LoginPath = AppRoutes.AssociationLogin;
         opt.AccessDeniedPath = AppRoutes.AssociationLogin;
         opt.ExpireTimeSpan = TimeSpan.FromHours(8);
@@ -68,7 +68,7 @@ try
     if (!string.IsNullOrWhiteSpace(bootstrapToken))
     {
         var telegram = scope.ServiceProvider.GetRequiredService<TelegramService>();
-        try { await telegram.BootstrapAsync(builder.Configuration["Telegram:BootstrapTenant"] ?? "hallet", bootstrapToken, builder.Configuration["Telegram:MiniAppUrl"] ?? ""); }
+        try { await telegram.BootstrapAsync(builder.Configuration["Telegram:BootstrapTenant"] ?? "dernekotomasyonu", bootstrapToken, builder.Configuration["Telegram:MiniAppUrl"] ?? ""); }
         catch (Exception) { app.Logger.LogWarning("Telegram ilk kurulum tamamlanamadı; bot ayarlarını kontrol ediniz."); }
     }
 }

@@ -12,7 +12,7 @@ public static class ArticleContent
 {
     public const int MaxStoredLength = 32000;
     public const int MaxTextLength = 10000;
-    public const string Marker = "<!--hallet-article-v1-->";
+    public const string Marker = "<!--dernekotomasyonu-article-v1-->";
 
     private static HtmlSanitizer CreateSanitizer()
     {

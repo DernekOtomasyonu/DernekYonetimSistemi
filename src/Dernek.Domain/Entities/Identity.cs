@@ -2,7 +2,7 @@ using Dernek.Common.Enums;
 
 namespace Dernek.Domain.Entities;
 
-/// <summary>Kiracinin kendisi = bir Dernek/Vakıf (Merchant). Slug: subdomain/tenant secimi icin (hallet.org.tr yerine {slug}.domain).</summary>
+/// <summary>Kiracinin kendisi = bir Dernek/Vakıf (Merchant). Slug: subdomain/tenant secimi icin (dernekotomasyonu.org.tr yerine {slug}.domain).</summary>
 public class Tenant : BaseEntity
 {
     public string Name { get; set; } = "";

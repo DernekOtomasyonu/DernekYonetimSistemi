@@ -197,12 +197,12 @@ test('validation rules reject invalid donations and members', () => {
 
   assert.equal(validateNewMember('Al', 'a@b.com', 100).valid, false);
   assert.equal(validateNewMember('Ali Kaya', 'invalid', 100).valid, false);
-  assert.equal(validateNewMember('Ali Kaya', 'ali@hallet.org', 1200).valid, true);
+  assert.equal(validateNewMember('Ali Kaya', 'ali@dernekotomasyonu.org', 1200).valid, true);
 
   assert.equal(
     validateDetailedMember({
       fullName: 'Caner Aktaş',
-      email: 'caner@hallet.org.tr',
+      email: 'caner@dernekotomasyonu.org.tr',
       phone: '+90 532 123 45 67',
       tcOrTaxId: '123',
       city: 'İstanbul',
@@ -216,7 +216,7 @@ test('validation rules reject invalid donations and members', () => {
   assert.equal(
     validateDetailedMember({
       fullName: 'Caner Aktaş',
-      email: 'caner@hallet.org.tr',
+      email: 'caner@dernekotomasyonu.org.tr',
       phone: '+90 532 123 45 67',
       tcOrTaxId: '24819044182',
       city: 'İstanbul',

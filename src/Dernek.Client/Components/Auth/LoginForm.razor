@@ -1,9 +1,9 @@
 @* Üç giriş sayfası için ortak, statik POST formu. *@
 <div class="login-wrap">
     <div class="login-layout">
-        <aside class="login-brand-panel" aria-label="Hallet dernek yönetimi">
+        <aside class="login-brand-panel" aria-label="DernekOtomasyonu dernek yönetimi">
             <div class="login-brand-copy">
-                <a href="/" class="login-brand-wordmark">hallet<span>.</span></a>
+                <a href="/" class="login-brand-wordmark">DernekOtomasyonu<span>.</span></a>
                 <div class="login-brand-tag">DERNEK & VAKIF YÖNETİMİ</div>
                 <h2>İyiliği birlikte<br />organize edin.</h2>
                 <p>Üyelik, bağış ve yardım operasyonlarınızı tek bir çalışma alanından yönetin.</p>
@@ -26,7 +26,7 @@
                 <circle cx="96" cy="76" r="18" fill="#f5c78e"/><path d="M96 65v22m-11-11h22" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
                 <circle cx="326" cy="61" r="19" fill="#95c9a8"/><path d="M316 60l7 7 13-14" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
-            <div class="login-brand-footer"><span><UiIcon Name="verified_user" /> Güvenli oturum yönetimi</span><span>HALLET · 2026</span></div>
+            <div class="login-brand-footer"><span><UiIcon Name="verified_user" /> Güvenli oturum yönetimi</span><span>DERNEKOTOMASYONU · 2026</span></div>
         </aside>
         <main class="login-form-panel">
             <div class="login-form-top">
@@ -57,9 +57,9 @@
                 </div>
                 <div class="login-field">
                     <label for="login-password">Şifre</label>
-                    <div class="login-input-wrap"><UiIcon Name="lock" /><input id="login-password" type="password" name="password" value="Hallet2026!" autocomplete="current-password" required /></div>
+                    <div class="login-input-wrap"><UiIcon Name="lock" /><input id="login-password" type="password" name="password" value="DernekOtomasyonu2026!" autocomplete="current-password" required /></div>
                 </div>
-                <div class="login-demo-note"><UiIcon Name="info" /><div><strong>Demo hesabı</strong><span>@DemoEmail · Şifre: Hallet2026!</span></div></div>
+                <div class="login-demo-note"><UiIcon Name="info" /><div><strong>Demo hesabı</strong><span>@DemoEmail · Şifre: DernekOtomasyonu2026!</span></div></div>
                 <button type="submit" class="ui-btn ui-btn--primary login-submit">@ButtonText <UiIcon Name="arrow_forward" /></button>
             </form>
             <nav class="login-role-links" aria-label="Diğer giriş seçenekleri">
@@ -78,7 +78,7 @@
     [Parameter] public IReadOnlyList<Tenant> Tenants { get; set; } = [];
     [Parameter] public string DemoEmail { get; set; } = "";
 
-    private string SelectedTenantId => (Tenants.FirstOrDefault(t => t.Slug == "hallet") ?? Tenants.FirstOrDefault())?.Id.ToString() ?? "";
+    private string SelectedTenantId => (Tenants.FirstOrDefault(t => t.Slug == "dernekotomasyonu") ?? Tenants.FirstOrDefault())?.Id.ToString() ?? "";
 
     private IEnumerable<UiSelect.SelectItem> TenantItems => Tenants.Select(t => new UiSelect.SelectItem(t.Id.ToString(), $"{t.Name} ({t.City})"));
 

@@ -1,6 +1,6 @@
 // Shared local article editor. The business layer sanitizes all persisted HTML.
 (() => {
-  const marker = "<!--hallet-article-v1-->", maxText = 10000, maxStored = 32000;
+  const marker = "<!--dernekotomasyonu-article-v1-->", maxText = 10000, maxStored = 32000;
   const states = new WeakMap();
   const tags = new Set("P DIV BR H1 H2 H3 STRONG B EM I U S STRIKE DEL UL OL LI BLOCKQUOTE PRE CODE A HR TABLE THEAD TBODY TR TH TD SPAN".split(" "));
   const forbidden = new Set("SCRIPT STYLE IFRAME OBJECT EMBED SVG MATH TEMPLATE IMG VIDEO AUDIO LINK META FORM".split(" "));

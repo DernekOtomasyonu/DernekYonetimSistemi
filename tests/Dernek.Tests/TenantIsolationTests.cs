@@ -16,7 +16,7 @@ namespace Dernek.Tests;
 public class TenantIsolationTests : IDisposable
 {
     private readonly SqliteConnection _connection;
-    private readonly Tenant _t1 = new() { Code = "ASSOC-01", Name = "Hallet", Slug = "hallet", City = "İstanbul" };
+    private readonly Tenant _t1 = new() { Code = "ASSOC-01", Name = "DernekOtomasyonu", Slug = "dernekotomasyonu", City = "İstanbul" };
     private readonly Tenant _t2 = new() { Code = "ASSOC-02", Name = "Anadolu", Slug = "anadolu", City = "Ankara" };
 
     public TenantIsolationTests()
@@ -27,12 +27,12 @@ public class TenantIsolationTests : IDisposable
         db.Database.EnsureCreated();
         db.Tenants.AddRange(_t1, _t2);
         db.Members.AddRange(
-            new Member { TenantId = _t1.Id, Code = "UYE-1", FullName = "Hallet Üyesi", Email = "a@hallet.org" },
-            new Member { TenantId = _t1.Id, Code = "UYE-2", FullName = "Hallet Üyesi 2", Email = "b@hallet.org" },
+            new Member { TenantId = _t1.Id, Code = "UYE-1", FullName = "DernekOtomasyonu Üyesi", Email = "a@dernekotomasyonu.org" },
+            new Member { TenantId = _t1.Id, Code = "UYE-2", FullName = "DernekOtomasyonu Üyesi 2", Email = "b@dernekotomasyonu.org" },
             new Member { TenantId = _t2.Id, Code = "UYE-1", FullName = "Anadolu Üyesi", Email = "a@anadolu.org" });
         db.Users.AddRange(
-            new AppUser { Code = "USR-1", Email = "admin@hallet.org", PasswordHash = PasswordHasher.Hash("sifre1"), FullName = "Hallet Admin", Role = UserRole.TenantAdmin, TenantId = _t1.Id },
-            new AppUser { Code = "USR-2", Email = "super@hallet.org", PasswordHash = PasswordHasher.Hash("sifre2"), FullName = "Süper", Role = UserRole.PlatformAdmin, TenantId = null });
+            new AppUser { Code = "USR-1", Email = "admin@dernekotomasyonu.org", PasswordHash = PasswordHasher.Hash("sifre1"), FullName = "DernekOtomasyonu Admin", Role = UserRole.TenantAdmin, TenantId = _t1.Id },
+            new AppUser { Code = "USR-2", Email = "super@dernekotomasyonu.org", PasswordHash = PasswordHasher.Hash("sifre2"), FullName = "Süper", Role = UserRole.PlatformAdmin, TenantId = null });
         db.SaveChanges();
     }
 
@@ -47,7 +47,7 @@ public class TenantIsolationTests : IDisposable
     [Fact]
     public async Task TenantContext_FiltersMembersPerTenant()
     {
-        var ctx1 = new TenantContext(); ctx1.Set(_t1.Id, "hallet", "Hallet");
+        var ctx1 = new TenantContext(); ctx1.Set(_t1.Id, "dernekotomasyonu", "DernekOtomasyonu");
         using var db1 = CreateContext(ctx1);
         var m1 = await db1.Members.AsNoTracking().ToListAsync();
         Assert.Equal(2, m1.Count);
@@ -70,7 +70,7 @@ public class TenantIsolationTests : IDisposable
     [Fact]
     public async Task SameContext_TenantSwitch_ChangesFilter()
     {
-        var ctx = new TenantContext(); ctx.Set(_t1.Id, "hallet", "Hallet");
+        var ctx = new TenantContext(); ctx.Set(_t1.Id, "dernekotomasyonu", "DernekOtomasyonu");
         using var db = CreateContext(ctx);
         Assert.Equal(2, await db.Members.AsNoTracking().CountAsync());
 
@@ -85,11 +85,11 @@ public class TenantIsolationTests : IDisposable
         using var db = CreateContext(ctx);
         var auth = new AuthService(db);
 
-        Assert.NotNull(await auth.LoginTenantAsync(_t1.Id, "admin@hallet.org", "sifre1", UserRole.TenantAdmin));
-        Assert.Null(await auth.LoginTenantAsync(_t2.Id, "admin@hallet.org", "sifre1", UserRole.TenantAdmin));
-        Assert.Null(await auth.LoginTenantAsync(_t1.Id, "admin@hallet.org", "yanlis", UserRole.TenantAdmin));
-        Assert.NotNull(await auth.LoginPlatformAdminAsync("super@hallet.org", "sifre2"));
-        Assert.Null(await auth.LoginPlatformAdminAsync("admin@hallet.org", "sifre1"));
+        Assert.NotNull(await auth.LoginTenantAsync(_t1.Id, "admin@dernekotomasyonu.org", "sifre1", UserRole.TenantAdmin));
+        Assert.Null(await auth.LoginTenantAsync(_t2.Id, "admin@dernekotomasyonu.org", "sifre1", UserRole.TenantAdmin));
+        Assert.Null(await auth.LoginTenantAsync(_t1.Id, "admin@dernekotomasyonu.org", "yanlis", UserRole.TenantAdmin));
+        Assert.NotNull(await auth.LoginPlatformAdminAsync("super@dernekotomasyonu.org", "sifre2"));
+        Assert.Null(await auth.LoginPlatformAdminAsync("admin@dernekotomasyonu.org", "sifre1"));
     }
 
     public void Dispose() => _connection.Dispose();

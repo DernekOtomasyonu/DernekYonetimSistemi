@@ -106,7 +106,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="font-display text-ui-lg font-bold tracking-tight text-[#1C1C1E] dark:text-white whitespace-nowrap">
-            Hallet
+            DernekOtomasyonu
           </span>
           <span className="hidden 2xl:inline text-ui-base text-[#6E6E73] dark:text-[#98989D] truncate max-w-[200px]">
             · {workspaceTitle}

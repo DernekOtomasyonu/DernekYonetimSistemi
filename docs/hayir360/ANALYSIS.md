@@ -2,7 +2,7 @@
 
 **Sürüm:** 1.0 · **Durum:** Tasarım / geliştirme öncesi · **İnceleme:** 11.12.2026 (Türkiye saati)
 
-> Bu doküman mevcut Hallet/Dernek çözümünün kaynak kodu incelemesine dayanır. Uygulama kodu, migration, mevcut veri ve çalışan servisler değiştirilmemiştir. HAYIR360 henüz geliştirilmemiştir. Bu dokümanda “mevcut” kaynak kodunda gözlenen davranış, “önerilen” sonraki aşama tasarımıdır. README'deki bazı sayı ve açıklamalar eski olduğundan kaynak kodu esas alınmıştır. Canlı DB'ye, gerçek bağışçı kayıtlarına ve üretim altyapısına denetim yapılmamıştır.
+> Bu doküman mevcut DernekOtomasyonu/Dernek çözümünün kaynak kodu incelemesine dayanır. Uygulama kodu, migration, mevcut veri ve çalışan servisler değiştirilmemiştir. HAYIR360 henüz geliştirilmemiştir. Bu dokümanda “mevcut” kaynak kodunda gözlenen davranış, “önerilen” sonraki aşama tasarımıdır. README'deki bazı sayı ve açıklamalar eski olduğundan kaynak kodu esas alınmıştır. Canlı DB'ye, gerçek bağışçı kayıtlarına ve üretim altyapısına denetim yapılmamıştır.
 
 ## 1. Yönetici özeti
 
@@ -63,7 +63,7 @@ Mevcut veriler: seeder demo verileri ve eski MKB/kurban kayıtları içeriyor; g
 
 `AuthService.cs`, `AppConstants.cs`, `PasswordHasher.cs`, `TenantContextInitializer.cs`, `AccessManagementService.cs`, `DernekPortal.razor`:
 
-- UserRole: PlatformAdmin, TenantAdmin, Member. PBKDF2-SHA256 hash; kullanıcı aktif, tenant aktif; üye girişinde bağlı aktif Member kontrolü. Cookie Hallet.Auth, sekiz saat/sliding expiration, actor/tenant/member claim'leri.
+- UserRole: PlatformAdmin, TenantAdmin, Member. PBKDF2-SHA256 hash; kullanıcı aktif, tenant aktif; üye girişinde bağlı aktif Member kontrolü. Cookie DernekOtomasyonu.Auth, sekiz saat/sliding expiration, actor/tenant/member claim'leri.
 - PlatformAdmin kendi tenant seçimini impersonation ile yapar; tenant seçili olmayan platform işlemleri ayrı yönetim kapsamındadır.
 - TenantContextInitializer: impersonation > tenant claim > subdomain; HTTP middleware host/header'dan login aday slug'ını belirler. Yeni API'de header veya request body tenant otoritesi olmayacak.
 - TenantAccessProfile: Finance, Accounting, Compliance, Privacy, Archive, Membership, AccessManagement boolean alanları. Mevcut profil yoksa eski yönetici erişimi korunur; EnsureConfiguredAsync sadece profil bulunan hesaplarda ek kontrol uygular. Bütün servisler aynı ayrıntıda yetki denetlemiyor.

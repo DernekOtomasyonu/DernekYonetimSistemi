@@ -140,7 +140,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectAdminModule,
   memberModule = 'member-home',
   onSelectMemberModule,
-  activeAssociationName = 'Hallet Derneği',
+  activeAssociationName = 'DernekOtomasyonu Derneği',
   activeMemberName = 'Kayıtlı Üye',
   theme,
   onToggleTheme,

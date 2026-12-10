@@ -54,7 +54,7 @@ export const DigitalEcosystemModule: React.FC<DigitalEcosystemModuleProps> = ({
   const [checkoutDone, setCheckoutDone] = useState<string | null>(null);
 
   const [seoTitle, setSeoTitle] = useState(
-    'Hallet İnsani Yardım Derneği — Şeffaf Bağış & Dayanışma'
+    'DernekOtomasyonu İnsani Yardım Derneği — Şeffaf Bağış & Dayanışma'
   );
   const [seoSaved, setSeoSaved] = useState(false);
 
@@ -482,7 +482,7 @@ export const DigitalEcosystemModule: React.FC<DigitalEcosystemModuleProps> = ({
             </div>
             <div className="space-y-1">
               <div className="font-display text-ui-lg font-bold text-[#1C1C1E] dark:text-white">
-                Hallet iOS & Android
+                DernekOtomasyonu iOS & Android
               </div>
               <div className="text-ui-base text-[#6E6E73] dark:text-[#98989D] font-mono-num">
                 iOS 18+ · Android 14+ · 9.640 Aktif Cihaz
@@ -578,7 +578,7 @@ export const DigitalEcosystemModule: React.FC<DigitalEcosystemModuleProps> = ({
         </div>
 
         <div className="p-4 rounded-[14px] bg-[#F8F9FB] dark:bg-[#2C2C2E] border border-black/[0.08] dark:border-white/[0.08] space-y-1">
-          <div className="text-ui-base text-[#248A3D] dark:text-[#30D158]">https://hallet.org.tr</div>
+          <div className="text-ui-base text-[#248A3D] dark:text-[#30D158]">https://dernekotomasyonu.org.tr</div>
           <div className="text-ui-md font-semibold text-[#007AFF] dark:text-[#409CFF]">
             {seoTitle}
           </div>

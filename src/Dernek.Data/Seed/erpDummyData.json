@@ -1,7 +1,7 @@
 {
   "organization": {
-    "name": "Hallet İnsani Yardım & Dayanışma Derneği",
-    "legalTitle": "Hallet Uluslararası Eğitim, Kültür ve İnsani Yardım Derneği",
+    "name": "DernekOtomasyonu İnsani Yardım & Dayanışma Derneği",
+    "legalTitle": "DernekOtomasyonu Uluslararası Eğitim, Kültür ve İnsani Yardım Derneği",
     "taxId": "4580923410",
     "derbisCode": "34-218-049",
     "functionalCurrency": "TRY",
@@ -16,7 +16,7 @@
     {
       "id": "UYE-1001",
       "fullName": "Ahmet Selim Karahan",
-      "email": "ahmet.karahan@hallet.org.tr",
+      "email": "ahmet.karahan@dernekotomasyonu.org.tr",
       "phone": "+90 532 418 22 10",
       "memberType": "Bireysel",
       "branch": "İstanbul Genel Merkez",
@@ -132,7 +132,7 @@
     {
       "id": "UYE-1005",
       "fullName": "Emre Can Arslan",
-      "email": "emre.arslan@hallet.org.tr",
+      "email": "emre.arslan@dernekotomasyonu.org.tr",
       "phone": "+90 541 302 74 16",
       "memberType": "Gönüllü",
       "branch": "Gaziantep Saha Ofisi",
@@ -971,7 +971,7 @@
   "digitalChannels": [
     {
       "id": "DIJ-01",
-      "channelName": "Hallet Bağış & Aidat Portalı",
+      "channelName": "DernekOtomasyonu Bağış & Aidat Portalı",
       "platform": "Web Portal",
       "activeUsers": 18420,
       "conversionRatePct": 6.8,
@@ -981,7 +981,7 @@
     },
     {
       "id": "DIJ-02",
-      "channelName": "Hallet Mobil (iOS & Android)",
+      "channelName": "DernekOtomasyonu Mobil (iOS & Android)",
       "platform": "iOS & Android",
       "activeUsers": 9640,
       "conversionRatePct": 11.4,
@@ -1224,7 +1224,7 @@
   "associations": [
     {
       "id": "ASSOC-01",
-      "name": "Hallet İnsani Yardım & Dayanışma Derneği",
+      "name": "DernekOtomasyonu İnsani Yardım & Dayanışma Derneği",
       "derbisCode": "34-218-049",
       "city": "İstanbul",
       "president": "Kerem Başar",
@@ -1283,7 +1283,7 @@
     {
       "id": "GLB-901",
       "associationId": "ASSOC-01",
-      "associationName": "Hallet İnsani Yardım & Dayanışma Derneği",
+      "associationName": "DernekOtomasyonu İnsani Yardım & Dayanışma Derneği",
       "date": "2026-12-08",
       "type": "Bağış",
       "description": "Kuzey Yıldızı Holding Yıllık Kış Yardımı Bağışı",
@@ -1316,7 +1316,7 @@
     {
       "id": "GLB-904",
       "associationId": "ASSOC-01",
-      "associationName": "Hallet İnsani Yardım & Dayanışma Derneği",
+      "associationName": "DernekOtomasyonu İnsani Yardım & Dayanışma Derneği",
       "date": "2026-12-06",
       "type": "Aidat",
       "description": "Berlin Temsilciliği Üye Aidat Tahsilatı (Toplu)",

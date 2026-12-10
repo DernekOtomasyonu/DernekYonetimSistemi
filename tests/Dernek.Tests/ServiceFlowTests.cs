@@ -15,13 +15,13 @@ public class ServiceFlowTests : IDisposable
     private readonly SqliteConnection _connection = new("Data Source=:memory:");
     private readonly TenantContext _tenant = new();
     private readonly CurrentUserContext _user = new();
-    private readonly Tenant _t1 = new() { Code = "ASSOC-01", Name = "Hallet", Slug = "hallet", City = "İstanbul" };
+    private readonly Tenant _t1 = new() { Code = "ASSOC-01", Name = "DernekOtomasyonu", Slug = "dernekotomasyonu", City = "İstanbul" };
 
     public ServiceFlowTests()
     {
         _connection.Open();
-        _tenant.Set(_t1.Id, "hallet", "Hallet");
-        _user.Set("Test Kullanıcı", "test@hallet.org", null);
+        _tenant.Set(_t1.Id, "dernekotomasyonu", "DernekOtomasyonu");
+        _user.Set("Test Kullanıcı", "test@dernekotomasyonu.org", null);
         using var db = Create();
         db.Database.EnsureCreated();
         db.Tenants.Add(_t1);
@@ -397,7 +397,7 @@ public class ServiceFlowTests : IDisposable
     {
         using var db = Create();
         var actorId = Guid.NewGuid();
-        _user.Set("Kaydeden Personel", "personel@hallet.org", actorId);
+        _user.Set("Kaydeden Personel", "personel@dernekotomasyonu.org", actorId);
         var donor = new Donor { TenantId = _t1.Id, Code = "BGC-COMPANY", Name = "Örnek A.Ş.", Type = "Kurumsal" };
         var otherDonor = new Donor { TenantId = _t1.Id, Code = "BGC-PERSON", Name = "Örnek A.Ş.", Type = "Bireysel" };
         var project = new ProjectEvent { TenantId = _t1.Id, Code = "P-1", Title = "Kış Fonu", BudgetTry = 100000, SpentTry = 1000, FixedRaisedTry = 500, FlexibleRaisedTry = 500 };

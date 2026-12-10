@@ -20,9 +20,9 @@ interface LoginViewProps {
 }
 
 const DEMO_EMAILS: Record<UserRole, string> = {
-  admin: 'superadmin@hallet.org.tr',
-  association: 'kerem.basar@hallet.org.tr',
-  member: 'ahmet.karahan@hallet.org.tr',
+  admin: 'superadmin@dernekotomasyonu.org.tr',
+  association: 'kerem.basar@dernekotomasyonu.org.tr',
+  member: 'ahmet.karahan@dernekotomasyonu.org.tr',
 };
 
 export const LoginView: React.FC<LoginViewProps> = ({
@@ -40,7 +40,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
   );
   const [selectedMemberId, setSelectedMemberId] = useState(members[0]?.id || 'UYE-1001');
   const [email, setEmail] = useState(DEMO_EMAILS[initialRole]);
-  const [password, setPassword] = useState('Hallet2026!');
+  const [password, setPassword] = useState('DernekOtomasyonu2026!');
   const [error, setError] = useState<string | null>(null);
 
   const handleRoleChange = (nextRole: UserRole) => {
@@ -118,7 +118,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
               <Lock className="w-5 h-5" />
             </div>
             <h1 className="font-display text-ui-xl font-bold text-[#1C1C1E] dark:text-white">
-              Hallet Otomasyon Girişi
+              DernekOtomasyonu Otomasyon Girişi
             </h1>
             <p className="text-ui-base text-[#6E6E73] dark:text-[#98989D]">
               Yetki seviyenizi seçerek ilgili çalışma alanına güvenli giriş yapın
