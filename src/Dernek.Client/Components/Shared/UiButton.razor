@@ -5,7 +5,7 @@
 }
 else
 {
-    <button type="@Type" class="ui-btn @VariantClass @Class" @onclick="OnClick" disabled="@Disabled" style="@Style">@if (!string.IsNullOrEmpty(Icon)) { <UiIcon Name="@Icon" /> } @ChildContent</button>
+    <button type="@Type" class="ui-btn @VariantClass @Class" @onclick="OnClick" disabled="@IsDisabled" style="@Style">@if (!string.IsNullOrEmpty(Icon)) { <UiIcon Name="@Icon" /> } @ChildContent</button>
 }
 
 @code {
@@ -20,6 +20,9 @@ else
     [Parameter] public string Style { get; set; } = "";
     [Parameter] public EventCallback OnClick { get; set; }
     [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+
+    // Prerendered event buttons must not accept clicks before the interactive circuit connects.
+    private bool IsDisabled => Disabled || (OnClick.HasDelegate && !RendererInfo.IsInteractive);
 
     private string VariantClass => Variant switch
     {

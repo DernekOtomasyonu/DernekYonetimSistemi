@@ -1,10 +1,12 @@
 <div class="ui-evidence-picker">
-    <UiSelect Label="@Label" Items="@Options" Value="@Value" ValueChanged="ValueChanged" Required="@Required" Disabled="@Disabled" HelperText="@HelperText" Name="@Name" />
-    @if (!_uploadOpen)
-    {
-        <UiButton Variant="Outlined" Small="true" Icon="upload_file" Disabled="@Disabled" OnClick="() => _uploadOpen = true">@L("Yeni Belge Yükle", "Upload new document")</UiButton>
-    }
-    else
+    <div class="evidence-picker-row @(_uploadOpen ? "is-expanded" : "")">
+        <UiSelect Label="@Label" Items="@Options" Value="@Value" ValueChanged="ValueChanged" Required="@Required" Disabled="@Disabled" HelperText="@HelperText" Name="@Name" />
+        @if (!_uploadOpen)
+        {
+            <UiButton Variant="Outlined" Small="true" Icon="upload_file" Disabled="@Disabled" OnClick="() => _uploadOpen = true">@L("Yeni Belge Yükle", "Upload new document")</UiButton>
+        }
+    </div>
+    @if (_uploadOpen)
     {
         <div class="evidence-picker-upload">
             <div class="evidence-upload-heading"><UiIcon Name="upload_file" /> @L("Yeni belge", "New document")</div>

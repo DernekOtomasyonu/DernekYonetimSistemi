@@ -1,4 +1,4 @@
-<UiDialog Visible="@Visible" Title="@Title" Icon="@Icon" Wide="@Wide" Class="record-form-dialog" OnClose="CloseAsync" ShowDefaultFooter="false">
+<UiDialog Visible="@Visible" Title="@Title" Icon="@Icon" Wide="@Wide" Class="@($"record-form-dialog {Class}")" OnClose="CloseAsync" ShowDefaultFooter="false">
     <ChildContent>
         @if (!string.IsNullOrWhiteSpace(Description)) { <p class="record-form-description">@Description</p> }
         @if (Loading)
@@ -7,7 +7,7 @@
         }
         else
         {
-            @ChildContent
+            <div class="record-form-body-content">@ChildContent</div>
         }
     </ChildContent>
     <Footer>
@@ -26,6 +26,7 @@
     private string L(string tr,string en)=>English?en:tr;
     [Parameter] public bool Visible { get; set; }
     [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string Class { get; set; } = "";
     [Parameter] public string Icon { get; set; } = "";
     [Parameter] public string Description { get; set; } = "";
     [Parameter] public string Error { get; set; } = "";

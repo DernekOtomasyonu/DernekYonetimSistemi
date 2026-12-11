@@ -1,7 +1,9 @@
 <fieldset class="record-form-section">
     <legend><UiIcon Name="@Icon" /><span>@Title</span></legend>
-    @if (!string.IsNullOrEmpty(Description)) { <p class="record-section-description">@Description</p> }
-    @ChildContent
+    <div class="record-section-content">
+        @if (!string.IsNullOrEmpty(Description)) { <p class="record-section-description">@Description</p> }
+        @ChildContent
+    </div>
 </fieldset>
 
 @code {

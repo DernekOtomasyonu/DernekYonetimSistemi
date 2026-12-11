@@ -85,6 +85,33 @@ public sealed class CampaignBrowserTests
         await page.WaitForURLAsync("**/dues-cashflow?payment=*");
         await Assertions.Expect(page).ToHaveTitleAsync("Aidat & Nakit Akışı | DernekOtomasyonu");
         await Assertions.Expect(page.GetByText("Ödeme Mutabakatı", new() { Exact = true })).ToBeVisibleAsync();
+        var paymentDialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Ödeme Mutabakatı" });
+        await Assertions.Expect(paymentDialog.Locator(".payment-review-summary")).ToBeVisibleAsync();
+        var desktopSpacing = await paymentDialog.EvaluateAsync<double[]>("""
+        dialog => {
+            const picker = dialog.querySelector('.ui-evidence-picker').getBoundingClientRect();
+            const reference = Array.from(dialog.querySelectorAll('.ui-field')).find(x => x.textContent.includes('Dekont / işlem referansı')).getBoundingClientRect();
+            const button = dialog.querySelector('.evidence-picker-row > button').getBoundingClientRect();
+            const select = dialog.querySelector('.evidence-picker-row select').getBoundingClientRect();
+            return [reference.top - picker.bottom, button.left - select.right];
+        }
+        """);
+        Assert.True(desktopSpacing[0] >= 12 && desktopSpacing[1] >= 8, $"Form spacing: {string.Join(",", desktopSpacing)}");
+        if (Environment.GetEnvironmentVariable("DERNEK_TEST_CAPTURE_UI") == "1")
+            await paymentDialog.ScreenshotAsync(new() { Path = "/tmp/codex/dernek-payment-desktop.png" });
+        await page.SetViewportSizeAsync(390, 844);
+        var mobileSpacing = await paymentDialog.EvaluateAsync<double[]>("""
+        dialog => {
+            const picker = dialog.querySelector('.ui-evidence-picker').getBoundingClientRect();
+            const reference = Array.from(dialog.querySelectorAll('.ui-field')).find(x => x.textContent.includes('Dekont / işlem referansı')).getBoundingClientRect();
+            const body = dialog.querySelector('.ui-dialog-body');
+            return [reference.top - picker.bottom, body.scrollWidth - body.clientWidth, dialog.getBoundingClientRect().width];
+        }
+        """);
+        Assert.True(mobileSpacing[0] >= 12 && mobileSpacing[1] <= 1 && mobileSpacing[2] <= 390, $"Mobile spacing: {string.Join(",", mobileSpacing)}");
+        if (Environment.GetEnvironmentVariable("DERNEK_TEST_CAPTURE_UI") == "1")
+            await paymentDialog.ScreenshotAsync(new() { Path = "/tmp/codex/dernek-payment-mobile.png" });
+        await page.SetViewportSizeAsync(1280, 800);
         await page.GetByLabel("Finans hesabı", new() { Exact = true }).SelectOptionAsync(account.Id.ToString());
         await page.GetByRole(AriaRole.Button, new() { Name = "Yeni Belge Yükle", Exact = true }).ClickAsync();
         await page.GetByLabel("Belge başlığı", new() { Exact = true }).FillAsync($"Test ödeme belgesi {suffix}");
@@ -92,7 +119,7 @@ public sealed class CampaignBrowserTests
         await page.GetByRole(AriaRole.Button, new() { Name = "Arşive Ekle", Exact = true }).ClickAsync();
         await Assertions.Expect(page.GetByLabel("Arşivdeki ödeme belgesi", new() { Exact = true })).Not.ToHaveValueAsync("");
         await page.GetByLabel("Dekont / işlem referansı", new() { Exact = true }).FillAsync($"TEST-{suffix}");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Doğrulanmış Ödemeyi Onayla", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Ödemeyi Onayla", Exact = true }).ClickAsync();
         await Assertions.Expect(page.GetByText("Ödeme mutabakatı kaydedildi.", new() { Exact = true })).ToBeVisibleAsync();
         db.ChangeTracker.Clear();
         Assert.Equal(DuesStatus.Paid, (await db.Members.SingleAsync(x => x.Id == member.Id)).DuesStatus);

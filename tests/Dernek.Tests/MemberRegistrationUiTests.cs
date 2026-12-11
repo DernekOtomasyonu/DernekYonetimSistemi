@@ -854,6 +854,7 @@ public sealed class MemberRegistrationUiTests
     private sealed class TestRenderer(IServiceProvider services) : Renderer(services, services.GetRequiredService<ILoggerFactory>())
     {
         public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
+        protected override RendererInfo RendererInfo { get; } = new("Test", true);
         protected override Task UpdateDisplayAsync(in RenderBatch renderBatch) => Task.CompletedTask;
         protected override void HandleException(Exception exception) => throw exception;
         public async Task<int> RenderAsync<T>(Dictionary<string, object?> parameters) where T : IComponent

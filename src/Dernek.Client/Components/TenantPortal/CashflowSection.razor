@@ -49,31 +49,45 @@
         <small>Arşivden seçebilir veya bu formda yeni belge yükleyebilirsiniz.</small>
     </RecordFormSection>
 </RecordFormDialog>
-<RecordFormDialog Visible="@(_approval is not null)" Title="Ödeme Mutabakatı" Icon="account_balance" SaveLabel="Doğrulanmış Ödemeyi Onayla" Error="@_error" OnClose="() => _approval = null" OnSave="ConfirmAsync">
-    <RecordFormSection Title="Ödeme kanıtı" Icon="receipt_long" Description="Gerçek ödeme belgesini kontrol ettikten sonra hesap ve işlem referansını giriniz.">
-        @if (_approval is { } pending)
-        {
-            <div class="row"><b>@pending.Description</b><span>@UiFormat.Money(pending.Amount, pending.Currency)</span></div>
-        }
+<RecordFormDialog Visible="@(_approval is not null)" Title="Ödeme Mutabakatı" Icon="account_balance" Class="payment-review-dialog" SaveLabel="Ödemeyi Onayla" FooterNote="Yalnızca gerçekleşen ödemeleri onaylayın." Error="@_error" OnClose="() => _approval = null" OnSave="ConfirmAsync">
+    @if (_approval is { } pending)
+    {
+        <div class="payment-review-summary">
+            <div class="payment-review-summary-icon"><UiIcon Name="receipt_long" /></div>
+            <div class="payment-review-summary-details">
+                <span class="payment-review-kicker">Ödeme kaydı · @pending.Code</span>
+                <strong>@pending.Description</strong>
+                <StatusBadge Text="@DisplayNames.Of(pending.Status)" />
+            </div>
+            <div class="payment-review-amount"><span>İşlem tutarı</span><strong>@UiFormat.Money(pending.Amount, pending.Currency)</strong></div>
+        </div>
+    }
+    <RecordFormSection Title="Ödeme bilgileri" Icon="account_balance" Description="Ödemenin gerçekleştiği finans hesabını ve tarihi seçiniz.">
         @if (!PaymentAccountItems.Any(x => !string.IsNullOrEmpty(x.Value)))
         {
-            <p class="small" role="status">Bu para biriminde aktif finans hesabı yok. Önce bir kasa veya banka hesabı oluşturunuz.</p>
-            <UiButton Variant="Outlined" OnClick="OpenAccountForPaymentAsync">Finans Hesabı Oluştur</UiButton>
+            <div class="form-inline-notice">
+                <UiIcon Name="info" />
+                <div><strong>Aktif finans hesabı bulunamadı</strong><span>Bu para biriminde bir kasa veya banka hesabı oluşturunuz.</span></div>
+                <UiButton Variant="Outlined" Small="true" Icon="add" OnClick="OpenAccountForPaymentAsync">Hesap Oluştur</UiButton>
+            </div>
         }
-        @if (_evidence.Count == 0 && string.IsNullOrEmpty(_paymentEvidence))
-        {
-            <p class="small" role="status">Ödeme belgesi bulunmuyor. Aşağıdan gerçek ödeme belgesini yükleyebilirsiniz.</p>
-        }
-        <UiSelect Label="Finans hesabı" Items="@PaymentAccountItems" Required="true" @bind-Value="_account" />
+        <div class="record-form-grid payment-details-grid">
+            <UiSelect Label="Finans hesabı" Items="@PaymentAccountItems" Required="true" @bind-Value="_account" />
+            <UiTextField Label="Gerçek ödeme tarihi" Type="date" @bind-Value="_paymentDate" Required="true" />
+            @if (_approval?.Currency != CurrencyCode.TRY) { <UiTextField Label="Belgeli TL karşılığı" Type="number" Required="true" @bind-Value="_tryAmount" /> }
+            @if (_approval?.DonationId.HasValue == true)
+            {
+                <UiTextField Label="Ödeme kaynağı ülkesi (bağışın hedefi değil)" Required="true" @bind-Value="_sourceCountry" />
+                @if (!DonorProfileRules.IsTurkey(_sourceCountry) && !string.IsNullOrWhiteSpace(_sourceCountry))
+                {
+                    <div class="record-form-span"><UiSelect Label="Tamamlanmış yurt dışı yardım incelemesi" Items="@ForeignNoticeItems" @bind-Value="_foreignNotice" Required="true" /><small class="muted">Mevzuat ekranında ilgili bağış koduyla bildirim kaydı oluşturunuz.</small></div>
+                }
+            }
+        </div>
+    </RecordFormSection>
+    <RecordFormSection Title="Ödeme kanıtı" Icon="description" Description="Arşivden belge seçebilir veya doğrudan yeni belge yükleyebilirsiniz.">
         <UiEvidencePicker Label="Arşivdeki ödeme belgesi" Items="@EvidenceItems" Required="true" @bind-Value="_paymentEvidence" />
-        @if (_approval?.DonationId.HasValue == true)
-        {
-            <UiTextField Label="Ödeme kaynağı ülkesi (bağışın hedefi değil)" Required="true" @bind-Value="_sourceCountry" />
-            @if (!DonorProfileRules.IsTurkey(_sourceCountry) && !string.IsNullOrWhiteSpace(_sourceCountry)) { <UiSelect Label="Tamamlanmış yurt dışı yardım incelemesi" Items="@ForeignNoticeItems" @bind-Value="_foreignNotice" Required="true" /><small>Mevzuat ekranında ilgili bağış koduyla bildirim kaydı oluşturunuz.</small> }
-        }
-        <UiTextField Label="Gerçek ödeme tarihi" Type="date" @bind-Value="_paymentDate" Required="true" />
-        <UiTextField Label="Dekont / işlem referansı" Required="true" @bind-Value="_reference" />
-        @if (_approval?.Currency != CurrencyCode.TRY) { <UiTextField Label="Belgeli TL karşılığı" Type="number" Required="true" @bind-Value="_tryAmount" /> }
+        <UiTextField Label="Dekont / işlem referansı" Placeholder="Örn. banka dekont numarası" Required="true" @bind-Value="_reference" />
     </RecordFormSection>
 </RecordFormDialog>
 @code {
