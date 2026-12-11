@@ -112,7 +112,24 @@ public sealed class CampaignBrowserTests
         if (Environment.GetEnvironmentVariable("DERNEK_TEST_CAPTURE_UI") == "1")
             await paymentDialog.ScreenshotAsync(new() { Path = "/tmp/codex/dernek-payment-mobile.png" });
         await page.SetViewportSizeAsync(1280, 800);
-        await page.GetByLabel("Finans hesabı", new() { Exact = true }).SelectOptionAsync(account.Id.ToString());
+        var accountSelect = page.GetByLabel("Finans hesabı", new() { Exact = true });
+        var selectAppearance = await accountSelect.EvaluateAsync<string>("el => getComputedStyle(el).appearance");
+        Assert.Contains(selectAppearance, new[] { "none", "base-select" });
+        var selectSpacing = await accountSelect.EvaluateAsync<double[]>("""
+        el => {
+            const arrow = el.parentElement.querySelector('.ui-select-chevron').getBoundingClientRect();
+            const select = el.getBoundingClientRect();
+            return [parseFloat(getComputedStyle(el).paddingRight), select.right - arrow.right, arrow.width, select.height];
+        }
+        """);
+        Assert.True(selectSpacing[0] >= 40 && selectSpacing[1] >= 8 && selectSpacing[2] >= 24 && selectSpacing[3] >= 44);
+        if (Environment.GetEnvironmentVariable("DERNEK_TEST_CAPTURE_UI") == "1" && selectAppearance == "base-select")
+        {
+            await accountSelect.ClickAsync();
+            await page.ScreenshotAsync(new() { Path = "/tmp/codex/dernek-select-open.png" });
+            await accountSelect.PressAsync("Escape");
+        }
+        await accountSelect.SelectOptionAsync(account.Id.ToString());
         await page.GetByRole(AriaRole.Button, new() { Name = "Yeni Belge Yükle", Exact = true }).ClickAsync();
         await page.GetByLabel("Belge başlığı", new() { Exact = true }).FillAsync($"Test ödeme belgesi {suffix}");
         await page.GetByLabel("Belge dosyası", new() { Exact = true }).SetInputFilesAsync(new FilePayload { Name = "test-proof.pdf", MimeType = "application/pdf", Buffer = System.Text.Encoding.UTF8.GetBytes("%PDF-1.4\nSynthetic test document\n%%EOF") });

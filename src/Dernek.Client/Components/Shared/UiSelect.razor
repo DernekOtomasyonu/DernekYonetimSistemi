@@ -1,11 +1,14 @@
-<div class="ui-field">
+<div class="ui-field ui-select-field">
     @if (!string.IsNullOrEmpty(Label)) { <label for="@InputId">@Label</label> }
-    <select id="@InputId" aria-label="@Label" name="@Name" @bind:get="Value" @bind:set="OnChange" disabled="@Disabled" required="@Required">
-        @foreach (var item in Items)
-        {
-            <option value="@item.Value">@item.Text</option>
-        }
-    </select>
+    <div class="ui-select-control">
+        <select id="@InputId" aria-label="@Label" name="@Name" @bind:get="Value" @bind:set="OnChange" disabled="@Disabled" required="@Required">
+            @foreach (var item in Items)
+            {
+                <option value="@item.Value">@item.Text</option>
+            }
+        </select>
+        <span class="ui-select-chevron" aria-hidden="true"><UiIcon Name="expand_more" /></span>
+    </div>
     @if (!string.IsNullOrEmpty(HelperText)) { <div class="help">@HelperText</div> }
 </div>
 

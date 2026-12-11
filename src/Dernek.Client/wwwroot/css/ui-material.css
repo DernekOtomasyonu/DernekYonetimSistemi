@@ -760,7 +760,7 @@ html.ui-dark .record-form-dialog .ui-dialog-head{background:#1565c0}
 .record-form-span{grid-column:1/-1;min-width:0}
 .record-form-section .ui-field{min-width:0;margin:0}
 .record-form-section .ui-field label{font-size:.8rem;font-weight:550;margin-bottom:7px}
-.record-form-section .ui-field label:has(+ :is(input,select,textarea)[required])::after{content:" *";color:var(--ui-error)}
+.record-form-section .ui-field label:has(+ :is(input,select,textarea)[required])::after,.record-form-section .ui-select-field label:has(+ .ui-select-control select[required])::after{content:" *";color:var(--ui-error)}
 .record-form-section .ui-field input,.record-form-section .ui-field select,.record-form-section .ui-field textarea{min-height:42px;padding:9px 12px;font-size:.875rem;border-radius:7px}
 .record-form-section .ui-field .help{font-size:.72rem}
 .record-form-section .ui-field textarea{resize:vertical;min-height:64px}
@@ -862,3 +862,31 @@ html.ui-dark .record-form-dialog .ui-dialog-head{background:#1565c0}
 .form-inline-notice>div>span{color:var(--ui-text2);font-size:.76rem}
 .form-inline-notice>.ui-btn{flex:none;background:var(--ui-surface);white-space:nowrap}
 @media(max-width:40rem){.evidence-picker-row{grid-template-columns:minmax(0,1fr);gap:8px}.evidence-picker-row>.ui-btn{justify-self:start;min-height:36px}.payment-review-summary{grid-template-columns:auto minmax(0,1fr);padding:12px;gap:10px}.payment-review-amount{grid-column:2;text-align:left}.payment-review-amount>strong{font-size:1.25rem}.payment-details-grid{grid-template-columns:minmax(0,1fr)}.form-inline-notice{flex-wrap:wrap}.form-inline-notice>.ui-btn{margin-left:32px}.record-form-dialog .ui-dialog-body{padding:14px 12px}.record-form-dialog .ui-dialog-foot{padding:12px;gap:8px}.payment-review-dialog .ui-dialog-foot .ui-btn--primary{flex:1 1 auto}.payment-review-dialog .ui-dialog-foot .ui-btn:not(.ui-btn--primary){flex:0 0 auto}}
+
+/* Select controls retain native keyboard, touch and screen-reader behavior with an authored visual shell. */
+.ui-select-control{position:relative;min-width:0;width:100%}
+.ui-select-control select{appearance:none;-webkit-appearance:none;display:block;width:100%;min-width:0;min-height:44px;padding:10px 2.85rem 10px 13px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-surface);color:var(--ui-text);font-family:inherit;font-size:.9rem;font-weight:450;line-height:1.4;cursor:pointer;text-overflow:ellipsis;outline:none;transition:border-color .15s,box-shadow .15s,background-color .15s}
+.ui-select-chevron{pointer-events:none;position:absolute;right:11px;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:26px;height:26px;border-radius:5px;color:var(--ui-text2);background:var(--ui-surface2)}
+.ui-select-chevron>.material-symbols-outlined{font-size:20px;line-height:1}
+.ui-select-control select:hover:not(:disabled){border-color:color-mix(in srgb,var(--ui-primary) 45%,var(--ui-border))}
+.ui-select-control select:focus{border-color:var(--ui-primary);box-shadow:0 0 0 2px var(--ui-focus);background:var(--ui-surface)}
+.ui-select-control:focus-within .ui-select-chevron{color:var(--ui-primary);background:var(--ui-primary-light)}
+.ui-select-control select:disabled{cursor:not-allowed;background:var(--ui-surface2);color:var(--ui-text2);opacity:.75}
+.ui-select-control:has(select:disabled) .ui-select-chevron{opacity:.55}
+.ui-select-control select:has(option[value=""]:checked){color:var(--ui-text2);font-weight:400}
+.record-form-section .ui-select-control select{min-height:44px;padding:10px 2.85rem 10px 13px;border-radius:8px}
+.ui-grid-filters .ui-select-control{width:auto;min-width:0}
+.ui-grid-filters .ui-select-control select{width:auto;min-height:2.1rem;padding:.35rem 2.2rem .35rem .55rem;font-size:.83rem}
+.ui-grid-filters .ui-select-chevron{width:20px;height:20px;right:6px}
+.ui-grid-filters .ui-select-chevron>.material-symbols-outlined{font-size:16px}
+@supports (appearance:base-select) and selector(::picker(select)){
+  .ui-select-control select,.ui-select-control select::picker(select){appearance:base-select}
+  .ui-select-control select::picker-icon{display:none}
+  .ui-select-control select::picker(select){margin-block-start:5px;padding:5px;max-height:min(20rem,55dvh);overflow:auto;border:1px solid var(--ui-border);border-radius:10px;background:var(--ui-surface);color:var(--ui-text);box-shadow:var(--ui-shadow-dialog);font-family:var(--ui-font-body);font-size:.875rem;overscroll-behavior:contain}
+  .ui-select-control select option{display:flex;align-items:center;gap:8px;min-height:38px;padding:8px 12px;border-radius:6px;color:var(--ui-text);white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+  .ui-select-control select option:hover,.ui-select-control select option:focus-visible{background:var(--ui-surface2)}
+  .ui-select-control select option:checked{background:var(--ui-primary-light);color:var(--ui-primary);font-weight:600}
+  .ui-select-control select option::checkmark{color:var(--ui-primary)}
+  .ui-select-control:has(select:open) .ui-select-chevron>.material-symbols-outlined{transform:rotate(180deg)}
+}
+@media(prefers-reduced-motion:reduce){.ui-select-control select{transition:none}}
