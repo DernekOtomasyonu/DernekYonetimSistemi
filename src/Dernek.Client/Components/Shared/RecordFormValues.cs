@@ -22,6 +22,10 @@ public static class RecordFormValues
         return DateTime.SpecifyKind(date.Date, DateTimeKind.Utc);
     }
 
+    public static Guid RequiredGuid(string? value, string label, bool english = false)
+        => Guid.TryParse(value, out var id) && id != Guid.Empty
+            ? id : throw new InvalidOperationException(english ? $"Select a valid {label}." : $"{label} seçiniz.");
+
     public static int PositiveInt(string value, string label)
         => int.TryParse(value, out var number) && number > 0 ? number : throw new InvalidOperationException($"{label} 0'dan büyük olmalıdır.");
 }

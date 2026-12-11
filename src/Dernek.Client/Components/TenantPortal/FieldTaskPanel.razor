@@ -141,7 +141,7 @@ else { <UiAlert Text="@_error" IsError="true" /> }
     private Task Apply(FieldTaskState state) => Run(async () => {
         var task=_selected!;
         Guid? grant=state==FieldTaskState.Assigned?Guid.Parse(_person):null;
-        Guid? evidence=state is FieldTaskState.Approved or FieldTaskState.NeedsCorrection?Guid.Parse(_document):null;
+        Guid? evidence=state is FieldTaskState.Approved or FieldTaskState.NeedsCorrection?RecordFormValues.RequiredGuid(_document, "Arşiv belgesi"):null;
         await Tasks.ManageAsync(task.Id,new(_editCommand,task.Revision,state,grant,evidence,_note));
         _tasks=await Tasks.ListAsync(OperationId);_selected=null;
     });

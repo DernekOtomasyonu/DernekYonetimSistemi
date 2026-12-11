@@ -50,9 +50,9 @@
     private void OpenField(RegulatoryFormField f){Open("field");_field=f;_value=f.Value??"";_evidence=f.EvidenceDocumentId?.ToString()??"";}
     private async Task SaveAsync(){if(_saving)return;_saving=true;try{
         if(_mode=="create")await Service.CreateAsync(Enum.Parse<RegulatoryFormKind>(_kind),int.Parse(_year),_reference);
-        else if(_mode=="field"&&_field!=null)await Service.SetManualFieldAsync(_field.Id,_value,Guid.Parse(_evidence));
-        else if(_mode=="review"&&_selected!=null)await Service.ReviewAsync(_selected.Id,Guid.Parse(_evidence));
-        else if(_mode=="submission"&&_selected!=null)await Service.RecordSubmissionAsync(_selected.Id,_reference,DateTime.Parse(_date),Guid.Parse(_evidence));
+        else if(_mode=="field"&&_field!=null)await Service.SetManualFieldAsync(_field.Id,_value,RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"));
+        else if(_mode=="review"&&_selected!=null)await Service.ReviewAsync(_selected.Id,RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"));
+        else if(_mode=="submission"&&_selected!=null)await Service.RecordSubmissionAsync(_selected.Id,_reference,DateTime.Parse(_date),RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"));
         _open=false;_message="Kayıt tamamlandı.";await ReloadAsync();
     }catch(Exception ex){_error=ex.Message;}finally{_saving=false;}}
 }

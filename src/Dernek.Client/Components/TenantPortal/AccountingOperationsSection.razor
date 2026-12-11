@@ -94,10 +94,10 @@ else
     private async Task SaveAsync()
     {
         if(_saving)return; _saving=true;
-        try { if(_mode=="mapping") await Service.ConfigurePostingAccountAsync(Enum.Parse<PostingPurpose>(_purpose),_code,_name,Guid.Parse(_evidence));
+        try { if(_mode=="mapping") await Service.ConfigurePostingAccountAsync(Enum.Parse<PostingPurpose>(_purpose),_code,_name,RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"));
             else if(_mode=="period") await Service.OpenPeriodAsync(int.Parse(_year));
-            else if(_mode=="close") await Service.ClosePeriodAsync(int.Parse(_year),Guid.Parse(_evidence));
-            else if(_mode=="import") await Service.ImportStatementAsync(Guid.Parse(_account),Guid.Parse(_evidence),DateTime.Parse(_start),DateTime.Parse(_end),decimal.Parse(_opening,System.Globalization.CultureInfo.GetCultureInfo("tr-TR")),decimal.Parse(_closing,System.Globalization.CultureInfo.GetCultureInfo("tr-TR")),_csv);
+            else if(_mode=="close") await Service.ClosePeriodAsync(int.Parse(_year),RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"));
+            else if(_mode=="import") await Service.ImportStatementAsync(Guid.Parse(_account),RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"),DateTime.Parse(_start),DateTime.Parse(_end),decimal.Parse(_opening,System.Globalization.CultureInfo.GetCultureInfo("tr-TR")),decimal.Parse(_closing,System.Globalization.CultureInfo.GetCultureInfo("tr-TR")),_csv);
             else if(_line!=null) await Service.MatchAsync(_line.Id,Guid.Parse(_movement));
             _open=false; _message="İşlem kaydedildi."; await ReloadAsync(); } catch(Exception ex){_error=ex.Message;} finally{_saving=false;}
     }

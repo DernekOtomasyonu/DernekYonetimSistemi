@@ -114,7 +114,7 @@
     }
     private async Task SaveExpenseAsync()
     {
-        try { await FinanceService.CreateExpenseAsync(_expenseDescription, RecordFormValues.Money(_expenseAmount, "Tutar"), EnumSelect.Parse<CurrencyCode>(_expenseCurrency), Guid.TryParse(_project, out var project) ? project : null, Guid.Parse(_expenseEvidence)); _expenseOpen = false; _message = "Gider kaydedildi, bağımsız onay bekliyor."; await ReloadAsync(); }
+        try { await FinanceService.CreateExpenseAsync(_expenseDescription, RecordFormValues.Money(_expenseAmount, "Tutar"), EnumSelect.Parse<CurrencyCode>(_expenseCurrency), Guid.TryParse(_project, out var project) ? project : null, RecordFormValues.RequiredGuid(_expenseEvidence, "Harcama belgesi")); _expenseOpen = false; _message = "Gider kaydedildi, bağımsız onay bekliyor."; await ReloadAsync(); }
         catch (Exception ex) { _error = ex.Message; }
     }
     private CashflowEntry? _approval;

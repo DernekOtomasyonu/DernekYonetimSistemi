@@ -21,16 +21,24 @@
     </RowTemplate>
 </UiGrid>
 
-<RecordFormDialog Visible="@_approval.HasValue" Title="Yardım Ödeme İncelemesi" Icon="payments" SaveLabel="Finansa Gönder" OnClose="() => _approval = null" OnSave="ApproveAsync" Error="@_error">
+<RecordFormDialog Visible="@_approval.HasValue" Title="Yardım Ödeme İncelemesi" Icon="payments" SaveLabel="Finansa Gönder" OnClose="CloseApproval" OnSave="ApproveAsync" Error="@_error" Saving="@_saving">
     <UiEvidencePicker Label="Arşivdeki yardım belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
-    <small>Belge arşivinden yüklenen kanıt ile ödeme incelemesi açılır. Finans teyidi olmadan ödendi sayılmaz.</small>
+    <small>Mevcut yardım belgesini seçin veya Yeni Belge Yükle ile ekleyin. Finans teyidi olmadan ödendi sayılmaz.</small>
 </RecordFormDialog>
 @code {
     private Guid? _approval;
+    private bool _saving;
     private string _evidence = "";
     private List<ComplianceService.EvidenceInfo> _files = [];
     private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_files.Select(f => new UiSelect.SelectItem(f.Id.ToString(), f.Title)));
-    private async Task OpenApprovalAsync(Guid id) { try { _files = await Compliance.ListEvidenceAsync(); _approval = id; _evidence = ""; } catch (Exception ex) { _error = ex.Message; } }
+    private async Task OpenApprovalAsync(Guid id)
+    {
+        _error = _message = _evidence = "";
+        try { _files = await Compliance.ListEvidenceAsync(); _approval = id; }
+        catch (UnauthorizedAccessException) { _error = "Belge arşivine erişim yetkiniz bulunmuyor."; }
+        catch (Exception) { _error = "Yardım belgeleri yüklenemedi."; }
+    }
+    private void CloseApproval() { if (!_saving) { _approval = null; _error = ""; } }
 
     [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
     private List<CashAid> _items = [];
@@ -39,5 +47,26 @@
 
     protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
     private async Task ReloadAsync() { _error = ""; try { _items = await AidService.ListCashAidsAsync(); } catch (Exception ex) { _error = ex.Message; } }
-    private async Task ApproveAsync() { try { if (_approval is Guid id) await AidService.ApproveCashAidAsync(id, Guid.Parse(_evidence)); _approval = null; _message = "Yardım finans incelemesine gönderildi."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task ApproveAsync()
+    {
+        if (_approval is not Guid id || _saving) return;
+        _error = "";
+        if (!Guid.TryParse(_evidence, out var documentId) || documentId == Guid.Empty)
+        {
+            _error = "Yardım belgesi seçiniz veya yeni belge yükleyiniz.";
+            return;
+        }
+        _saving = true;
+        try
+        {
+            await AidService.ApproveCashAidAsync(id, documentId);
+            _approval = null;
+            _message = "Yardım finans incelemesine gönderildi.";
+            await ReloadAsync();
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (UnauthorizedAccessException) { _error = "Yardım ödeme incelemesi için yetkiniz bulunmuyor."; }
+        catch (Exception) { _error = "Yardım finans incelemesine gönderilemedi. Lütfen tekrar deneyiniz."; }
+        finally { _saving = false; }
+    }
 }

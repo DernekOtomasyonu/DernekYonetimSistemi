@@ -170,7 +170,7 @@
         var order=_detail.Order;
         try{
             if(_action=="payment")await Orders.RecordPaymentAsync(order.Id,new(_command,order.Revision,RecordFormValues.Money(_amount,L("Tutar","Amount")),order.Currency,Enum.Parse<DonationChannel>(_channel)));
-            else if(_action=="refund")await Orders.RequestRefundAsync(order.Id,new(_command,order.Revision,Guid.Parse(_refundPayment),RecordFormValues.Money(_amount,L("Tutar","Amount")),_reason,Guid.Parse(_evidence)));
+            else if(_action=="refund")await Orders.RequestRefundAsync(order.Id,new(_command,order.Revision,Guid.Parse(_refundPayment),RecordFormValues.Money(_amount,L("Tutar","Amount")),_reason,RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi")));
             else if(_action=="cancelRefund")await Orders.CancelRefundAsync(order.Id,_cancelRefundId,new(order.Revision,_reason));
             else await Orders.CancelAsync(order.Id,new(order.Revision,_reason));
             _action="";await ReloadAsync();_detail=await Orders.GetAsync(order.Id);await Changed.InvokeAsync();_message=L("İşlem kaydedildi.","Record saved.");

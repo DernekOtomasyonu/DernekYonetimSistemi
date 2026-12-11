@@ -86,7 +86,7 @@
         _document=_evidence.FirstOrDefault()?.Value??""; _inviteCommand=Guid.NewGuid(); _selected=team;
     });
     private Task Invite() => Run(async () => {
-        _invite=await Service.InviteAsync(new(_inviteCommand,_selected!.Id,Guid.Parse(_person),long.Parse(_telegram),Guid.Parse(_document),_lead));
+        _invite=await Service.InviteAsync(new(_inviteCommand,_selected!.Id,Guid.Parse(_person),long.Parse(_telegram),RecordFormValues.RequiredGuid(_document, "Arşiv belgesi"),_lead));
         _grants=await Service.GrantsAsync(_selected.Id); _inviteCommand=Guid.NewGuid();
     });
     private Task Revoke(StaffGrantRow row) => Run(async () => {

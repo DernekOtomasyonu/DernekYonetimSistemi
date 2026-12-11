@@ -150,6 +150,47 @@ public sealed class CampaignBrowserTests
     }
 
     [LocalBrowserFact]
+    public async Task CashAidReviewRequiresDocumentAndAcceptsInlineUpload()
+    {
+        var url = new Uri(Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_URL")!);
+        Assert.True(url.IsLoopback && url.Scheme == "http");
+        var connection = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_DB");
+        Assert.False(string.IsNullOrWhiteSpace(connection));
+        await using var db = new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseNpgsql(connection!).Options, new TenantContext());
+        Assert.StartsWith("dernek_codex_test_", db.Database.GetDbConnection().Database, StringComparison.OrdinalIgnoreCase);
+        var tenant = await db.Tenants.SingleAsync(x => x.Slug == "dernekotomasyonu");
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var aid = new CashAid { TenantId = tenant.Id, Code = $"AID-{suffix}", BeneficiaryName = $"Test yardım {suffix}", HouseholdSize = 2, City = "Test", Country = "Türkiye", AmountTry = 100, Status = CashAidStatus.PendingApproval };
+        db.Add(aid); await db.SaveChangesAsync();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_EXECUTABLE") });
+        await using var context = await browser.NewContextAsync(new() { Locale = "tr-TR", ViewportSize = new() { Width = 1280, Height = 800 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(url, "/association/login").AbsoluteUri);
+        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.WaitForURLAsync("**/association");
+        await page.GotoAsync(new Uri(url, "/association/modules/cash-aid").AbsoluteUri);
+        var row = page.GetByRole(AriaRole.Row).Filter(new() { HasText = aid.BeneficiaryName });
+        await row.GetByRole(AriaRole.Button, new() { Name = "Ödeme İncelemesi", Exact = true }).ClickAsync();
+        var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Yardım Ödeme İncelemesi" });
+        await Assertions.Expect(dialog).ToBeVisibleAsync();
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Finansa Gönder", Exact = true }).ClickAsync();
+        await Assertions.Expect(dialog.GetByText("Yardım belgesi seçiniz veya yeni belge yükleyiniz.", new() { Exact = true })).ToBeVisibleAsync();
+        Assert.False(await db.CashflowEntries.AnyAsync(x => x.CashAidId == aid.Id));
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Yeni Belge Yükle", Exact = true }).ClickAsync();
+        await dialog.GetByLabel("Belge başlığı", new() { Exact = true }).FillAsync($"Test yardım belgesi {suffix}");
+        await dialog.GetByLabel("Belge dosyası", new() { Exact = true }).SetInputFilesAsync(new FilePayload { Name = "aid-proof.pdf", MimeType = "application/pdf", Buffer = System.Text.Encoding.UTF8.GetBytes("%PDF-1.4\nSynthetic test document\n%%EOF") });
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Arşive Ekle", Exact = true }).ClickAsync();
+        await Assertions.Expect(dialog.GetByLabel("Arşivdeki yardım belgesi")).Not.ToHaveValueAsync("");
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Finansa Gönder", Exact = true }).ClickAsync();
+        await Assertions.Expect(dialog).Not.ToBeVisibleAsync();
+        var payment = await db.CashflowEntries.AsNoTracking().SingleAsync(x => x.CashAidId == aid.Id);
+        Assert.Equal(MovementStatus.Pending, payment.Status);
+        Assert.NotNull(payment.EvidenceDocumentId);
+        Assert.Equal(CashAidStatus.UnderReview, (await db.CashAids.AsNoTracking().SingleAsync(x => x.Id == aid.Id)).Status);
+    }
+
+    [LocalBrowserFact]
     public async Task MobileEnglishDonorRegistration()
     {
         var url=new Uri(Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_URL")!);

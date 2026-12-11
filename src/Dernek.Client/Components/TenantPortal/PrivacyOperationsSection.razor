@@ -72,7 +72,7 @@ else
     private void OpenRequest(PrivacyRequest r){Open(r.Status==PrivacyRequestStatus.Received?"verify":"reply");_request=r;}
     private void OpenCase(DisposalCase c){Open(c.Status==DisposalStatus.Pending?"review":"execute");_case=c;}
     private async Task SaveAsync(){if(_saving)return;_saving=true;try{
-        Guid? person=_person.Length>1?Guid.Parse(_person[1..]):null; Guid doc=_mode=="execute"?Guid.Empty:Guid.Parse(_evidence);
+        Guid? person=_person.Length>1?Guid.Parse(_person[1..]):null; Guid doc=_mode=="execute"?Guid.Empty:RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi");
         if(_mode=="request")await Service.CreateRequestAsync(Enum.Parse<PrivacyRequestKind>(_kind),_person.StartsWith("m")?person:null,_person.StartsWith("d")?person:null,_external,_notes,DateTime.Parse(_date),doc);
         else if(_mode=="verify"&&_request!=null)await Service.VerifyRequestAsync(_request.Id,doc);
         else if(_mode=="reply"&&_request!=null)await Service.ReplyAsync(_request.Id,_approve,_notes,_method,DateTime.Parse(_date),doc);

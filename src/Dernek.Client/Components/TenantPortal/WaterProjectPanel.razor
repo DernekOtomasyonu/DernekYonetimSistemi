@@ -74,5 +74,5 @@
     private Task AddStage()=>Run(async()=>{var p=_selected!.Project;var due=DateTime.SpecifyKind(DateOnly.ParseExact(_due,"yyyy-MM-dd").ToDateTime(TimeOnly.MinValue),DateTimeKind.Utc);
         await Service.StageAsync(p.Id,new(_stageCommand,p.Revision,_stageName,int.Parse(_weight),due,Guid.TryParse(_prerequisite,out var pre)?pre:null));_stageCommand=Guid.NewGuid();await Refresh(p.Id);});
     private Task Decide()=>Run(async()=>{var p=_selected!.Project;var target=p.Status switch{WaterProjectStatus.Draft=>WaterProjectStatus.Approved,WaterProjectStatus.Approved=>WaterProjectStatus.Delivered,_=>WaterProjectStatus.Closed};
-        await Service.DecideAsync(p.Id,new(p.Revision,Guid.Parse(_document),target,_note));await Refresh(p.Id);});
+        await Service.DecideAsync(p.Id,new(p.Revision,RecordFormValues.RequiredGuid(_document, "Arşiv belgesi"),target,_note));await Refresh(p.Id);});
 }

@@ -41,7 +41,7 @@
         if (_member is null) return;
         try
         {
-            var doc = Guid.Parse(_evidence); var date = DateTime.Parse(_date);
+            var doc = RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"); var date = DateTime.Parse(_date);
             if (_mode == "decision") await Members.DecideApplicationAsync(_member.Id, _accept, _number, date, doc, _reason);
             else if (_mode == "termination") await Members.TerminateMembershipAsync(_member.Id, date, _reason, doc);
             else await Members.RecordMembershipNoticeAsync(_member.Id, date, doc);

@@ -59,8 +59,8 @@
     private void Open(string mode) { _mode = mode; _title = _location = _description = _number = _evidence = _attendance = _error = ""; _date = _invitation = DateTime.Today.ToString("yyyy-MM-dd"); _adopted = false; _open = true; }
     private async Task SaveAsync()
     {
-        try { var doc = Guid.Parse(_evidence); if (_mode == "schedule") await Service.ScheduleMeetingAsync(Enum.Parse<GovernanceMeetingKind>(_kind), _title, DateTime.Parse(_date), DateTime.Parse(_invitation), _location, _description, int.Parse(_eligible), int.Parse(_quorum), doc);
-            else if (_selected is { } m) { if (_mode == "minutes") await Service.RecordMeetingMinutesAsync(m.Id, int.Parse(_attendees), _chair, Guid.Parse(_attendance), doc); else if (_mode == "decision") await Service.RecordDecisionAsync(m.Id, _number, _description, int.Parse(_yes), int.Parse(_no), int.Parse(_abstain), _adopted, doc); else await Service.RecordMeetingNoticeAsync(m.Id, DateTime.Parse(_date), doc); }
+        try { var doc = RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"); if (_mode == "schedule") await Service.ScheduleMeetingAsync(Enum.Parse<GovernanceMeetingKind>(_kind), _title, DateTime.Parse(_date), DateTime.Parse(_invitation), _location, _description, int.Parse(_eligible), int.Parse(_quorum), doc);
+            else if (_selected is { } m) { if (_mode == "minutes") await Service.RecordMeetingMinutesAsync(m.Id, int.Parse(_attendees), _chair, RecordFormValues.RequiredGuid(_attendance, "Hazirun belgesi"), doc); else if (_mode == "decision") await Service.RecordDecisionAsync(m.Id, _number, _description, int.Parse(_yes), int.Parse(_no), int.Parse(_abstain), _adopted, doc); else await Service.RecordMeetingNoticeAsync(m.Id, DateTime.Parse(_date), doc); }
             _open = false; _message = "Kurumsal kayıt tamamlandı."; await ReloadAsync(); }
         catch (Exception ex) { _error = ex.Message; }
     }

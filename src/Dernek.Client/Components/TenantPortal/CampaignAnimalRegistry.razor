@@ -147,7 +147,7 @@
         else _groupAnimals.Remove(id);
     }
     private Task SubmitApproval(CampaignAnimal animal) => RegistryAction(async () =>
-        await AnimalRegistry.ApproveAsync(animal.Id, new(animal.Revision, Guid.Parse(_approvalEvidence))));
+        await AnimalRegistry.ApproveAsync(animal.Id, new(animal.Revision, RecordFormValues.RequiredGuid(_approvalEvidence, "İnceleme belgesi"))));
     private Task SubmitGroupApproval(CampaignAnimalGroup group) => RegistryAction(async () =>
         await AnimalRegistry.ApproveGroupAsync(group.Id, group.Revision));
     private Task CreateGroup() => RegistryAction(async () =>

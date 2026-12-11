@@ -62,8 +62,8 @@
     private void OpenAuthority() { _collector = _decision = _evidence = _error = ""; _authorityOpen = true; }
     private void OpenReceipt() { _number = _authority = _evidence = _error = ""; _selected.Clear(); _receiptOpen = true; }
     private void Toggle(Guid id, bool value) { if (value) _selected.Add(id); else _selected.Remove(id); }
-    private async Task SaveAuthorityAsync() { try { await Service.GrantAuthorityAsync(Guid.Parse(_collector), _decision, DateTime.Parse(_start), DateTime.Parse(_end), Guid.Parse(_evidence)); _authorityOpen = false; _message = "Yetki kaydı oluşturuldu."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
-    private async Task SaveReceiptAsync() { try { await Service.RecordReceiptAsync(Guid.Parse(_authority), Guid.Parse(_evidence), _number, DateTime.Parse(_issue), _selected); _receiptOpen = false; _message = "Harici belge ilişkilendirildi."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SaveAuthorityAsync() { try { await Service.GrantAuthorityAsync(Guid.Parse(_collector), _decision, DateTime.Parse(_start), DateTime.Parse(_end), RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi")); _authorityOpen = false; _message = "Yetki kaydı oluşturuldu."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SaveReceiptAsync() { try { await Service.RecordReceiptAsync(Guid.Parse(_authority), RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"), _number, DateTime.Parse(_issue), _selected); _receiptOpen = false; _message = "Harici belge ilişkilendirildi."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
     private async Task RevokeAsync(Guid id) { try { await Service.RevokeAuthorityAsync(id); _message = "Yetki sona erdirildi."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
     private async Task ShowLinesAsync(ExternalReceipt receipt) { try { _lines = await Service.ReceiptLinesAsync(receipt.Id); _shown = receipt; } catch (Exception ex) { _error = ex.Message; } }
 }

@@ -317,7 +317,7 @@
     }
     private async Task SubmitReviewAsync(){
         if(_busy||_selected is null)return;_busy=true;_error="";
-        try{var review=new CampaignOperationReview(_selected.Revision,Guid.Parse(_evidence),_reason);if(_closing)await Operations.CloseAsync(_selected.Id,review);else await Operations.ApproveAsync(_selected.Id,review);
+        try{var review=new CampaignOperationReview(_selected.Revision,RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi"),_reason);if(_closing)await Operations.CloseAsync(_selected.Id,review);else await Operations.ApproveAsync(_selected.Id,review);
             Dismiss();_message=L("Kampanya durumu güncellendi.","Campaign status updated.");await ReloadAsync();await Changed.InvokeAsync();
         }catch(InvalidOperationException ex){_error=English? "The record was rejected. Check the input, permissions and current status.":ex.Message;}catch(Exception){_error=L("İşlem tamamlanamadı. Belge ve yetkinizi kontrol ediniz.","Could not complete the action. Check evidence and permissions.");}finally{_busy=false;}
     }
