@@ -64,12 +64,10 @@ public sealed class CampaignBrowserTests
         await using var db = new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseNpgsql(database!).Options, tenantContext);
         Assert.StartsWith("dernek_codex_test_", db.Database.GetDbConnection().Database, StringComparison.OrdinalIgnoreCase);
         var tenant = await db.Tenants.SingleAsync(x => x.Slug == "dernekotomasyonu");
-        var user = await db.Users.SingleAsync(x => x.TenantId == tenant.Id && x.Role == UserRole.TenantAdmin && x.Email == "kerem.basar@dernekotomasyonu.org.tr");
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var member = new Member { TenantId = tenant.Id, Code = $"DUE-{suffix}", FullName = $"Test aidat {suffix}", JoinedDate = DateTime.UtcNow, AnnualDuesAmount = 1200, Currency = CurrencyCode.TRY, DuesStatus = DuesStatus.Overdue, MembershipStatus = MembershipStatus.Active };
         var account = new FinanceAccount { TenantId = tenant.Id, Code = $"ACC-{suffix}", Name = $"Test kasa {suffix}", Currency = CurrencyCode.TRY, Kind = FinanceAccountKind.Cash };
-        var evidence = new EvidenceDocument { TenantId = tenant.Id, Code = $"DOC-{suffix}", Title = $"Test ödeme belgesi {suffix}", UploadedByUserId = user.Id };
-        db.AddRange(member, account, evidence);
+        db.AddRange(member, account);
         await db.SaveChangesAsync();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_EXECUTABLE") });
@@ -88,13 +86,67 @@ public sealed class CampaignBrowserTests
         await Assertions.Expect(page).ToHaveTitleAsync("Aidat & Nakit Akışı | DernekOtomasyonu");
         await Assertions.Expect(page.GetByText("Ödeme Mutabakatı", new() { Exact = true })).ToBeVisibleAsync();
         await page.GetByLabel("Finans hesabı", new() { Exact = true }).SelectOptionAsync(account.Id.ToString());
-        await page.GetByLabel("Arşivdeki ödeme belgesi", new() { Exact = true }).SelectOptionAsync(evidence.Id.ToString());
+        await page.GetByRole(AriaRole.Button, new() { Name = "Yeni Belge Yükle", Exact = true }).ClickAsync();
+        await page.GetByLabel("Belge başlığı", new() { Exact = true }).FillAsync($"Test ödeme belgesi {suffix}");
+        await page.GetByLabel("Belge dosyası", new() { Exact = true }).SetInputFilesAsync(new FilePayload { Name = "test-proof.pdf", MimeType = "application/pdf", Buffer = System.Text.Encoding.UTF8.GetBytes("%PDF-1.4\nSynthetic test document\n%%EOF") });
+        await page.GetByRole(AriaRole.Button, new() { Name = "Arşive Ekle", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByLabel("Arşivdeki ödeme belgesi", new() { Exact = true })).Not.ToHaveValueAsync("");
         await page.GetByLabel("Dekont / işlem referansı", new() { Exact = true }).FillAsync($"TEST-{suffix}");
         await page.GetByRole(AriaRole.Button, new() { Name = "Doğrulanmış Ödemeyi Onayla", Exact = true }).ClickAsync();
         await Assertions.Expect(page.GetByText("Ödeme mutabakatı kaydedildi.", new() { Exact = true })).ToBeVisibleAsync();
         db.ChangeTracker.Clear();
         Assert.Equal(DuesStatus.Paid, (await db.Members.SingleAsync(x => x.Id == member.Id)).DuesStatus);
         Assert.Single(await db.CashflowEntries.Where(x => x.MemberId == member.Id && x.Category == CashflowCategory.DuesIncome && x.Status == MovementStatus.Approved).ToListAsync());
+    }
+
+    [LocalBrowserFact]
+    public async Task InventoryReceiptAndDispatchShowActualStockMovements()
+    {
+        var url = new Uri(Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_URL")!);
+        Assert.True(url.IsLoopback && url.Scheme == "http");
+        var database = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_DB");
+        Assert.False(string.IsNullOrWhiteSpace(database));
+        var tenantContext = new TenantContext();
+        await using var db = new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseNpgsql(database!).Options, tenantContext);
+        Assert.StartsWith("dernek_codex_test_", db.Database.GetDbConnection().Database, StringComparison.OrdinalIgnoreCase);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_EXECUTABLE") });
+        await using var context = await browser.NewContextAsync(new() { Locale = "tr-TR", ViewportSize = new() { Width = 1280, Height = 800 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(url, "/association/login").AbsoluteUri);
+        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.WaitForURLAsync("**/association");
+        await page.GotoAsync(new Uri(url, "/association/modules/in-kind-aid").AbsoluteUri);
+        await Assertions.Expect(page.GetByText("Depo Stok Hareketleri", new() { Exact = true })).ToBeVisibleAsync();
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var name = $"Test stok {suffix}";
+        await page.GetByRole(AriaRole.Button, new() { Name = "Yeni Stok Girişi", Exact = true }).ClickAsync();
+        var intake = page.GetByRole(AriaRole.Dialog, new() { Name = "Ayni Yardım Stok Girişi" });
+        await Assertions.Expect(intake).ToBeVisibleAsync();
+        await intake.GetByLabel("Malzeme adı").FillAsync(name);
+        await intake.GetByLabel("Depo", new() { Exact = true }).FillAsync("Test depo");
+        await intake.GetByLabel("Miktar", new() { Exact = true }).FillAsync("20");
+        await intake.GetByLabel("Lot kodu").FillAsync($"LOT-{suffix}");
+        await intake.GetByLabel("Son kullanma / takip tarihi").FillAsync(DateTime.UtcNow.AddDays(30).ToString("yyyy-MM-dd"));
+        await intake.GetByRole(AriaRole.Button, new() { Name = "Kaydet", Exact = true }).ClickAsync();
+        var stockRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = name }).Filter(new() { Has = page.GetByRole(AriaRole.Button, new() { Name = "Sevk Et", Exact = true }) });
+        await Assertions.Expect(stockRow).ToBeVisibleAsync();
+        await stockRow.GetByRole(AriaRole.Button, new() { Name = "Sevk Et", Exact = true }).ClickAsync();
+        var dispatch = page.GetByRole(AriaRole.Dialog, new() { Name = "Stok Sevkiyatı" });
+        await Assertions.Expect(dispatch).ToBeVisibleAsync();
+        await dispatch.GetByLabel("Sevk Miktarı").FillAsync("21");
+        await dispatch.GetByLabel("Sevk hedefi / teslim alan").FillAsync("Test teslim");
+        await dispatch.GetByRole(AriaRole.Button, new() { Name = "Sevkiyatı Çıkar", Exact = true }).ClickAsync();
+        await Assertions.Expect(dispatch.GetByText("Sevk edilebilir stok miktarını aşamazsınız.", new() { Exact = true })).ToBeVisibleAsync();
+        await dispatch.GetByLabel("Sevk Miktarı").FillAsync("5");
+        await dispatch.GetByRole(AriaRole.Button, new() { Name = "Sevkiyatı Çıkar", Exact = true }).ClickAsync();
+        await Assertions.Expect(dispatch).Not.ToBeVisibleAsync();
+        var movement = page.GetByRole(AriaRole.Row).Filter(new() { HasText = name }).Filter(new() { HasText = "Sevk çıkışı" });
+        await Assertions.Expect(movement).ToBeVisibleAsync();
+        await Assertions.Expect(movement.GetByText("Test teslim", new() { Exact = true })).ToBeVisibleAsync();
+        var stock = await db.InKindInventory.AsNoTracking().SingleAsync(x => x.ItemName == name);
+        Assert.Equal(15, stock.StockQty);
+        Assert.Equal(2, await db.InventoryMovements.CountAsync(x => x.InventoryId == stock.Id));
     }
 
     [LocalBrowserFact]

@@ -80,6 +80,20 @@ public static class GridSchemas
         Col<SocialAidTracking>("Miktar / Tutar", x => x.AmountTry, x => $"{x.QuantityOrAmountLabel} · {UiFormat.MoneyTry(x.AmountTry)}"),
         Col<SocialAidTracking>("Teslim", x => x.DeliveredDate, x => Date(x.DeliveredDate)), Col<SocialAidTracking>("Saha Görevlisi", x => x.Caseworker),
         Col<SocialAidTracking>("Kanıt", x => Label(x.ProofStatus)), Action<SocialAidTracking>());
+    public static string InventoryMovementLabel(InventoryMovementKind kind) => kind switch
+    {
+        InventoryMovementKind.OpeningBalance => "Başlangıç bakiyesi",
+        InventoryMovementKind.Receipt => "Stok girişi",
+        InventoryMovementKind.Dispatch => "Sevk çıkışı",
+        _ => "Bilinmiyor"
+    };
+    public static UiGridSchema<InventoryMovement> InventoryMovements { get; } = Entity(
+        Col<InventoryMovement>("Tarih", x => x.CreatedAtUtc, x => x.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")),
+        Col<InventoryMovement>("Malzeme / lot", x => x.ItemName, x => $"{x.ItemName} · {x.LotCode}"),
+        Col<InventoryMovement>("Depo", x => x.Warehouse), Col<InventoryMovement>("Hareket", x => InventoryMovementLabel(x.Kind)),
+        Num<InventoryMovement>("Miktar", x => x.Kind == InventoryMovementKind.Dispatch ? -x.Quantity : x.Quantity),
+        Num<InventoryMovement>("Önceki stok", x => x.PreviousStock), Num<InventoryMovement>("Kalan stok", x => x.RemainingStock),
+        Col<InventoryMovement>("Hedef", x => x.Destination));
     public static UiGridSchema<InKindInventory> Inventory { get; } = Entity(
         Col<InKindInventory>("Malzeme", x => x.ItemName, x => $"{x.ItemName} · {x.Unit}"), Col<InKindInventory>("Depo", x => x.Warehouse),
         Col<InKindInventory>("Kategori", x => Label(x.Category)), Num<InKindInventory>("Stok", x => x.StockQty), Num<InKindInventory>("Rezerve", x => x.ReservedQty),

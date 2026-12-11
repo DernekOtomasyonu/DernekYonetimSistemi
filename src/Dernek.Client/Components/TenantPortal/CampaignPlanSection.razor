@@ -42,7 +42,7 @@
         }
         @if (preview.Summary.Plan.Status == AllocationPlanStatus.Committed)
         {
-            <UiSelect Items="@EvidenceItems" Label="@L("Geri alma belgesi","Reversal evidence")" @bind-Value="_reversalEvidence" />
+            <UiEvidencePicker English="@English" Items="@EvidenceItems" Label="@L("Geri alma belgesi","Reversal evidence")" @bind-Value="_reversalEvidence" />
             <UiTextField Label="@L("Geri alma gerekçesi","Reason for reversal")" @bind-Value="_reversalReason" />
             <UiButton Disabled="@_busy" OnClick="RequestReversal">@L("Geri alma talebi oluştur","Request reversal")</UiButton>
         }

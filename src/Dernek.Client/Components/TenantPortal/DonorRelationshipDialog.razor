@@ -20,7 +20,7 @@
         {
             <UiSelect Label="@L("CRM kaydı","CRM record")" Items="@ContactItems" @bind-Value="_contact" Required="true" />
         }
-        <UiSelect Label="@L("Doğrulama / eşleştirme belgesi","Verification / matching evidence")" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+        <UiEvidencePicker English="@English" Label="@L("Doğrulama / eşleştirme belgesi","Verification / matching evidence")" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
     </RecordFormSection>
     <UiGrid English="@English" TItem="DonorAccessRow" Title="@L("Erişim Talepleri","Access requests")" Icon="verified_user" Items="@_data.Access" Schema="@AccessSchema">
         <RowTemplate Context="row">

@@ -89,7 +89,7 @@
         {
             <UiSelect Label="@L("Onaylı ödeme","Confirmed payment")" Items="@RefundPaymentItems" @bind-Value="_refundPayment" />
             <UiTextField Label="@L("İade tutarı","Refund amount")" Type="number" @bind-Value="_amount" Required="true" />
-            <UiSelect Label="@L("İade dayanağı","Refund evidence")" Items="@EvidenceItems" @bind-Value="_evidence" />
+            <UiEvidencePicker English="@English" Label="@L("İade dayanağı","Refund evidence")" Items="@EvidenceItems" @bind-Value="_evidence" />
             <UiTextField Label="@L("Gerekçe","Reason")" @bind-Value="_reason" Required="true" />
             <p>@L("Yalnız iade hazırlığıdır; ödeme yapılmaz. Ters kayıt için bağımsız mutabakat gerekir.","Preparation only; no transfer is made. Reversal requires independent reconciliation.")</p>
         }

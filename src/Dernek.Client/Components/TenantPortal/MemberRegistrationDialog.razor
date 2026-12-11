@@ -8,7 +8,7 @@
         @if (_pendingApplication)
         {
             <UiTextField Label="Başvuru tarihi" Required="true" Type="date" @bind-Value="_applicationDate" />
-            <UiSelect Label="Arşivdeki başvuru belgesi" Items="@ApplicationItems" Required="true" @bind-Value="_applicationDocument" />
+            <UiEvidencePicker Label="Arşivdeki başvuru belgesi" Items="@ApplicationItems" Required="true" @bind-Value="_applicationDocument" />
             <small>Başvurular aktif üye siciline yalnız kurul kararı ile aktarılır.</small>
         }
     </RecordFormSection>

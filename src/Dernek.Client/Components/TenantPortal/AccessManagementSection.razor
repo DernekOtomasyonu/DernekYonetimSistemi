@@ -14,7 +14,7 @@
         @if(_new){<UiTextField Label="Ad soyad" @bind-Value="_name" Required="true"/><UiTextField Label="E-posta" Type="email" @bind-Value="_email" Required="true"/><UiTextField Label="Başlangıç parolası" Type="password" @bind-Value="_password" Required="true"/>}
         <UiSwitch Label="Finans ve ödeme" @bind-Value="_finance"/><UiSwitch Label="Muhasebe ve banka mutabakatı" @bind-Value="_accounting"/><UiSwitch Label="Mevzuat ve kurumsal yönetim" @bind-Value="_compliance"/><UiSwitch Label="KVKK yönetimi" @bind-Value="_privacy"/><UiSwitch Label="Belge arşivi" @bind-Value="_archive"/><UiSwitch Label="Üyelik işlem süreçleri" @bind-Value="_membership"/><UiSwitch Label="Yetki yönetimi ve denetim" @bind-Value="_access"/>
         <UiSelect Label="Kurban sicili yönetim bölgesi" Items="@RegionOptions" @bind-Value="_region" />
-        <UiSelect Label="Hayvan sicili inceleme yetki belgesi" Items="@MandateOptions" @bind-Value="_mandate" />
+        <UiEvidencePicker Label="Hayvan sicili inceleme yetki belgesi" Items="@MandateOptions" @bind-Value="_mandate" />
     </RecordFormSection>
 </RecordFormDialog>
 @code{

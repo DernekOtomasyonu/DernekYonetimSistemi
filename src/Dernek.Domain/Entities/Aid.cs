@@ -69,6 +69,23 @@ public class InKindInventory : TenantEntity
     public InventoryStatus Status { get; set; } = InventoryStatus.Sufficient;
 }
 
+public enum InventoryMovementKind { OpeningBalance, Receipt, Dispatch }
+
+public sealed class InventoryMovement : TenantEntity
+{
+    public Guid InventoryId { get; set; }
+    public InventoryMovementKind Kind { get; set; }
+    public string ItemName { get; set; } = "";
+    public string Warehouse { get; set; } = "";
+    public string LotCode { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public int Quantity { get; set; }
+    public int PreviousStock { get; set; }
+    public int RemainingStock { get; set; }
+    public string Destination { get; set; } = "";
+    public Guid? ActorUserId { get; set; }
+}
+
 public class SustainableProgram : TenantEntity
 {
     public string Title { get; set; } = "";

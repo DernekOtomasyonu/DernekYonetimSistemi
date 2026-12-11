@@ -29,7 +29,7 @@
         else if(_mode=="field"){<UiRichTextEditor Label="@(_field?.Label??"Alan")" @bind-Value="_value" />}
         else if(_mode=="submission"){<UiTextField Label="Resmî gönderim referansı" @bind-Value="_reference" Required="true"/><UiTextField Label="Gönderim tarihi" Type="date" @bind-Value="_date"/>}
         else{<p>Resmî form ile hazırlık föyünü karşılaştırıp eksik ve eski hareketleri kontrol ediniz. Farklı yönetici incelemesi gerekir.</p>}
-        @if(_mode!="create"){<UiSelect Label="Arşivdeki dayanak belge" Items="@Files" @bind-Value="_evidence" Required="true"/>}
+        @if(_mode!="create"){<UiEvidencePicker Label="Arşivdeki dayanak belge" Items="@Files" @bind-Value="_evidence" Required="true"/>}
     </RecordFormSection>
 </RecordFormDialog>
 @code{

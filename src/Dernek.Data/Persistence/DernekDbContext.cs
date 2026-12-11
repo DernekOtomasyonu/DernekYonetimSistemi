@@ -79,6 +79,7 @@ public class DernekDbContext : DbContext
     public DbSet<SocialAidTracking> SocialAidTrackings => Set<SocialAidTracking>();
     public DbSet<CashAid> CashAids => Set<CashAid>();
     public DbSet<InKindInventory> InKindInventory => Set<InKindInventory>();
+    public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
     public DbSet<SustainableProgram> SustainablePrograms => Set<SustainableProgram>();
     public DbSet<ContentArticle> Articles => Set<ContentArticle>();
     public DbSet<DigitalChannelMetric> DigitalChannels => Set<DigitalChannelMetric>();
@@ -96,6 +97,15 @@ public class DernekDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(DernekDbContext).Assembly);
 
+        modelBuilder.Entity<InKindInventory>().HasAlternateKey(x => new { x.TenantId, x.Id });
+        modelBuilder.Entity<InventoryMovement>(b =>
+        {
+            b.HasOne<InKindInventory>().WithMany().HasForeignKey(x => new { x.TenantId, x.InventoryId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.InventoryId, x.CreatedAtUtc });
+            b.Property(x => x.Destination).HasMaxLength(200);
+            b.ToTable(t => t.HasCheckConstraint("CK_InventoryMovement_Amounts", "\"Quantity\" >= 0 AND \"PreviousStock\" >= 0 AND \"RemainingStock\" >= 0 AND ((\"Kind\" = 'Dispatch' AND \"Quantity\" > 0 AND \"PreviousStock\" - \"Quantity\" = \"RemainingStock\") OR (\"Kind\" IN ('OpeningBalance', 'Receipt') AND \"PreviousStock\" + \"Quantity\" = \"RemainingStock\"))"));
+        });
         modelBuilder.Entity<Member>().HasAlternateKey(x => new { x.TenantId, x.Id });
         modelBuilder.Entity<MemberProfileImage>(b =>
         {

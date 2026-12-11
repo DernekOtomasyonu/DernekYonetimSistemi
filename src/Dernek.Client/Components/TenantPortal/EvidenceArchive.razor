@@ -12,42 +12,30 @@
     <RowTemplate Context="d">
         <td><b>@d.Title</b><br /><small>@d.FileName</small></td>
         <td>@d.Code</td><td>@UiFormat.Date(d.CreatedAtUtc)</td><td>@((d.Size / 1024d).ToString("N1")) KB</td>
-        <td title="@d.Sha256">@d.Sha256[..12]…</td>
+        <td title="@d.Sha256">@(d.Sha256.Length > 12 ? d.Sha256[..12] + "…" : d.Sha256)</td>
         <td><UiButton Small="true" Variant="Text" Icon="download" OnClick="() => DownloadAsync(d.Id)">İndir</UiButton></td>
     </RowTemplate>
 </UiGrid>
-<RecordFormDialog Visible="@_open" Title="Belge Yükle" Icon="upload_file" SaveLabel="Arşive Ekle" Error="@_error" Saving="@_busy" OnClose="() => _open = false" OnSave="SaveAsync">
-    <RecordFormSection Title="Belge" Icon="description" Description="PDF, PNG veya JPEG; en fazla 5 MB. Yalnızca işleme amacı için gerekli belgeleri yükleyiniz.">
-        <UiTextField Label="Belge başlığı" Required="true" @bind-Value="_title" />
-        <InputFile OnChange="ReadAsync" accept="application/pdf,image/png,image/jpeg" disabled="@_busy" />
-        <small>@_fileName</small>
-    </RecordFormSection>
-</RecordFormDialog>
+<UiDialog Visible="@_open" Title="Belge Yükle" Icon="upload_file" OnClose="() => _open = false" ShowDefaultFooter="false">
+    <div class="evidence-archive-intro"><UiIcon Name="verified_user" /><div><b>Güvenli belge arşivi</b><p class="muted">Yalnızca işleme amacı için gerekli belgeleri yükleyiniz. Belge derneğinizin arşivine kaydedilir.</p></div></div>
+    <EvidenceUploadForm OnUploaded="UploadedAsync" OnCancel="() => _open = false" />
+</UiDialog>
 
 @code {
     private List<ComplianceService.EvidenceInfo> _items = [];
-    private string _error = "", _message = "", _title = "", _fileName = "", _query = "";
-    private byte[]? _data;
-    private bool _open, _busy;
+    private string _error = "", _message = "", _query = "";
+    private bool _open;
     private static UiGridSchema<ComplianceService.EvidenceInfo> Schema { get; } = new(d => d.Id, [
         new("Belge", d => d.Title, d => d.Title), new("Arşiv referansı", d => d.Code, d => d.Code),
         new("Tarih", d => d.CreatedAtUtc, d => d.CreatedAtUtc), new("Boyut", d => d.Size, d => d.Size),
         new("SHA-256", d => d.Sha256, d => d.Sha256), new("İşlem", null, null, Action: true)]);
     protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
     private async Task ReloadAsync() { try { _items = await Service.ListEvidenceAsync(); } catch (Exception ex) { _error = ex.Message; } }
-    private void Open() { _title = _fileName = _error = ""; _data = null; _open = true; }
-    private async Task ReadAsync(InputFileChangeEventArgs e)
+    private void Open() { _error = _message = ""; _open = true; }
+    private async Task UploadedAsync(UiSelect.SelectItem item)
     {
-        try { _data = null; _fileName = ""; await using var stream = e.File.OpenReadStream(5 * 1024 * 1024); using var ms = new MemoryStream(); await stream.CopyToAsync(ms); _data = ms.ToArray(); _fileName = e.File.Name; _error = ""; }
-        catch (Exception ex) { _error = ex.Message; }
-    }
-    private async Task SaveAsync()
-    {
-        if (_busy) return;
-        _busy = true;
-        try { if (_data is null) throw new InvalidOperationException("Belge seçiniz."); await Service.AddEvidenceAsync(_title, _fileName, _data); _open = false; _data = null; _message = "Belge arşive eklendi."; _error = ""; await ReloadAsync(); }
-        catch (Exception ex) { _error = ex.Message; }
-        finally { _busy = false; }
+        _open = false; _message = "Belge arşive eklendi."; _error = "";
+        await ReloadAsync();
     }
     private async Task DownloadAsync(Guid id)
     {

@@ -86,7 +86,7 @@ else
         <UiSelect Label="İlgili kişi" Items="@People" @bind-Value="_selectedPerson" />
         @if (d.Kind == PrivacyDocumentKind.Consent) { <UiSwitch Label="Açık rıza verildi (kapalı: ret / geri çekme)" @bind-Value="_consent" /> }
         <UiTextField Label="İşlem yöntemi" @bind-Value="_method" Required="true" />
-        <UiSelect Label="Arşivdeki aydınlatma / açık rıza kanıtı" Items="@EvidenceItems" @bind-Value="_fileId" Required="true" /><UiTextField Label="Kanıt / işlem açıklaması" @bind-Value="_evidence" Required="true" />
+        <UiEvidencePicker Label="Arşivdeki aydınlatma / açık rıza kanıtı" Items="@EvidenceItems" @bind-Value="_fileId" Required="true" /><UiTextField Label="Kanıt / işlem açıklaması" @bind-Value="_evidence" Required="true" />
     }
 </RecordFormDialog>
 

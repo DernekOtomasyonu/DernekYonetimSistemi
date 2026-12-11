@@ -58,7 +58,7 @@ else
             <p>@_line?.Reference — @_line?.Amount</p>
             <UiSelect Label="Birebir eşleşen onaylı hareket" Items="@Matches" @bind-Value="_movement" Required="true" />
         }
-        @if (_mode is "mapping" or "close" or "import") { <UiSelect Label="Arşivdeki dayanak belge" Items="@Files" @bind-Value="_evidence" Required="true" /> }
+        @if (_mode is "mapping" or "close" or "import") { <UiEvidencePicker Label="Arşivdeki dayanak belge" Items="@Files" @bind-Value="_evidence" Required="true" /> }
     </RecordFormSection>
 </RecordFormDialog>
 

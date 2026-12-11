@@ -74,7 +74,7 @@
                 @if(_mode=="review"){<UiSwitch Label="@L("Belgeyi doğrula","Verify document")" @bind-Value="_approve" />}
                 <UiTextField Label="@L("Gerekçe","Reason")" @bind-Value="_reason" Required="true" />
             }
-            @if(_mode is "new" or "review" or "revoke"){<UiSelect Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_evidence" Required="@(_mode!="revoke")" />}
+            @if(_mode is "new" or "review" or "revoke"){<UiEvidencePicker English="@English" Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_evidence" Required="@(_mode!="revoke")" />}
             <div class="row mt"><UiButton Variant="Text" Disabled="@_busy" OnClick="CloseForm">@L("Vazgeç","Cancel")</UiButton><UiButton Variant="Primary" Disabled="@_busy" OnClick="SaveAsync">@L("Kaydet","Save")</UiButton></div>
         </RecordFormSection>
     }

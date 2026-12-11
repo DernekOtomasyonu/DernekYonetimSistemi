@@ -1,0 +1,35 @@
+<div class="ui-evidence-picker">
+    <UiSelect Label="@Label" Items="@Options" Value="@Value" ValueChanged="ValueChanged" Required="@Required" Disabled="@Disabled" HelperText="@HelperText" Name="@Name" />
+    @if (!_uploadOpen)
+    {
+        <UiButton Variant="Outlined" Small="true" Icon="upload_file" Disabled="@Disabled" OnClick="() => _uploadOpen = true">@L("Yeni Belge Yükle", "Upload new document")</UiButton>
+    }
+    else
+    {
+        <div class="evidence-picker-upload">
+            <div class="evidence-upload-heading"><UiIcon Name="upload_file" /> @L("Yeni belge", "New document")</div>
+            <EvidenceUploadForm English="@English" OnUploaded="UploadedAsync" OnCancel="() => _uploadOpen = false" />
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public IEnumerable<UiSelect.SelectItem> Items { get; set; } = [];
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool English { get; set; }
+    [Parameter] public string HelperText { get; set; } = "";
+    [Parameter] public string? Name { get; set; }
+    private bool _uploadOpen;
+    private readonly List<UiSelect.SelectItem> _uploaded = [];
+    private IEnumerable<UiSelect.SelectItem> Options => Items.Concat(_uploaded).DistinctBy(x => x.Value);
+    private string L(string tr, string en) => English ? en : tr;
+    private async Task UploadedAsync(UiSelect.SelectItem item)
+    {
+        _uploaded.Add(item); _uploadOpen = false;
+        await ValueChanged.InvokeAsync(item.Value);
+    }
+}

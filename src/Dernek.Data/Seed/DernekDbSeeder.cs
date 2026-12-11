@@ -92,7 +92,11 @@ public static class DernekDbSeeder
         foreach (var x in Arr("cashAids").EnumerateArray())
             db.CashAids.Add(new CashAid { TenantId = t1.Id, Code = S(x, "id"), BeneficiaryName = S(x, "beneficiaryName"), HouseholdSize = I(x, "householdSize"), AidProgram = En<CashAidProgram>(x, "aidProgram"), City = S(x, "city"), Country = S(x, "country"), Region = S(x, "region"), AmountTry = D(x, "amountTRY"), Frequency = En<CashAidFrequency>(x, "frequency"), Caseworker = S(x, "caseworker"), Status = En<CashAidStatus>(x, "status") });
         foreach (var x in Arr("inKindInventory").EnumerateArray())
-            db.InKindInventory.Add(new InKindInventory { TenantId = t1.Id, Code = S(x, "id"), ItemName = S(x, "itemName"), Warehouse = S(x, "warehouse"), Country = S(x, "country"), Region = S(x, "region"), Category = En<InventoryCategory>(x, "category"), StockQty = I(x, "stockQty"), Unit = S(x, "unit"), ReservedQty = I(x, "reservedQty"), LotCode = S(x, "lotCode"), ExpiryDate = Dt(x, "expiryDate"), Status = En<InventoryStatus>(x, "status") });
+        {
+            var row = new InKindInventory { TenantId = t1.Id, Code = S(x, "id"), ItemName = S(x, "itemName"), Warehouse = S(x, "warehouse"), Country = S(x, "country"), Region = S(x, "region"), Category = En<InventoryCategory>(x, "category"), StockQty = I(x, "stockQty"), Unit = S(x, "unit"), ReservedQty = I(x, "reservedQty"), LotCode = S(x, "lotCode"), ExpiryDate = Dt(x, "expiryDate"), Status = En<InventoryStatus>(x, "status") };
+            db.InKindInventory.Add(row);
+            db.InventoryMovements.Add(new InventoryMovement { TenantId = row.TenantId, InventoryId = row.Id, Code = $"STM-{Guid.NewGuid():N}", Kind = InventoryMovementKind.OpeningBalance, ItemName = row.ItemName, Warehouse = row.Warehouse, LotCode = row.LotCode, Unit = row.Unit, Quantity = row.StockQty, RemainingStock = row.StockQty, Destination = row.Warehouse });
+        }
         foreach (var x in Arr("sustainablePrograms").EnumerateArray())
             db.SustainablePrograms.Add(new SustainableProgram { TenantId = t1.Id, Code = S(x, "id"), Title = S(x, "title"), Country = S(x, "country"), Region = S(x, "region"), Model = En<SustainableModel>(x, "model"), BeneficiaryCount = I(x, "beneficiaryCount"), MonthlyCommitmentTry = D(x, "monthlyCommitmentTRY"), FundedPct = I(x, "fundedPct"), Status = En<SustainableStatus>(x, "status") });
         foreach (var x in Arr("campaigns").EnumerateArray())

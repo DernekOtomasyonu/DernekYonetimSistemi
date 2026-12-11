@@ -13,18 +13,36 @@
         <td class="num">@i.ReservedQty</td>
         <td><span class="muted">@i.LotCode</span><br /><span class="small muted">@UiFormat.Date(i.ExpiryDate)</span></td>
         <td><StatusBadge Text="@DisplayNames.Of(i.Status)" /></td>
-        <td style="text-align:right"><UiButton Variant="Tonal" Small="true" Icon="local_shipping" OnClick="() => SelectItem(i)">Sevk Et</UiButton></td>
+        <td style="text-align:right"><UiButton Variant="Tonal" Small="true" Icon="local_shipping" Disabled="@(i.StockQty <= i.ReservedQty || _dispatchSaving)" OnClick="() => SelectItem(i)">Sevk Et</UiButton></td>
     </RowTemplate>
 </UiGrid>
 
-<UiDialog Visible="_selected is not null" Title="Stok Sevkiyatı" Icon="local_shipping" OnClose="() => _selected = null" ShowDefaultFooter="false">
-    <p class="muted">@(_selected?.ItemName) · Mevcut: @(_selected?.StockQty)</p>
-    <UiTextField Label="Sevk Miktarı" Type="number" @bind-Value="_qty" />
-    <div class="ui-dialog-foot" style="border:0;padding:0">
-        <UiButton Variant="Text" OnClick="() => _selected = null">Vazgeç</UiButton>
-        <UiButton Variant="Primary" Icon="local_shipping" OnClick="DispatchAsync">Sevkiyatı Çıkar</UiButton>
-    </div>
-</UiDialog>
+<div class="mt">
+    <UiGrid TItem="InventoryMovement" Schema="GridSchemas.InventoryMovements" Title="Depo Stok Hareketleri" Icon="swap_horiz" Items="@FilteredMovements" ShowSearch="true" @bind-SearchText="_movementQuery" SearchPlaceholder="Malzeme, depo, lot veya hedef ara..." EmptyTitle="Henüz stok hareketi yok">
+        <RowTemplate Context="m">
+            <td>@m.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+            <td><b>@m.ItemName</b><br /><span class="small muted">@m.LotCode</span></td>
+            <td>@m.Warehouse</td>
+            <td><StatusBadge Text="@GridSchemas.InventoryMovementLabel(m.Kind)" /></td>
+            <td class="num" style="color:@(m.Kind == InventoryMovementKind.Dispatch ? "var(--ui-error)" : "var(--ui-ok)")">@(m.Kind == InventoryMovementKind.Dispatch ? "−" : "+")@m.Quantity.ToString("N0") @m.Unit</td>
+            <td class="num">@m.PreviousStock.ToString("N0")</td>
+            <td class="num">@m.RemainingStock.ToString("N0")</td>
+            <td>@m.Destination</td>
+        </RowTemplate>
+    </UiGrid>
+</div>
+
+<RecordFormDialog Visible="@(_selected is not null)" Title="Stok Sevkiyatı" Icon="local_shipping" SaveLabel="Sevkiyatı Çıkar" Error="@_dispatchError" Saving="@_dispatchSaving" OnClose="CloseDispatch" OnSave="DispatchAsync">
+    @if (_selected is { } item)
+    {
+        <RecordFormSection Title="Sevk bilgileri" Icon="inventory_2" Description="Depoda fiilen çıkarılan miktarı ve sevk hedefini kaydediniz.">
+            <div class="row"><b>@item.ItemName</b><span class="muted">@item.Warehouse · @item.LotCode</span></div>
+            <p>Stok: <b>@item.StockQty @item.Unit</b> · Rezerve: <b>@item.ReservedQty</b> · Sevk edilebilir: <b>@(item.StockQty - item.ReservedQty)</b></p>
+            <UiTextField Label="Sevk Miktarı" Type="number" Required="true" @bind-Value="_qty" />
+            <UiTextField Label="Sevk hedefi / teslim alan" Required="true" @bind-Value="_destination" />
+        </RecordFormSection>
+    }
+</RecordFormDialog>
 
 <RecordFormDialog Visible="@_newOpen" Title="Ayni Yardım Stok Girişi" Icon="inventory_2" Error="@_newError" Saving="@_newSaving" OnClose="CloseNew" OnSave="SaveNewAsync">
     <RecordFormSection Title="Ayni Yardım Stok Girişi" Icon="inventory_2">
@@ -55,21 +73,43 @@
     }
 
     private List<InKindInventory> _items = [];
+    private List<InventoryMovement> _movements = [];
     private InKindInventory? _selected;
-    private string _query = "", _qty = "10", _error = "", _message = "";
+    private bool _dispatchSaving;
+    private string _query = "", _movementQuery = "", _qty = "1", _destination = "", _dispatchError = "", _error = "", _message = "";
     private IEnumerable<InKindInventory> Filtered => _items.Where(i => ErpLogic.ContainsTr(i.ItemName, _query) || ErpLogic.ContainsTr(i.Warehouse, _query));
+    private IEnumerable<InventoryMovement> FilteredMovements => _movements.Where(m => ErpLogic.ContainsTr(m.ItemName, _movementQuery) || ErpLogic.ContainsTr(m.Warehouse, _movementQuery) || ErpLogic.ContainsTr(m.LotCode, _movementQuery) || ErpLogic.ContainsTr(m.Destination, _movementQuery));
 
     protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
-    private async Task ReloadAsync() { _error = ""; try { _items = await AidService.ListInventoryAsync(); } catch (Exception ex) { _error = ex.Message; } }
-    private void SelectItem(InKindInventory item) { _selected = item; _qty = "10"; }
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try { _items = await AidService.ListInventoryAsync(); _movements = await AidService.ListInventoryMovementsAsync(); }
+        catch (Exception) { _error = "Stok ve hareket kayıtları yüklenemedi. Tekrar deneyiniz."; }
+    }
+    private void SelectItem(InKindInventory item)
+    {
+        _selected = item;
+        _qty = Math.Min(10, Math.Max(1, item.StockQty - item.ReservedQty)).ToString();
+        _destination = _dispatchError = _error = _message = "";
+    }
+    private void CloseDispatch() { if (!_dispatchSaving) _selected = null; }
     private async Task DispatchAsync()
     {
-        if (_selected is null) return;
-        var qty = int.TryParse(_qty, out var q) ? q : 0;
-        if (qty <= 0) { _error = "Geçerli miktar girin."; return; }
-        if(_newSaving)return;_newSaving=true;
-        try{await AidService.DispatchStockAsync(_selected.Id, qty);
-        _message = "Sevkiyat çıkarıldı."; _selected = null;
-        await ReloadAsync();}catch(InvalidOperationException ex){_error=ex.Message;}catch(Exception){_error="Sevkiyat kaydedilemedi.";}finally{_newSaving=false;}
+        if (_selected is not { } item || _dispatchSaving) return;
+        _dispatchSaving = true;
+        _dispatchError = "";
+        try
+        {
+            var quantity = RecordFormValues.PositiveInt(_qty, "Sevk miktarı");
+            if (quantity > item.StockQty - item.ReservedQty) throw new InvalidOperationException("Sevk edilebilir stok miktarını aşamazsınız.");
+            await AidService.DispatchStockAsync(item.Id, quantity, _destination);
+            _selected = null;
+            _message = "Sevkiyat kaydedildi; stok ve hareket listesi güncellendi.";
+            await ReloadAsync();
+        }
+        catch (InvalidOperationException ex) { _dispatchError = ex.Message; }
+        catch (Exception) { _dispatchError = "Sevkiyat kaydedilemedi. Bilgileri ve yetkinizi kontrol ediniz."; }
+        finally { _dispatchSaving = false; }
     }
 }

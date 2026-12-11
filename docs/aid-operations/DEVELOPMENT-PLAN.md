@@ -363,3 +363,10 @@ Saha görevlerinde belgeye dayalı karar geçmişi açılabilir. Gizlilik onayı
 - Tüm portal, modül, ayar ve giriş rotalarına anlamlı tarayıcı başlığı eklendi; ortak sayfa başlığının metin rengi açık/koyu tema için belirginleştirildi.
 - Kullanıcı kararı: İlk sürümde eski kayıt incelemesi özelliği yoktur. İlgili kart, salt okunur API ve servis kaldırıldı. Mevcut örnek kayıtlar ve finansal bağlantılar silinmedi; arayüzde fiş/sicil bağlantısı olmayan kayıtlar bu şekilde adlandırılıyor.
 - Derleme 0 hata ve 0 uyarı; **92/92 test başarılı**. İzole PostgreSQL ve gerçek Chrome üzerinde genel bakışta tahsilat düğmesi, iç sayfa başlıkları, ödeme formuna geçiş ve sentetik ödeme onayı ile tek mali kayıt doğrulandı.
+
+### Kullanıcı kabulü · Depo hareketleri ve belge seçimi
+
+- Ayni Yardımlar ekranında sevk miktarı, hedef/teslim alan, mevcut ve rezerve stok bilgileri içeren ortak kayıt formu kullanılıyor. Sevk kaydı, stok düşümü ve hareket geçmişi tek PostgreSQL işlemi içinde kaydediliyor; rezerve stoğun altında kalmaya izin verilmez. Ayrı `Depo Stok Hareketleri` tablosunda başlangıç bakiyesi, giriş ve sevk çıkışı, lot, depo, tutar öncesi/sonrası ve hedef gösteriliyor.
+- `WarehouseStockMovements` additive migration mevcut stok miktarını başlangıç bakiyesi olarak kayıt eder, gerçekleşmemiş geçmiş sevk üretmez. Yeni stokların hareketleri otomatik oluşur; tenant ve stok bileşik FK ile ilişkilidir.
+- Belge Arşivi ve 33 belge seçimi alanı ortak yükleme bileşeni kullanıyor: dosya seçme alanı, ad/boyut, otomatik başlık önerisi, Türkçe hata mesajları, 5 MB sınırı ve arşive kaydedilen belgenin doğrudan seçilmesi. Arşiv yazma yetkileri server tarafında değişmeden uygulanır.
+- Gerçek PostgreSQL ve Chrome kabulü: stok girişi, hatalı sevk miktarı reddi, geçerli sevk, kalan bakiye/hareket sicili; ödeme formunda yeni belge yükleme, otomatik seçim ve mutabakat başarılı. **93/93 test başarılı**, derleme 0 hata/uyarı. Yerel demo DB 51 migration ile güncellendi; mevcut dört stok için başlangıç bakiyesi oluştu.

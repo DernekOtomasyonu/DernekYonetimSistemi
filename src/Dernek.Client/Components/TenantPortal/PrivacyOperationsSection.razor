@@ -40,7 +40,7 @@ else
         else if (_mode=="case") { <UiSelect Label="Saklama kuralı" Items="@RuleItems" @bind-Value="_rule" Required="true" /><UiSelect Label="İlgili kişi" Items="@CasePeople" @bind-Value="_person" Required="true"/><UiTextField Label="İşleme sebebinin sona erdiği tarih" Type="date" @bind-Value="_date" /><p>Yalnız isteğe bağlı iletişim alanları değerlendirilir; mali ve resmî sicil kayıtları korunur.</p> }
         else if (_mode=="review") { <UiSwitch Label="Tüm işleme sebepleri ve saklama yükümlülükleri incelendi; alan temizliği uygun" @bind-Value="_approve"/><UiRichTextEditor Label="İnceleme gerekçesi" @bind-Value="_notes"/> }
         else { <p>Bu işlem geri alınamaz; yalnız onaylanan iletişim alanları temizlenecek, kimlik ve mali kayıtlar korunacaktır. Harici kopyalar ve yedekler ayrıca değerlendirilmelidir.</p><UiSwitch Label="Bu işlem için kesin onay veriyorum" @bind-Value="_approve" /> }
-        @if(_mode!="execute"){<UiSelect Label="Arşivdeki kanıt belgesi" Items="@Files" @bind-Value="_evidence" Required="true"/>}
+        @if(_mode!="execute"){<UiEvidencePicker Label="Arşivdeki kanıt belgesi" Items="@Files" @bind-Value="_evidence" Required="true"/>}
     </RecordFormSection>
 </RecordFormDialog>
 @code {

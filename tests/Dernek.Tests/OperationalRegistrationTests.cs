@@ -31,10 +31,18 @@ public sealed class OperationalRegistrationTests
         Assert.Equal(10,(await db.InKindInventory.SingleAsync()).StockQty);Assert.Equal(SustainableStatus.SeekingFunding,(await db.SustainablePrograms.SingleAsync()).Status);
         Assert.Equal(ProjectStatus.Planned,(await db.ProjectEvents.SingleAsync()).Status);Assert.Equal("Partner",(await db.CrmContacts.SingleAsync()).ContactName);
         var stock=await db.InKindInventory.AsNoTracking().SingleAsync();
-        await Assert.ThrowsAsync<InvalidOperationException>(()=>aid.DispatchStockAsync(stock.Id,11));
-        await Assert.ThrowsAsync<InvalidOperationException>(()=>aid.DispatchStockAsync(stock.Id,-1));
-        await aid.DispatchStockAsync(stock.Id,3);
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>aid.DispatchStockAsync(stock.Id,11,"Test dağıtım"));
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>aid.DispatchStockAsync(stock.Id,-1,"Test dağıtım"));
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>aid.DispatchStockAsync(stock.Id,3,""));
+        await aid.DispatchStockAsync(stock.Id,3,"Test dağıtım");
         Assert.Equal(7,(await db.InKindInventory.AsNoTracking().SingleAsync()).StockQty);
+        var movements = await aid.ListInventoryMovementsAsync();
+        Assert.Equal(2, movements.Count);
+        var dispatch = Assert.Single(movements, x => x.Kind == InventoryMovementKind.Dispatch);
+        Assert.Equal(10, dispatch.PreviousStock); Assert.Equal(7, dispatch.RemainingStock); Assert.Equal(3, dispatch.Quantity);
+        Assert.Equal("Test dağıtım", dispatch.Destination); Assert.Equal(actor.Id, dispatch.ActorUserId);
+        var receipt = Assert.Single(movements, x => x.Kind == InventoryMovementKind.Receipt);
+        Assert.Equal(10, receipt.RemainingStock); Assert.Equal(0, receipt.PreviousStock);
         Assert.Equal(7,await db.AuditLogs.CountAsync(x=>x.TenantId==id));Assert.Empty(await db.Donations.ToListAsync());
         tenant.Set(Guid.NewGuid(),null,null);await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>aid.ListSocialAidAsync());
     }

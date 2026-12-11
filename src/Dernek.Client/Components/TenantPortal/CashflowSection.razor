@@ -45,8 +45,8 @@
         <UiTextField Label="Tutar" Type="number" Required="true" @bind-Value="_expenseAmount" />
         <UiSelect Label="Para birimi" Items="EnumSelect.Of<CurrencyCode>()" @bind-Value="_expenseCurrency" />
         <UiSelect Label="İlgili proje (isteğe bağlı)" Items="@ProjectItems" @bind-Value="_project" />
-        <UiSelect Label="Arşivdeki harcama belgesi" Items="@EvidenceItems" @bind-Value="_expenseEvidence" Required="true" />
-        <small>Önce Belge Arşivi bölümünden harcama belgesini yükleyiniz.</small>
+        <UiEvidencePicker Label="Arşivdeki harcama belgesi" Items="@EvidenceItems" @bind-Value="_expenseEvidence" Required="true" />
+        <small>Arşivden seçebilir veya bu formda yeni belge yükleyebilirsiniz.</small>
     </RecordFormSection>
 </RecordFormDialog>
 <RecordFormDialog Visible="@(_approval is not null)" Title="Ödeme Mutabakatı" Icon="account_balance" SaveLabel="Doğrulanmış Ödemeyi Onayla" Error="@_error" OnClose="() => _approval = null" OnSave="ConfirmAsync">
@@ -60,13 +60,12 @@
             <p class="small" role="status">Bu para biriminde aktif finans hesabı yok. Önce bir kasa veya banka hesabı oluşturunuz.</p>
             <UiButton Variant="Outlined" OnClick="OpenAccountForPaymentAsync">Finans Hesabı Oluştur</UiButton>
         }
-        @if (_evidence.Count == 0)
+        @if (_evidence.Count == 0 && string.IsNullOrEmpty(_paymentEvidence))
         {
-            <p class="small" role="status">Ödeme belgesi bulunmuyor. Önce gerçek ödeme belgesini Belge Arşivine ekleyiniz.</p>
-            <UiButton Variant="Outlined" Href="@AppRoutes.AssociationModulePath("document-archive")">Belge Arşivine Git</UiButton>
+            <p class="small" role="status">Ödeme belgesi bulunmuyor. Aşağıdan gerçek ödeme belgesini yükleyebilirsiniz.</p>
         }
         <UiSelect Label="Finans hesabı" Items="@PaymentAccountItems" Required="true" @bind-Value="_account" />
-        <UiSelect Label="Arşivdeki ödeme belgesi" Items="@EvidenceItems" Required="true" @bind-Value="_paymentEvidence" />
+        <UiEvidencePicker Label="Arşivdeki ödeme belgesi" Items="@EvidenceItems" Required="true" @bind-Value="_paymentEvidence" />
         @if (_approval?.DonationId.HasValue == true)
         {
             <UiTextField Label="Ödeme kaynağı ülkesi (bağışın hedefi değil)" Required="true" @bind-Value="_sourceCountry" />

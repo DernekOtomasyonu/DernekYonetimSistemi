@@ -1,0 +1,60 @@
+@inject ComplianceService Compliance
+
+<div class="evidence-upload-form">
+    <UiTextField Label="@L("Belge başlığı", "Document title")" Required="true" @bind-Value="_title" Disabled="@_busy" />
+    <label class="evidence-file-zone @(_data is not null ? "has-file" : "")">
+        <UiIcon Name="@(_data is not null ? "task" : "cloud_upload")" />
+        <span class="evidence-file-copy">
+            <strong>@(_data is not null ? _fileName : L("Belge seçmek için tıklayın", "Click to select a document"))</strong>
+            <small>@(_data is not null ? $"{_data.Length / 1024d:N1} KB · {L("Değiştirmek için tıklayın", "Click to replace")}" : L("PDF, PNG veya JPEG · En fazla 5 MB", "PDF, PNG or JPEG · Maximum 5 MB"))</small>
+        </span>
+        <span class="ui-btn ui-btn--outlined evidence-file-button">@L("Dosya Seç", "Choose file")</span>
+        <InputFile OnChange="ReadAsync" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg" disabled="@_busy" aria-label="@L("Belge dosyası", "Document file")" />
+    </label>
+    @if (!string.IsNullOrWhiteSpace(_error)) { <div class="record-form-error" role="alert"><UiIcon Name="error_outline" /><span>@_error</span></div> }
+    <div class="evidence-upload-actions">
+        <UiButton Variant="Text" Disabled="@_busy" OnClick="OnCancel">@L("Vazgeç", "Cancel")</UiButton>
+        <UiButton Variant="Primary" Icon="upload_file" Disabled="@(_busy || _data is null || string.IsNullOrWhiteSpace(_title))" OnClick="SaveAsync">@(_busy ? L("Yükleniyor…", "Uploading…") : L("Arşive Ekle", "Add to archive"))</UiButton>
+    </div>
+</div>
+
+@code {
+    [Parameter] public bool English { get; set; }
+    [Parameter] public EventCallback<UiSelect.SelectItem> OnUploaded { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    private const int MaxBytes = 5 * 1024 * 1024;
+    private string _title = "", _fileName = "", _error = "";
+    private byte[]? _data;
+    private bool _busy;
+    private string L(string tr, string en) => English ? en : tr;
+    private async Task ReadAsync(InputFileChangeEventArgs e)
+    {
+        if (e.FileCount == 0) return;
+        _data = null; _fileName = _error = "";
+        try
+        {
+            if (e.FileCount != 1 || e.File.Size <= 0 || e.File.Size > MaxBytes)
+                throw new InvalidOperationException(L("Tek bir belge seçiniz. Dosya en fazla 5 MB olabilir.", "Select one document of up to 5 MB."));
+            await using var stream = e.File.OpenReadStream(MaxBytes);
+            using var bytes = new MemoryStream(); await stream.CopyToAsync(bytes);
+            _data = bytes.ToArray(); _fileName = e.File.Name;
+            if (string.IsNullOrWhiteSpace(_title)) _title = Path.GetFileNameWithoutExtension(_fileName);
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = L("Dosya okunamadı. Lütfen tekrar seçiniz.", "The file could not be read. Please select it again."); }
+    }
+    private async Task SaveAsync()
+    {
+        if (_busy || _data is null || string.IsNullOrWhiteSpace(_title)) return;
+        _busy = true; _error = "";
+        try
+        {
+            var id = await Compliance.AddEvidenceAsync(_title, _fileName, _data);
+            await OnUploaded.InvokeAsync(new UiSelect.SelectItem(id.ToString(), _title.Trim()));
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (UnauthorizedAccessException) { _error = L("Belge yükleme yetkiniz bulunmuyor.", "You do not have permission to upload documents."); }
+        catch (Exception) { _error = L("Belge yüklenemedi. Lütfen tekrar deneyiniz.", "The document could not be uploaded. Please try again."); }
+        finally { _busy = false; }
+    }
+}

@@ -10,7 +10,7 @@
             @if (_animals.Count == 0) { <p>@L("Kayıt yok.","No records.")</p> }
             else
             {
-                <UiSelect Label="@L("Uygunluk inceleme belgesi","Suitability review evidence")" Items="@EvidenceItems" @bind-Value="_approvalEvidence" />
+                <UiEvidencePicker English="@English" Label="@L("Uygunluk inceleme belgesi","Suitability review evidence")" Items="@EvidenceItems" @bind-Value="_approvalEvidence" />
                 <ul>
                     @foreach (var animal in _animals)
                     {
@@ -65,7 +65,7 @@
             {
                 <p>@_changeTarget</p>
                 <UiTextField Label="@L("Değişiklik gerekçesi","Reason for change")" @bind-Value="_changeReason" />
-                <UiSelect Label="@L("Değişiklik dayanağı","Change evidence")" Items="@EvidenceItems" @bind-Value="_changeEvidence" />
+                <UiEvidencePicker English="@English" Label="@L("Değişiklik dayanağı","Change evidence")" Items="@EvidenceItems" @bind-Value="_changeEvidence" />
                 @if (_changeMode == "editAnimal")
                 {
                     <UiTextField Label="@L("Güncel etiket","Updated tag")" @bind-Value="_changeTag" />
@@ -77,7 +77,7 @@
             <UiSelect Label="@L("Ürün","Product")" Items="@AnimalProducts" @bind-Value="_animalProduct" Required="true" />
             <UiSelect Label="@L("Saha","Site")" Items="@AnimalSites" @bind-Value="_animalSite" Required="true" />
             <UiTextField Label="@L("Kulak küpesi / etiket","Animal tag")" @bind-Value="_animalTag" Required="true" />
-            <UiSelect Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_animalEvidence" Required="true" />
+            <UiEvidencePicker English="@English" Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_animalEvidence" Required="true" />
         </RecordFormSection>
     </RecordFormDialog>
 }

@@ -33,7 +33,7 @@ public sealed class ComplianceService(DernekDbContext db, ITenantContext tenant,
         return await db.EvidenceDocuments.AsNoTracking().Where(x => x.TenantId == id).OrderByDescending(x => x.CreatedAtUtc)
             .Select(x => new EvidenceInfo(x.Id, x.Code, x.Title, x.FileName, x.ContentType, x.Size, x.Sha256, x.CreatedAtUtc)).ToListAsync(ct);
     }
-    public async Task AddEvidenceAsync(string title, string fileName, byte[] data, CancellationToken ct = default)
+    public async Task<Guid> AddEvidenceAsync(string title, string fileName, byte[] data, CancellationToken ct = default)
     {
         var (id, actor) = await AuthorizeAsync(ct, PermissionArea.Archive);
         if (data.Length < 8 || data.Length > 5 * 1024 * 1024) throw new InvalidOperationException("Belge en fazla 5 MB olabilir.");
@@ -47,6 +47,7 @@ public sealed class ComplianceService(DernekDbContext db, ITenantContext tenant,
         db.EvidenceDocuments.Add(entry);
         AuditHelper.Append(db, tenant, user, $"{entry.Code} belge arşivine eklendi", "Evrak");
         await db.SaveChangesAsync(ct);
+        return entry.Id;
     }
     public async Task<EvidenceDocument> GetEvidenceAsync(Guid documentId, CancellationToken ct = default)
     {

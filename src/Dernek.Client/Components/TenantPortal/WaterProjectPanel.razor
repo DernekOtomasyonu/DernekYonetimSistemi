@@ -33,7 +33,7 @@
             }
             @if (row.Project.Status != WaterProjectStatus.Closed)
             {
-                <UiSelect Label="Karar veya kabul belgesi" Items="@_evidence" @bind-Value="_document" />
+                <UiEvidencePicker Label="Karar veya kabul belgesi" Items="@_evidence" @bind-Value="_document" />
                 <UiTextField Label="Karar gerekçesi" @bind-Value="_note" />
                 <UiButton OnClick="Decide" Disabled="@_busy">@NextLabel(row.Project.Status)</UiButton>
             }

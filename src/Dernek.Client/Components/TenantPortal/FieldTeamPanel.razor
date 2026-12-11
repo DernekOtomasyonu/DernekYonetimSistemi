@@ -25,7 +25,7 @@
                 <h3>@_selected.Name</h3>
                 <UiSelect Label="Personel" Items="@Items(_staff)" @bind-Value="_person" />
                 <UiTextField Label="Belgelenmiş Telegram kullanıcı numarası" @bind-Value="_telegram" />
-                <UiSelect Label="Kimlik eşleştirme belgesi" Items="@_evidence" @bind-Value="_document" />
+                <UiEvidencePicker Label="Kimlik eşleştirme belgesi" Items="@_evidence" @bind-Value="_document" />
                 <UiSwitch Label="Saha ekip sorumlusu" @bind-Value="_lead" />
                 <UiButton OnClick="Invite" Disabled="@_busy">Tek kullanımlık davet hazırla</UiButton>
                 @if (_invite != null)

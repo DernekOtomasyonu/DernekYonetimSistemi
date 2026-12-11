@@ -20,7 +20,7 @@
         @if (_mode == "decision") { <UiSwitch Label="Başvuruyu kabul et (kapalı: ret)" @bind-Value="_accept" /><UiTextField Label="Kurul karar numarası" @bind-Value="_number" Required="true" /> }
         <UiTextField Label="@(_mode == "notice" ? "Bildirim tarihi" : "Karar / sona erme tarihi")" Type="date" @bind-Value="_date" Required="true" />
         @if (_mode != "notice") { <UiRichTextEditor Label="Gerekçe" @bind-Value="_reason" /> }
-        <UiSelect Label="Arşivdeki belge" Items="@Files" @bind-Value="_evidence" Required="true" />
+        <UiEvidencePicker Label="Arşivdeki belge" Items="@Files" @bind-Value="_evidence" Required="true" />
     </RecordFormSection>
 </RecordFormDialog>
 @code {

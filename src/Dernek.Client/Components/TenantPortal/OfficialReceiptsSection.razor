@@ -19,7 +19,7 @@
         <UiTextField Label="Karar numarası" @bind-Value="_decision" Required="true" />
         <UiTextField Label="Yetki başlangıcı" Type="date" @bind-Value="_start" />
         <UiTextField Label="Yetki bitişi" Type="date" @bind-Value="_end" />
-        <UiSelect Label="Arşivdeki karar belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+        <UiEvidencePicker Label="Arşivdeki karar belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
     </RecordFormSection>
 </RecordFormDialog>
 <RecordFormDialog Visible="@_receiptOpen" Title="Harici Resmî Belge Kaydı" Icon="receipt_long" SaveLabel="Belgeyi İlişkilendir" OnClose="() => _receiptOpen = false" OnSave="SaveReceiptAsync" Error="@_error">
@@ -27,7 +27,7 @@
         <UiTextField Label="Resmî belge numarası" @bind-Value="_number" Required="true" />
         <UiTextField Label="Düzenleme tarihi" Type="date" @bind-Value="_issue" />
         <UiSelect Label="Belgeyi düzenleyen yetkili" Items="@AuthorityItems" @bind-Value="_authority" Required="true" />
-        <UiSelect Label="Arşivdeki resmî belge" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+        <UiEvidencePicker Label="Arşivdeki resmî belge" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
     </RecordFormSection>
     <RecordFormSection Title="Gelir kalemleri" Icon="payments" Description="Aynı kişi ve para birimindeki bir veya birden fazla onaylı tahsilatı seçiniz.">
         @foreach (var c in _cashflows.Where(x => x.Status == MovementStatus.Approved && x.Direction == FlowDirection.In && (x.DonationId.HasValue || x.MemberId.HasValue)))

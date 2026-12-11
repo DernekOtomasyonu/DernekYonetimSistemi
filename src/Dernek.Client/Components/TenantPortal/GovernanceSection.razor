@@ -32,7 +32,7 @@
         else if (_mode == "minutes")
         {
             <UiTextField Label="Katılan kişi sayısı" Type="number" @bind-Value="_attendees" /><UiTextField Label="Divan / toplantı başkanı" @bind-Value="_chair" />
-            <UiSelect Label="Hazirun belgesi" Items="@Files" @bind-Value="_attendance" Required="true" />
+            <UiEvidencePicker Label="Hazirun belgesi" Items="@Files" @bind-Value="_attendance" Required="true" />
         }
         else if (_mode == "decision")
         {
@@ -41,7 +41,7 @@
             <UiSwitch Label="Tutanağa göre karar kabul edildi" @bind-Value="_adopted" />
         }
         else { <UiTextField Label="Bildirim tarihi" Type="date" @bind-Value="_date" /> }
-        <UiSelect Label="Arşivdeki dayanak belge" Items="@Files" @bind-Value="_evidence" Required="true" />
+        <UiEvidencePicker Label="Arşivdeki dayanak belge" Items="@Files" @bind-Value="_evidence" Required="true" />
     </RecordFormSection>
 </RecordFormDialog>
 @code {

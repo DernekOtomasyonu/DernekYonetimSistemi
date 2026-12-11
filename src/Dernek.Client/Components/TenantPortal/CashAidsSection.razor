@@ -22,7 +22,7 @@
 </UiGrid>
 
 <RecordFormDialog Visible="@_approval.HasValue" Title="Yardım Ödeme İncelemesi" Icon="payments" SaveLabel="Finansa Gönder" OnClose="() => _approval = null" OnSave="ApproveAsync" Error="@_error">
-    <UiSelect Label="Arşivdeki yardım belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+    <UiEvidencePicker Label="Arşivdeki yardım belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
     <small>Belge arşivinden yüklenen kanıt ile ödeme incelemesi açılır. Finans teyidi olmadan ödendi sayılmaz.</small>
 </RecordFormDialog>
 @code {

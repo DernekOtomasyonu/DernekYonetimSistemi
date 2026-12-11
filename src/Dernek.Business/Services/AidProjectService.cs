@@ -22,7 +22,8 @@ public interface IAidService
     Task AddCashAidAsync(NewCashAidDto dto, CancellationToken ct = default);
     Task ApproveCashAidAsync(Guid id, Guid evidenceId, CancellationToken ct = default);
     Task<List<InKindInventory>> ListInventoryAsync(CancellationToken ct = default);
-    Task DispatchStockAsync(Guid id, int qty, CancellationToken ct = default);
+    Task DispatchStockAsync(Guid id, int qty, string destination, CancellationToken ct = default);
+    Task<List<InventoryMovement>> ListInventoryMovementsAsync(CancellationToken ct = default);
     Task<List<SustainableProgram>> ListSustainableAsync(CancellationToken ct = default);
 }
 
@@ -96,7 +97,9 @@ public sealed class AidService : IAidService
         if(!Enum.IsDefined(input.Category)||!ValidText(input.Name)||!ValidText(input.Warehouse)||!ValidText(input.Unit)||!ValidText(input.LotCode)||input.Quantity<=0||input.ExpiryDate==default)
             throw new InvalidOperationException("Malzeme, depo, lot, birim, pozitif stok ve tarih zorunludur.");
         var row=new InKindInventory{TenantId=tenant,Code=$"ST-{Guid.NewGuid():N}",ItemName=input.Name.Trim(),Warehouse=input.Warehouse.Trim(),Category=input.Category,StockQty=input.Quantity,Unit=input.Unit.Trim(),LotCode=input.LotCode.Trim(),ExpiryDate=DateTime.SpecifyKind(input.ExpiryDate.Date,DateTimeKind.Utc),Status=input.Quantity<150?InventoryStatus.CriticalStock:InventoryStatus.Sufficient};
-        _db.InKindInventory.Add(row);AuditHelper.Append(_db,_tenant,_user,$"{row.Code} stok girişi kaydedildi","Ayni Yardımlar");await _db.SaveChangesAsync(ct);
+        _db.InKindInventory.Add(row);
+        _db.InventoryMovements.Add(CreateStockMovement(row, InventoryMovementKind.Receipt, input.Quantity, 0, input.Quantity, row.Warehouse));
+        AuditHelper.Append(_db,_tenant,_user,$"{row.Code} stok girişi kaydedildi","Ayni Yardımlar");await _db.SaveChangesAsync(ct);
     }
     public async Task AddSustainableAsync(NewSustainableProgramDto input, CancellationToken ct=default)
     {
@@ -176,22 +179,43 @@ public sealed class AidService : IAidService
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task DispatchStockAsync(Guid id, int qty, CancellationToken ct = default)
+    private InventoryMovement CreateStockMovement(InKindInventory item, InventoryMovementKind kind, int qty, int before, int after, string destination) => new()
     {
-        var tenant=await AuthorizeAidAsync(ct);
-        if(qty<=0)throw new InvalidOperationException("Sevk miktarı pozitif olmalıdır.");
-        var db=_db;
-        var item=await db.InKindInventory.AsNoTracking().SingleOrDefaultAsync(x=>x.TenantId==tenant&&x.Id==id,ct)
-            ??throw new InvalidOperationException("Stok kaydı bulunamadı.");
-        if(item.StockQty-item.ReservedQty<qty)throw new InvalidOperationException("Rezerve olmayan stok miktarı yetersiz.");
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
-        var changed=await db.InKindInventory.Where(x=>x.TenantId==tenant&&x.Id==id&&x.StockQty-x.ReservedQty>=qty)
-            .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.StockQty,x=>x.StockQty-qty)
-                .SetProperty(x=>x.Status,x=>x.StockQty-qty<150?InventoryStatus.CriticalStock:InventoryStatus.Sufficient)
-                .SetProperty(x=>x.UpdatedAtUtc,DateTime.UtcNow),ct);
-        if(changed!=1)throw new InvalidOperationException("Stok değişti; listeyi yenileyiniz.");
-        AuditHelper.Append(db,_tenant,_user,$"{item.Code} ({qty} {item.Unit}) saha sevkiyatı çıkarıldı","Ayni Yardımlar");
-        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+        TenantId = item.TenantId, InventoryId = item.Id, Code = $"STM-{Guid.NewGuid():N}", Kind = kind,
+        ItemName = item.ItemName, Warehouse = item.Warehouse, LotCode = item.LotCode, Unit = item.Unit,
+        Quantity = qty, PreviousStock = before, RemainingStock = after, Destination = destination, ActorUserId = _user.UserId
+    };
+
+    public async Task DispatchStockAsync(Guid id, int qty, string destination, CancellationToken ct = default)
+    {
+        var tenant = await AuthorizeAidAsync(ct);
+        if (qty <= 0) throw new InvalidOperationException("Sevk miktarı pozitif olmalıdır.");
+        if (!ValidText(destination)) throw new InvalidOperationException("Sevk edilecek yer veya teslim alan zorunludur.");
+        var db = _db;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        try
+        {
+            var item = await db.InKindInventory.AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tenant && x.Id == id, ct)
+                ?? throw new InvalidOperationException("Stok kaydı bulunamadı.");
+            if (item.StockQty - item.ReservedQty < qty) throw new InvalidOperationException("Rezerve olmayan stok miktarı yetersiz.");
+            var changed = await db.InKindInventory.Where(x => x.TenantId == tenant && x.Id == id && x.StockQty - x.ReservedQty >= qty)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.StockQty, x => x.StockQty - qty)
+                    .SetProperty(x => x.Status, x => x.StockQty - qty < 150 ? InventoryStatus.CriticalStock : InventoryStatus.Sufficient)
+                    .SetProperty(x => x.UpdatedAtUtc, DateTime.UtcNow), ct);
+            if (changed != 1) throw new InvalidOperationException("Stok değişti; listeyi yenileyiniz.");
+            var remaining = await db.InKindInventory.AsNoTracking().Where(x => x.TenantId == tenant && x.Id == id).Select(x => x.StockQty).SingleAsync(ct);
+            db.InventoryMovements.Add(CreateStockMovement(item, InventoryMovementKind.Dispatch, qty, remaining + qty, remaining, destination.Trim()));
+            AuditHelper.Append(db, _tenant, _user, $"{item.Code} ({qty} {item.Unit}) saha sevkiyatı çıkarıldı", "Ayni Yardımlar");
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch { db.ChangeTracker.Clear(); throw; }
+    }
+
+    public async Task<List<InventoryMovement>> ListInventoryMovementsAsync(CancellationToken ct = default)
+    {
+        var tenant = await AuthorizeAidAsync(ct);
+        return await _db.InventoryMovements.AsNoTracking().Where(x => x.TenantId == tenant).OrderByDescending(x => x.CreatedAtUtc).ToListAsync(ct);
     }
 
     public async Task<List<InKindInventory>> ListInventoryAsync(CancellationToken ct = default)

@@ -53,7 +53,7 @@
         @if (!_closing) { <UiSwitch Label="@L("Yardım toplama iznine tabi","Collection permit required")" @bind-Value="_required" />
             @if (_required) { <UiTextField Label="@L("İzin numarası","Permit number")" @bind-Value="_permitNo" Required="true" /><UiTextField Label="@L("Başlangıç","Start")" Type="date" @bind-Value="_permitStart" /><UiTextField Label="@L("Bitiş","End")" Type="date" @bind-Value="_permitEnd" /> }
         }
-        <UiSelect Label="@(_closing ? L("Arşivdeki sonuç hesabı/belge","Archived closing evidence") : L("Arşivdeki izin veya değerlendirme belgesi","Archived permit or assessment evidence"))" Items="@EvidenceItems" @bind-Value="_permitEvidence" Required="true" />
+        <UiEvidencePicker English="@English" Label="@(_closing ? L("Arşivdeki sonuç hesabı/belge","Archived closing evidence") : L("Arşivdeki izin veya değerlendirme belgesi","Archived permit or assessment evidence"))" Items="@EvidenceItems" @bind-Value="_permitEvidence" Required="true" />
         <small>@L("İzin gerekliliği yetkili kişi tarafından belirlenir; uygulama resmî izin oluşturmaz.","An authorized person determines permit requirements; the application does not issue official permits.")</small>
     </RecordFormSection>
 </RecordFormDialog>

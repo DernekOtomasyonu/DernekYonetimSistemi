@@ -22,12 +22,12 @@
         <UiTextField Label="Dönem yılı" Type="number" @bind-Value="_year" Required="true" />
         <UiTextField Label="Tasdik / resmî kayıt numarası" @bind-Value="_certification" Required="true" />
         <UiTextField Label="Tasdik tarihi" Type="date" @bind-Value="_date" />
-        <UiSelect Label="Arşivdeki tasdik belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+        <UiEvidencePicker Label="Arşivdeki tasdik belgesi" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
     </RecordFormSection>
 </RecordFormDialog>
 <RecordFormDialog Visible="@_entryOpen" Title="@(_mode == "close" ? "Defter Dönemini Kapat" : "Deftere Kayıt Ekle")" Icon="description" SaveLabel="Kaydet" OnClose="() => _entryOpen = false" OnSave="SaveEntryAsync" Error="@_error">
     @if (_mode == "append") { <UiTextField Label="Kayıt tarihi" Type="date" @bind-Value="_date" /><UiTextField Label="İşlem / karar / evrak referansı" @bind-Value="_reference" Required="true" /><UiRichTextEditor Label="Kayıt açıklaması" @bind-Value="_description" /> }
-    <UiSelect Label="Arşivdeki dayanak belge" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+    <UiEvidencePicker Label="Arşivdeki dayanak belge" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
 </RecordFormDialog>
 @code {
     private List<RegisterBook> _books = [];

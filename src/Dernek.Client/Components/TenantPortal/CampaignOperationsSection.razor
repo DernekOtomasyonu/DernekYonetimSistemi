@@ -18,7 +18,7 @@
             <UiSelect Label="@L("Kampanya","Campaign")" Items="@OperationItems" @bind-Value="_reviewOperation" Required="true" />
             <UiTextField Label="@L("Arşiv referansı","Archive reference")" @bind-Value="_reviewReference" Required="true" />
         }
-        <UiSelect Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_reviewDocument" Required="true" />
+        <UiEvidencePicker English="@English" Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_reviewDocument" Required="true" />
         @if(_reviewTarget is not null){<UiSwitch Label="@L("Belge incelemesi kabul edildi","Document review accepted")" @bind-Value="_reviewAccepted" />}
     </RecordFormSection>
 </RecordFormDialog>
@@ -63,7 +63,7 @@
 </RecordFormDialog>
 <RecordFormDialog English="@English" Visible="@_reviewing" Title="@(_closing ? L("Kampanyayı Kapat","Close campaign") : L("Kampanya Onayı","Campaign approval"))" Saving="@_busy" Error="@_error" OnClose="Dismiss" OnSave="SubmitReviewAsync">
     <RecordFormSection Title="@(_selected?.Title ?? "")">
-        <UiSelect Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+        <UiEvidencePicker English="@English" Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
         @if(_closing){<UiTextField Label="@L("Kapanış gerekçesi","Closure reason")" @bind-Value="_reason" Required="true" />}
         else { <p>@L("Önce kampanya satırındaki İzin Bilgileri işleminden izin değerlendirmesini kaydedin. Onay farklı bir yönetici tarafından verilmelidir.","First record the permit assessment using the campaign permit details action. A different administrator must approve.")</p> }
     </RecordFormSection>
@@ -125,7 +125,7 @@
             <UiSelect Label="@L("Sicil kategorisi","Registry category")" Items="@SpeciesItems" @bind-Value="_species" />
             <UiTextField Label="@L("Belgedeki birim kapasitesi","Units recorded in evidence")" Type="number" @bind-Value="_ruleCapacity" Required="true" />
         }
-        <UiSelect Label="@L("Uzman/kurum veya inceleme belgesi","Expert/organization or review evidence")" Items="@EvidenceItems" @bind-Value="_ruleEvidence" Required="true" />
+        <UiEvidencePicker English="@English" Label="@L("Uzman/kurum veya inceleme belgesi","Expert/organization or review evidence")" Items="@EvidenceItems" @bind-Value="_ruleEvidence" Required="true" />
         <p>@L("Kapasite değeri yetkili belgede yer alan idari kayıt değeridir. Yazılım fiziki uygunluk veya işlem yöntemi belirlemez.","Capacity is the administrative value documented by the responsible authority. The software does not determine physical suitability or procedure.")</p>
     </RecordFormSection>
 </RecordFormDialog>
@@ -145,7 +145,7 @@
     </UiGrid>
 </div>
 <RecordFormDialog English="@English" Visible="@(_priceReview is not null)" Title="@(_retirePrice?L("Fiyatı Arşive Al","Retire price"):L("Fiyat Onayı","Price approval"))" Saving="@_busy" Error="@_error" OnClose="ClosePriceReview" OnSave="SubmitPriceReviewAsync">
-    <RecordFormSection Title="@L("Arşiv dayanağı","Archived evidence")"><UiSelect Label="@L("Onay belgesi","Review evidence")" Items="@EvidenceItems" @bind-Value="_priceEvidence" Required="@(_retirePrice||_priceReview?.SpeciesRuleId.HasValue==true)" /></RecordFormSection>
+    <RecordFormSection Title="@L("Arşiv dayanağı","Archived evidence")"><UiEvidencePicker English="@English" Label="@L("Onay belgesi","Review evidence")" Items="@EvidenceItems" @bind-Value="_priceEvidence" Required="@(_retirePrice||_priceReview?.SpeciesRuleId.HasValue==true)" /></RecordFormSection>
 </RecordFormDialog>
 <RecordFormDialog English="@English" Visible="@(_catalogMode!="")" Title="@CatalogTitle" Saving="@_busy" Error="@_error" OnClose="CloseCatalog" OnSave="SaveCatalogAsync">
     <RecordFormSection Title="@CatalogTitle" Icon="edit">

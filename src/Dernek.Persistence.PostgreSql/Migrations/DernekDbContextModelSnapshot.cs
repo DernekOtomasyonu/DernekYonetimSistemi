@@ -3894,6 +3894,80 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.ToTable("Integrations");
                 });
 
+            modelBuilder.Entity("Dernek.Domain.Entities.InventoryMovement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Destination")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("InventoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ItemName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("LotCode")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("PreviousStock")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RemainingStock")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Warehouse")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CreatedAtUtc");
+
+                    b.HasIndex("TenantId", "InventoryId", "CreatedAtUtc");
+
+                    b.ToTable("InventoryMovements", t =>
+                        {
+                            t.HasCheckConstraint("CK_InventoryMovement_Amounts", "\"Quantity\" >= 0 AND \"PreviousStock\" >= 0 AND \"RemainingStock\" >= 0 AND ((\"Kind\" = 'Dispatch' AND \"Quantity\" > 0 AND \"PreviousStock\" - \"Quantity\" = \"RemainingStock\") OR (\"Kind\" IN ('OpeningBalance', 'Receipt') AND \"PreviousStock\" + \"Quantity\" = \"RemainingStock\"))");
+                        });
+                });
+
             modelBuilder.Entity("Dernek.Domain.Entities.LedgerEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7180,6 +7254,16 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Team");
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.InventoryMovement", b =>
+                {
+                    b.HasOne("Dernek.Domain.Entities.InKindInventory", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "InventoryId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Dernek.Domain.Entities.MemberProfileImage", b =>

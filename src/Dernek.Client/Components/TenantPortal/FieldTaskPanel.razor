@@ -10,7 +10,7 @@
         <UiSelect Label="Kesinleşmiş plan ve sicil kaydı" Items="@TargetItems" @bind-Value="_target" />
         <UiTextField Label="Kayıt görevinin adı" @bind-Value="_title" />
         <UiTextField Label="Teslim tarihi (UTC)" Type="date" @bind-Value="_due" />
-        <UiSelect Label="İsteğe bağlı konum kaydının dayanağı" Items="@LocationOptions" @bind-Value="_basis" />
+        <UiEvidencePicker Label="İsteğe bağlı konum kaydının dayanağı" Items="@LocationOptions" @bind-Value="_basis" />
         <UiButton OnClick="Create" Disabled="@_busy">Görev taslağı oluştur</UiButton>
         @foreach (var task in _tasks)
         {
@@ -19,7 +19,7 @@
         @if (_media.Count > 0)
         {
             <h3>Görev medyası</h3>
-            <UiSelect Label="Gizlilik inceleme belgesi" Items="@ReviewDocuments" @bind-Value="_reviewDocument" />
+            <UiEvidencePicker Label="Gizlilik inceleme belgesi" Items="@ReviewDocuments" @bind-Value="_reviewDocument" />
             @foreach (var asset in _media)
             {
                 <p>@_tasks.FirstOrDefault(x=>x.Id==asset.TaskId)?.Title · @MediaState(asset.State)
@@ -61,7 +61,7 @@
             <UiTextField Label="İşlem açıklaması" @bind-Value="_note" />
             @if (row.State == FieldTaskState.Submitted)
             {
-                <UiSelect Label="İnceleme belgesi" Items="@_evidence" @bind-Value="_document" />
+                <UiEvidencePicker Label="İnceleme belgesi" Items="@_evidence" @bind-Value="_document" />
                 <UiButton OnClick="() => Apply(FieldTaskState.Approved)" Disabled="@_busy">Kaydı onayla</UiButton>
                 <UiButton OnClick="() => Apply(FieldTaskState.NeedsCorrection)" Disabled="@_busy">Düzeltme iste</UiButton>
             }
