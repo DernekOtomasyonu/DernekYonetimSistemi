@@ -1,3 +1,4 @@
+using Dernek.Business.Dtos;
 using Dernek.Common.Enums;
 using Dernek.Data.Persistence;
 using Dernek.Data.Tenancy;
@@ -14,6 +15,7 @@ public interface IDigitalEnterpriseService
     Task<List<ContentArticle>> ListArticlesAsync(CancellationToken ct = default);
     Task AddArticleAsync(string title, ArticleChannel channel, ArticleLanguage language, CancellationToken ct = default);
     Task<List<LedgerEntry>> ListLedgerAsync(CancellationToken ct = default);
+    Task AddCrmAsync(NewCrmContactDto input, CancellationToken ct = default);
     Task<List<CrmContact>> ListCrmAsync(CancellationToken ct = default);
     Task<List<HrStaff>> ListHrAsync(CancellationToken ct = default);
     Task<List<IntegrationItem>> ListIntegrationsAsync(CancellationToken ct = default);
@@ -62,6 +64,16 @@ public sealed class DigitalEnterpriseService : IDigitalEnterpriseService
     {
         await PermissionPolicy.EnsureConfiguredAsync(_db,_tenant.TenantId,_user.UserId,PermissionArea.Accounting,ct); var db = _db; return await db.LedgerEntries.AsNoTracking().OrderByDescending(l => l.Date).ToListAsync(ct); }
 
+    public async Task AddCrmAsync(NewCrmContactDto input, CancellationToken ct=default)
+    {
+        var tenant=_tenant.TenantId??throw new UnauthorizedAccessException();
+        var actor=_user.UserId??throw new UnauthorizedAccessException();
+        await PermissionPolicy.EnsureAsync(_db,tenant,actor,PermissionArea.AccessManagement,ct);
+        if(string.IsNullOrWhiteSpace(input.ContactName)||input.ContactName.Trim().Length>200||string.IsNullOrWhiteSpace(input.Owner)||input.Owner.Trim().Length>200||input.Organization?.Length>200||input.EstimatedValueTry<0||input.EstimatedValueTry>9999999999999999m||decimal.Round(input.EstimatedValueTry,2)!=input.EstimatedValueTry||!Enum.IsDefined(input.Stage)||input.NextFollowUp==default)
+            throw new InvalidOperationException("İletişim kişisi, sorumlu, aşama, takip tarihi ve tutar bilgilerini kontrol ediniz.");
+        var row=new CrmContact{TenantId=tenant,Code=$"CRM-{Guid.NewGuid():N}",ContactName=input.ContactName.Trim(),Organization=input.Organization?.Trim()??"",Stage=input.Stage,Owner=input.Owner.Trim(),EstimatedValueTry=input.EstimatedValueTry,NextFollowUp=DateTime.SpecifyKind(input.NextFollowUp.Date,DateTimeKind.Utc)};
+        _db.CrmContacts.Add(row);AuditHelper.Append(_db,_tenant,_user,$"{row.Code} iş ortağı kaydedildi","CRM");await _db.SaveChangesAsync(ct);
+    }
     public async Task<List<CrmContact>> ListCrmAsync(CancellationToken ct = default)
     { var db = _db; return await db.CrmContacts.AsNoTracking().OrderByDescending(c => c.EstimatedValueTry).ToListAsync(ct); }
 

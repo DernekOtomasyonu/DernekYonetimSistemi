@@ -13,6 +13,9 @@ public interface IAidService
     Task<List<QurbaniRecord>> ListQurbaniAsync(CancellationToken ct = default);
     Task AddQurbaniAsync(NewQurbaniDto dto, CancellationToken ct = default);
     Task SendQurbaniMediaAsync(Guid id, CancellationToken ct = default);
+    Task AddSocialAidAsync(NewSocialAidDto input, CancellationToken ct = default);
+    Task AddInventoryAsync(NewInventoryDto input, CancellationToken ct = default);
+    Task AddSustainableAsync(NewSustainableProgramDto input, CancellationToken ct = default);
     Task<List<SocialAidTracking>> ListSocialAidAsync(CancellationToken ct = default);
     Task ConfirmSocialAidAsync(Guid id, CancellationToken ct = default);
     Task<List<CashAid>> ListCashAidsAsync(CancellationToken ct = default);
@@ -67,17 +70,58 @@ public sealed class AidService : IAidService
         throw new InvalidOperationException("Gerçek medya dosyası ve gönderim servisi olmadan gönderilmiş olarak işaretlenemez.");
     }
 
+    private async Task<Guid> AuthorizeAidAsync(CancellationToken ct)
+    {
+        var tenant = _tenant.TenantId ?? throw new UnauthorizedAccessException();
+        var actor = _user.UserId ?? throw new UnauthorizedAccessException();
+        await PermissionPolicy.EnsureAsync(_db,tenant,actor,PermissionArea.Finance,ct);
+        return tenant;
+    }
+    private static bool ValidText(string? value, int max=200) => !string.IsNullOrWhiteSpace(value) && value.Trim().Length<=max;
+    private static bool ValidMoney(decimal value) => value>=0 && value<=9999999999999999m && decimal.Round(value,2)==value;
+    public async Task AddSocialAidAsync(NewSocialAidDto input, CancellationToken ct=default)
+    {
+        var tenant=await AuthorizeAidAsync(ct);
+        if(!Enum.IsDefined(input.Kind)||!ValidText(input.Beneficiary)||!ValidText(input.Program)||!ValidText(input.Country)||!ValidText(input.Region)||!ValidText(input.Quantity)||!ValidText(input.Caseworker)||!ValidText(input.ReceiptReference)||!ValidMoney(input.AmountTry)||input.DeliveryDate==default)
+            throw new InvalidOperationException("Yararlanıcı, yardım programı, konum, miktar, tarih, sorumlu ve belge referansı gereklidir.");
+        if(await _db.SocialAidTrackings.AnyAsync(x=>x.TenantId==tenant&&x.ReceiptNo==input.ReceiptReference.Trim(),ct)) throw new InvalidOperationException("Teslimat referansı zaten kayıtlı.");
+        var row=new SocialAidTracking{TenantId=tenant,Code=$"SA-{Guid.NewGuid():N}",AidKind=input.Kind,BeneficiaryOrGroup=input.Beneficiary.Trim(),ProgramName=input.Program.Trim(),Country=input.Country.Trim(),Region=input.Region.Trim(),QuantityOrAmountLabel=input.Quantity.Trim(),AmountTry=input.AmountTry,DeliveredDate=DateTime.SpecifyKind(input.DeliveryDate.Date,DateTimeKind.Utc),Caseworker=input.Caseworker.Trim(),ReceiptNo=input.ReceiptReference.Trim(),ProofStatus=ProofStatus.PendingApproval};
+        _db.SocialAidTrackings.Add(row);
+        AuditHelper.Append(_db,_tenant,_user,$"{row.Code} sosyal yardım kaydı oluşturuldu","Sosyal Yardımlar");
+        await _db.SaveChangesAsync(ct);
+    }
+    public async Task AddInventoryAsync(NewInventoryDto input, CancellationToken ct=default)
+    {
+        var tenant=await AuthorizeAidAsync(ct);
+        if(!Enum.IsDefined(input.Category)||!ValidText(input.Name)||!ValidText(input.Warehouse)||!ValidText(input.Unit)||!ValidText(input.LotCode)||input.Quantity<=0||input.ExpiryDate==default)
+            throw new InvalidOperationException("Malzeme, depo, lot, birim, pozitif stok ve tarih zorunludur.");
+        var row=new InKindInventory{TenantId=tenant,Code=$"ST-{Guid.NewGuid():N}",ItemName=input.Name.Trim(),Warehouse=input.Warehouse.Trim(),Category=input.Category,StockQty=input.Quantity,Unit=input.Unit.Trim(),LotCode=input.LotCode.Trim(),ExpiryDate=DateTime.SpecifyKind(input.ExpiryDate.Date,DateTimeKind.Utc),Status=input.Quantity<150?InventoryStatus.CriticalStock:InventoryStatus.Sufficient};
+        _db.InKindInventory.Add(row);AuditHelper.Append(_db,_tenant,_user,$"{row.Code} stok girişi kaydedildi","Ayni Yardımlar");await _db.SaveChangesAsync(ct);
+    }
+    public async Task AddSustainableAsync(NewSustainableProgramDto input, CancellationToken ct=default)
+    {
+        var tenant=await AuthorizeAidAsync(ct);
+        if(!Enum.IsDefined(input.Model)||!ValidText(input.Title)||!ValidText(input.Country)||!ValidText(input.Region)||input.BeneficiaryCount<0||!ValidMoney(input.MonthlyCommitmentTry))
+            throw new InvalidOperationException("Program, bölge, yararlanıcı ve tutar bilgilerini kontrol ediniz.");
+        var row=new SustainableProgram{TenantId=tenant,Code=$"SP-{Guid.NewGuid():N}",Title=input.Title.Trim(),Model=input.Model,Country=input.Country.Trim(),Region=input.Region.Trim(),BeneficiaryCount=input.BeneficiaryCount,MonthlyCommitmentTry=input.MonthlyCommitmentTry,Status=SustainableStatus.SeekingFunding};
+        _db.SustainablePrograms.Add(row);AuditHelper.Append(_db,_tenant,_user,$"{row.Code} program oluşturuldu","Sürdürülebilir Yardımlar");await _db.SaveChangesAsync(ct);
+    }
+
     public async Task<List<SocialAidTracking>> ListSocialAidAsync(CancellationToken ct = default)
     {
         var db = _db;
-        return await db.SocialAidTrackings.AsNoTracking().OrderByDescending(s => s.DeliveredDate).ToListAsync(ct);
+        var tenant = await AuthorizeAidAsync(ct);
+        return await db.SocialAidTrackings.AsNoTracking().Where(x=>x.TenantId==tenant).OrderByDescending(s => s.DeliveredDate).ToListAsync(ct);
     }
 
     public async Task ConfirmSocialAidAsync(Guid id, CancellationToken ct = default)
     {
         var db = _db;
-        var s = await db.SocialAidTrackings.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (s is null) return;
+        var tenant = await AuthorizeAidAsync(ct);
+        var s = await db.SocialAidTrackings.FirstOrDefaultAsync(x => x.TenantId==tenant && x.Id == id, ct);
+        if (s is null) throw new InvalidOperationException("Teslimat kaydı bulunamadı.");
+        if (s.ProofStatus==ProofStatus.Delivered) return;
+        if(s.DeliveredDate.Date>DateTime.UtcNow.Date) throw new InvalidOperationException("Gelecekteki teslimat onaylanamaz.");
         s.ProofStatus = ProofStatus.Delivered;
         AuditHelper.Append(db, _tenant, _user, $"{s.BeneficiaryOrGroup} ({s.ReceiptNo}) saha teslimat kanıtı onaylandı", "Sosyal Yardımlar");
         await db.SaveChangesAsync(ct);
@@ -134,30 +178,40 @@ public sealed class AidService : IAidService
 
     public async Task DispatchStockAsync(Guid id, int qty, CancellationToken ct = default)
     {
-        var db = _db;
-        var item = await db.InKindInventory.FirstOrDefaultAsync(i => i.Id == id, ct);
-        if (item is null) return;
-        item.StockQty = Math.Max(0, item.StockQty - qty);
-        item.Status = item.StockQty < 150 ? InventoryStatus.CriticalStock : InventoryStatus.Sufficient;
-        AuditHelper.Append(db, _tenant, _user, $"{item.ItemName} ({qty} {item.Unit}) saha sevkiyatı çıkarıldı", "Ayni Yardımlar");
-        await db.SaveChangesAsync(ct);
+        var tenant=await AuthorizeAidAsync(ct);
+        if(qty<=0)throw new InvalidOperationException("Sevk miktarı pozitif olmalıdır.");
+        var db=_db;
+        var item=await db.InKindInventory.AsNoTracking().SingleOrDefaultAsync(x=>x.TenantId==tenant&&x.Id==id,ct)
+            ??throw new InvalidOperationException("Stok kaydı bulunamadı.");
+        if(item.StockQty-item.ReservedQty<qty)throw new InvalidOperationException("Rezerve olmayan stok miktarı yetersiz.");
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        var changed=await db.InKindInventory.Where(x=>x.TenantId==tenant&&x.Id==id&&x.StockQty-x.ReservedQty>=qty)
+            .ExecuteUpdateAsync(set=>set.SetProperty(x=>x.StockQty,x=>x.StockQty-qty)
+                .SetProperty(x=>x.Status,x=>x.StockQty-qty<150?InventoryStatus.CriticalStock:InventoryStatus.Sufficient)
+                .SetProperty(x=>x.UpdatedAtUtc,DateTime.UtcNow),ct);
+        if(changed!=1)throw new InvalidOperationException("Stok değişti; listeyi yenileyiniz.");
+        AuditHelper.Append(db,_tenant,_user,$"{item.Code} ({qty} {item.Unit}) saha sevkiyatı çıkarıldı","Ayni Yardımlar");
+        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
     }
 
     public async Task<List<InKindInventory>> ListInventoryAsync(CancellationToken ct = default)
     {
         var db = _db;
-        return await db.InKindInventory.AsNoTracking().OrderBy(i => i.StockQty).ToListAsync(ct);
+        var tenant=await AuthorizeAidAsync(ct);
+        return await db.InKindInventory.AsNoTracking().Where(x=>x.TenantId==tenant).OrderBy(i => i.StockQty).ToListAsync(ct);
     }
 
     public async Task<List<SustainableProgram>> ListSustainableAsync(CancellationToken ct = default)
     {
         var db = _db;
-        return await db.SustainablePrograms.AsNoTracking().OrderByDescending(s => s.FundedPct).ToListAsync(ct);
+        var tenant=await AuthorizeAidAsync(ct);
+        return await db.SustainablePrograms.AsNoTracking().Where(x=>x.TenantId==tenant).OrderByDescending(s => s.FundedPct).ToListAsync(ct);
     }
 }
 
 public interface IProjectService
 {
+    Task AddAsync(NewProjectEventDto input, CancellationToken ct = default);
     Task<List<ProjectEvent>> ListAsync(CancellationToken ct = default);
     Task ContributeAsync(Guid projectId, decimal amountTry, FundingMode mode, Guid donorId, DonationChannel channel = DonationChannel.BankTransfer, CancellationToken ct = default);
     Task ContributeForMemberAsync(Guid projectId, decimal amountTry, FundingMode mode, Guid memberId, CancellationToken ct = default);
@@ -173,6 +227,19 @@ public sealed class ProjectService : IProjectService
     public ProjectService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user, FinanceService finance)
     { _db = db; _tenant = tenant; _user = user; _finance = finance; }
 
+    public async Task AddAsync(NewProjectEventDto input, CancellationToken ct=default)
+    {
+        var tenant=_tenant.TenantId??throw new UnauthorizedAccessException();
+        var actor=_user.UserId??throw new UnauthorizedAccessException();
+        await PermissionPolicy.EnsureAsync(_db,tenant,actor,PermissionArea.Finance,ct);
+        if(string.IsNullOrWhiteSpace(input.Title)||input.Title.Trim().Length>256||string.IsNullOrWhiteSpace(input.Branch)||string.IsNullOrWhiteSpace(input.Country)||string.IsNullOrWhiteSpace(input.Lead)||input.BudgetTry<0||input.BudgetTry>9999999999999999m||decimal.Round(input.BudgetTry,2)!=input.BudgetTry||input.Capacity<0||input.StartDate==default||input.EndDate<input.StartDate||!Enum.IsDefined(input.Kind)||!Enum.IsDefined(input.FundingModel))
+            throw new InvalidOperationException("Proje adı, şube, ülke, sorumlu, bütçe ve tarih bilgilerini kontrol ediniz.");
+        if(input.FundingModel!=FundingModel.Flexible&&(string.IsNullOrWhiteSpace(input.FixedPackageLabel)||input.FixedPackageTry is null or <=0||input.FixedPackageTry>9999999999999999m||decimal.Round(input.FixedPackageTry.Value,2)!=input.FixedPackageTry.Value))
+            throw new InvalidOperationException("Sabit fon paketi adı ve tutarı gereklidir.");
+        if(!await _db.Branches.AnyAsync(b=>b.TenantId==tenant&&b.Name==input.Branch,ct))throw new InvalidOperationException("Geçerli bir şube seçiniz.");
+        var row=new ProjectEvent{TenantId=tenant,Code=$"PRJ-{Guid.NewGuid():N}",Title=input.Title.Trim(),Kind=input.Kind,Branch=input.Branch,Country=input.Country.Trim(),Region=input.Region.Trim(),Lead=input.Lead.Trim(),BudgetTry=input.BudgetTry,Capacity=input.Capacity,DateRange=$"{input.StartDate:dd.MM.yyyy} – {input.EndDate:dd.MM.yyyy}",FundingModel=input.FundingModel,FixedPackageLabel=input.FundingModel==FundingModel.Flexible?null:input.FixedPackageLabel,FixedPackageTry=input.FundingModel==FundingModel.Flexible?null:input.FixedPackageTry,Status=ProjectStatus.Planned};
+        _db.ProjectEvents.Add(row);AuditHelper.Append(_db,_tenant,_user,$"{row.Code} proje veya etkinlik oluşturuldu","Proje & Etkinlik");await _db.SaveChangesAsync(ct);
+    }
     public async Task<List<ProjectEvent>> ListAsync(CancellationToken ct = default)
     {
         var db = _db;

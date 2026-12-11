@@ -17,7 +17,9 @@ public enum PostingPurpose
     /// <summary>Yardım gideri.</summary>
     AidExpense,
     /// <summary>Diğer gider.</summary>
-    OtherExpense
+    OtherExpense,
+    /// <summary>Belgeli kur farkı düzeltmesi için onaylı hesap.</summary>
+    FxDifference
 }
 public sealed class PostingAccount : TenantEntity
 {

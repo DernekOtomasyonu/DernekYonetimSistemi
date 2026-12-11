@@ -9,25 +9,25 @@
             <span class="ui-grid-title-icon"><UiIcon Name="@Icon" /></span>
             <div>
                 <h2>@Title</h2>
-                <span class="ui-grid-count">@_rows.Count.ToString("N0") kayıt</span>
+                <span class="ui-grid-count">@_rows.Count.ToString("N0") @L("kayıt","records")</span>
             </div>
         </div>
         <div class="ui-grid-actions">
             @if (_selected.Count > 0)
             {
-                <span class="ui-grid-selection-count">@_selected.Count seçili</span>
-                <button type="button" class="ui-grid-command" @onclick="ClearSelection" aria-label="Seçimi temizle" title="Seçimi temizle"><UiIcon Name="close" /></button>
+                <span class="ui-grid-selection-count">@_selected.Count @L("seçili","selected")</span>
+                <button type="button" class="ui-grid-command" @onclick="ClearSelection" aria-label="@L("Seçimi temizle","Clear selection")" title="@L("Seçimi temizle","Clear selection")"><UiIcon Name="close" /></button>
             }
-            <button type="button" class="ui-grid-command" aria-label="Sütun filtrelerini göster veya gizle" aria-pressed="@(_showColumnFilters ? "true" : "false")" @onclick="ToggleColumnFilters"><UiIcon Name="filter_alt" /><span class="ui-grid-command-label">Filtreler</span></button>
+            <button type="button" class="ui-grid-command" aria-label="@L("Sütun filtrelerini göster veya gizle","Toggle column filters")" aria-pressed="@(_showColumnFilters ? "true" : "false")" @onclick="ToggleColumnFilters"><UiIcon Name="filter_alt" /><span class="ui-grid-command-label">@L("Filtreler","Filters")</span></button>
             @if (_columnFilters.Count > 0)
             {
-                <button type="button" class="ui-grid-command" aria-label="Sütun filtrelerini temizle" @onclick="ClearColumnFilters"><UiIcon Name="filter_alt_off" /><span>Temizle</span></button>
+                <button type="button" class="ui-grid-command" aria-label="@L("Sütun filtrelerini temizle","Clear column filters")" @onclick="ClearColumnFilters"><UiIcon Name="filter_alt_off" /><span>@L("Temizle","Clear")</span></button>
             }
-            <button type="button" class="ui-grid-command" title="Satır yoğunluğunu değiştir" aria-label="Satır yoğunluğunu değiştir" aria-pressed="@(_compact ? "true" : "false")" @onclick="ToggleDensity">
-                <UiIcon Name="@(_compact ? "density_medium" : "density_small")" /><span class="ui-grid-command-label">@(_compact ? "Rahat" : "Kompakt")</span>
+            <button type="button" class="ui-grid-command" title="@L("Satır yoğunluğunu değiştir","Toggle row density")" aria-label="@L("Satır yoğunluğunu değiştir","Toggle row density")" aria-pressed="@(_compact ? "true" : "false")" @onclick="ToggleDensity">
+                <UiIcon Name="@(_compact ? "density_medium" : "density_small")" /><span class="ui-grid-command-label">@(_compact ? L("Rahat","Comfortable") : L("Kompakt","Compact"))</span>
             </button>
             <button type="button" class="ui-grid-command ui-grid-export" @onclick="ExportAsync" disabled="@(_rows.Count == 0 || _exporting)">
-                <UiIcon Name="download" /><span>@(_selected.Count > 0 ? "Seçilenleri aktar" : "CSV Aktar")</span>
+                <UiIcon Name="download" /><span>@(_selected.Count > 0 ? L("Seçilenleri aktar","Export selected") : L("CSV Aktar","Export CSV"))</span>
             </button>
         </div>
     </div>
@@ -38,10 +38,10 @@
             {
                 <div class="ui-grid-search">
                     <UiIcon Name="search" />
-                    <input type="search" aria-label="@SearchPlaceholder" placeholder="@SearchPlaceholder" value="@SearchText" @oninput="OnSearchAsync" />
+                    <input type="search" aria-label="@(English&&SearchPlaceholder=="Ara..."?"Search...":SearchPlaceholder)" placeholder="@(English&&SearchPlaceholder=="Ara..."?"Search...":SearchPlaceholder)" value="@SearchText" @oninput="OnSearchAsync" />
                     @if (!string.IsNullOrWhiteSpace(SearchText))
                     {
-                        <button type="button" class="ui-grid-command" @onclick="ClearSearchAsync" aria-label="Aramayı temizle" title="Aramayı temizle"><UiIcon Name="close" /></button>
+                        <button type="button" class="ui-grid-command" @onclick="ClearSearchAsync" aria-label="@L("Aramayı temizle","Clear search")" title="@L("Aramayı temizle","Clear search")"><UiIcon Name="close" /></button>
                     }
                 </div>
             }
@@ -55,21 +55,21 @@
     {
         <UiAlert Text="@_exportError" IsError="true" />
     }
-    <div class="ui-grid-scroll" tabindex="0" aria-label="@Title tablo alanı">
+    <div class="ui-grid-scroll" tabindex="0" aria-label="@($"{Title} {L("tablo alanı","table area")}")">
         <table class="ui-grid @(_compact ? "ui-grid--compact" : "")">
             <thead>
                 <tr>
                     <th class="ui-grid-select-cell" scope="col">
-                        <button type="button" class="ui-grid-select-toggle" aria-label="Sayfadaki tüm satırları seç" aria-pressed="@(SomePageSelected ? "mixed" : AllPageSelected ? "true" : "false")" disabled="@(_rows.Count == 0)" @onclick="TogglePage"><span aria-hidden="true"></span></button>
+                        <button type="button" class="ui-grid-select-toggle" aria-label="@L("Sayfadaki tüm satırları seç","Select all page rows")" aria-pressed="@(SomePageSelected ? "mixed" : AllPageSelected ? "true" : "false")" disabled="@(_rows.Count == 0)" @onclick="TogglePage"><span aria-hidden="true"></span></button>
                     </th>
-                    <th class="ui-grid-index-cell" scope="col" title="Satır numarası">#</th>
+                    <th class="ui-grid-index-cell" scope="col" title="@L("Satır numarası","Row number")">#</th>
                     @foreach (var column in Schema.Columns)
                     {
                         var current = column;
                         <th scope="col" @key="current.Label" class="@ColumnClass(current)" aria-sort="@SortAria(current)">
                             @if (current.SortKey is not null)
                             {
-                                <button type="button" class="ui-grid-sort" @onclick="() => SortBy(current)" title="@($"{current.Label} sütununu sırala")">
+                                <button type="button" class="ui-grid-sort" @onclick="() => SortBy(current)" title="@(English?$"Sort {current.Label}":$"{current.Label} sütununu sırala")">
                                     <span>@current.Label</span><UiIcon Name="@SortIcon(current)" />
                                 </button>
                             }
@@ -90,7 +90,7 @@
                             <td @key="current.Label" class="ui-grid-filter-cell">
                                 @if (current.ExportValue is not null)
                                 {
-                                    <input type="search" aria-label="@($"{current.Label} filtrele")" placeholder="Filtrele" value="@GetColumnFilter(current)" @oninput="e => SetColumnFilter(current, e)" />
+                                    <input type="search" aria-label="@(English?$"Filter {current.Label}":$"{current.Label} filtrele")" placeholder="@L("Filtrele","Filter")" value="@GetColumnFilter(current)" @oninput="e => SetColumnFilter(current, e)" />
                                 }
                             </td>
                         }
@@ -103,8 +103,8 @@
                     <tr><td colspan="@(Schema.Columns.Count + 2)" class="ui-grid-empty-cell">
                         <div class="ui-empty">
                             <UiIcon Name="@EmptyIcon" />
-                            <strong>@EmptyTitle</strong>
-                            @if (!string.IsNullOrEmpty(EmptyText)) { <div class="small">@EmptyText</div> }
+                            <strong>@(English&&EmptyTitle=="Kayıt bulunamadı"?"No records found":EmptyTitle)</strong>
+                            @if (!string.IsNullOrEmpty(EmptyText)) { <div class="small">@(English&&EmptyText=="Arama filtrelerini değiştirip tekrar deneyin."?"Change the filters and try again.":EmptyText)</div> }
                         </div>
                     </td></tr>
                 }
@@ -117,7 +117,7 @@
                         var selected = _selected.Contains(key);
                         index++;
                         <tr @key="key" class="@(selected ? "ui-grid-row-selected" : "")" aria-selected="@(selected ? "true" : "false")">
-                            <td class="ui-grid-select-cell"><button type="button" class="ui-grid-select-toggle" aria-label="@($"{index}. satırı seç")" aria-pressed="@(selected ? "true" : "false")" @onclick="() => ToggleRow(key)"><span aria-hidden="true"></span></button></td>
+                            <td class="ui-grid-select-cell"><button type="button" class="ui-grid-select-toggle" aria-label="@(English?$"Select row {index}":$"{index}. satırı seç")" aria-pressed="@(selected ? "true" : "false")" @onclick="() => ToggleRow(key)"><span aria-hidden="true"></span></button></td>
                             <td class="ui-grid-index-cell">@index</td>
                             @RowTemplate(item)
                         </tr>
@@ -129,27 +129,29 @@
     @if (FooterContent is not null) { <div class="ui-grid-summary">@FooterContent</div> }
     <footer class="ui-grid-footer">
         <div class="ui-grid-range" aria-live="polite">
-            @(_rows.Count == 0 ? "0 kayıt" : $"{PageStart + 1:N0}–{Math.Min(PageStart + _pageSize, _rows.Count):N0} / {_rows.Count:N0} kayıt")
+            @(_rows.Count == 0 ? L("0 kayıt","0 records") : $"{PageStart + 1:N0}–{Math.Min(PageStart + _pageSize, _rows.Count):N0} / {_rows.Count:N0} {L("kayıt","records")}")
         </div>
         <div class="ui-grid-pagination">
             <label class="ui-grid-page-size">
-                <span>Satır / sayfa</span>
-                <select aria-label="Sayfa başına satır sayısı" value="@_pageSize" @onchange="ChangePageSize">
+                <span>@L("Satır / sayfa","Rows / page")</span>
+                <select aria-label="@L("Sayfa başına satır sayısı","Rows per page")" value="@_pageSize" @onchange="ChangePageSize">
                     @foreach (var size in PageSizes) { <option value="@size" selected="@(size == _pageSize)">@size</option> }
                 </select>
             </label>
-            <div class="ui-grid-pager" aria-label="Sayfalama">
-                <button type="button" class="ui-grid-page-btn" aria-label="İlk sayfa" title="İlk sayfa" disabled="@(_page == 0)" @onclick="() => GoTo(0)"><UiIcon Name="first_page" /></button>
-                <button type="button" class="ui-grid-page-btn" aria-label="Önceki sayfa" title="Önceki sayfa" disabled="@(_page == 0)" @onclick="() => GoTo(_page - 1)"><UiIcon Name="chevron_left" /></button>
+            <div class="ui-grid-pager" aria-label="@L("Sayfalama","Pagination")">
+                <button type="button" class="ui-grid-page-btn" aria-label="@L("İlk sayfa","First page")" title="@L("İlk sayfa","First page")" disabled="@(_page == 0)" @onclick="() => GoTo(0)"><UiIcon Name="first_page" /></button>
+                <button type="button" class="ui-grid-page-btn" aria-label="@L("Önceki sayfa","Previous page")" title="@L("Önceki sayfa","Previous page")" disabled="@(_page == 0)" @onclick="() => GoTo(_page - 1)"><UiIcon Name="chevron_left" /></button>
                 <span class="ui-grid-page-number">@(_page + 1) / @PageCount</span>
-                <button type="button" class="ui-grid-page-btn" aria-label="Sonraki sayfa" title="Sonraki sayfa" disabled="@(_page >= PageCount - 1)" @onclick="() => GoTo(_page + 1)"><UiIcon Name="chevron_right" /></button>
-                <button type="button" class="ui-grid-page-btn" aria-label="Son sayfa" title="Son sayfa" disabled="@(_page >= PageCount - 1)" @onclick="() => GoTo(PageCount - 1)"><UiIcon Name="last_page" /></button>
+                <button type="button" class="ui-grid-page-btn" aria-label="@L("Sonraki sayfa","Next page")" title="@L("Sonraki sayfa","Next page")" disabled="@(_page >= PageCount - 1)" @onclick="() => GoTo(_page + 1)"><UiIcon Name="chevron_right" /></button>
+                <button type="button" class="ui-grid-page-btn" aria-label="@L("Son sayfa","Last page")" title="@L("Son sayfa","Last page")" disabled="@(_page >= PageCount - 1)" @onclick="() => GoTo(PageCount - 1)"><UiIcon Name="last_page" /></button>
             </div>
         </div>
     </footer>
 </section>
 
 @code {
+    [Parameter] public bool English { get; set; }
+    private string L(string tr,string en)=>English?en:tr;
     [Parameter] public string Title { get; set; } = "";
     [Parameter] public string Icon { get; set; } = "table";
     [Parameter] public string Class { get; set; } = "";

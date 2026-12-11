@@ -3,6 +3,8 @@ namespace Dernek.Domain.Entities;
 public sealed class TenantAccessProfile : TenantEntity
 {
     public Guid UserId { get; set; }
+    public Guid? RegistryRegionId { get; set; }
+    public Guid? AnimalReviewMandateId { get; set; }
     public bool Finance { get; set; }
     public bool Accounting { get; set; }
     public bool Compliance { get; set; }

@@ -5,6 +5,8 @@
 
 <LoginForm Role="UserRole.Member" Error="@Error" Tenants="_tenants" DemoEmail="ahmet.karahan@dernekotomasyonu.org.tr" />
 
+<a href="/member/aid">Bağışçı erişim koduyla giriş</a>
+
 @code {
     private List<Tenant> _tenants = [];
     private string Error => Nav.Uri.Contains("error=1") ? "E-posta veya şifre hatalı. Tekrar deneyin." : "";

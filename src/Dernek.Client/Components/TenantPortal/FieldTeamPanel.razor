@@ -1,0 +1,95 @@
+@inject FieldStaffService Service
+@inject CampaignAnimalService Registry
+@inject ComplianceService Compliance
+<UiButton Icon="groups" OnClick="Open" Disabled="@_busy">Saha yetkileri</UiButton>
+<UiAlert Text="@_error" IsError="true" />
+@if (_open)
+{
+    <UiDialog Visible="true" Wide="true" Title="Saha ekipleri ve personel yetkileri" OnClose="Close">
+        <UiAlert Text="@_error" IsError="true" />
+        <UiSelect Label="Kampanya" Items="@_campaigns" @bind-Value="_operation" />
+        <UiButton OnClick="LoadOperation" Disabled="@_busy">Kampanyayı aç</UiButton>
+        @if (_loaded == _operation && _options != null)
+        {
+            <FieldTaskPanel @key="_loaded" OperationId="@Guid.Parse(_loaded)" />
+            <UiSelect Label="Dernek ekibi" Items="@Items(_options.Teams)" @bind-Value="_erpTeam" />
+            <UiSelect Label="Saha" Items="@Items(_options.Sites)" @bind-Value="_site" />
+            <UiTextField Label="Görev kapasitesi" Type="number" @bind-Value="_capacity" />
+            <UiButton OnClick="CreateTeam" Disabled="@_busy">Saha ekibi oluştur</UiButton>
+            @foreach (var team in _teams)
+            {
+                <UiButton OnClick="() => SelectTeam(team)" Disabled="@_busy">@team.Name · @_options.Sites.FirstOrDefault(s=>s.Id==team.SiteId)?.Name</UiButton>
+            }
+            @if (_selected != null)
+            {
+                <h3>@_selected.Name</h3>
+                <UiSelect Label="Personel" Items="@Items(_staff)" @bind-Value="_person" />
+                <UiTextField Label="Belgelenmiş Telegram kullanıcı numarası" @bind-Value="_telegram" />
+                <UiSelect Label="Kimlik eşleştirme belgesi" Items="@_evidence" @bind-Value="_document" />
+                <UiSwitch Label="Saha ekip sorumlusu" @bind-Value="_lead" />
+                <UiButton OnClick="Invite" Disabled="@_busy">Tek kullanımlık davet hazırla</UiButton>
+                @if (_invite != null)
+                {
+                    <p>Daveti ilgili personele özel olarak iletin. Son kullanım @_invite.ExpiresAtUtc.ToLocalTime().ToString("g").</p>
+                    <code>@_invite.Value</code>
+                }
+                <UiTextField Label="Yetki iptal gerekçesi" @bind-Value="_reason" />
+                @foreach (var grant in _grants)
+                {
+                    <p>@grant.StaffName · @(grant.Lead ? "Sorumlu" : "Üye") · @(grant.Revoked ? "İptal" : grant.Verified ? "Doğrulandı" : grant.ExpiresAtUtc <= DateTime.UtcNow ? "Davet süresi doldu" : "Davet bekliyor")
+                    @if (!grant.Revoked) { <UiButton OnClick="() => Revoke(grant)" Disabled="@_busy">Yetkiyi iptal et</UiButton> }</p>
+                }
+            }
+        }
+    </UiDialog>
+}
+@code {
+    private bool _busy, _open, _lead;
+    private string _operation="", _loaded="", _erpTeam="", _site="", _capacity="1", _person="", _telegram="", _document="", _reason="", _error="";
+    private List<UiSelect.SelectItem> _campaigns=[], _evidence=[];
+    private List<FieldTeamRow> _teams=[];
+    private List<FieldOption> _staff=[];
+    private List<StaffGrantRow> _grants=[];
+    private FieldStaffOptions? _options;
+    private FieldTeamRow? _selected;
+    private FieldInvite? _invite;
+    private Guid _teamCommand, _inviteCommand;
+    private static IEnumerable<UiSelect.SelectItem> Items(IEnumerable<FieldOption> rows) => rows.Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Name));
+    private async Task Run(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy=true; _error="";
+        try { await action(); } catch(InvalidOperationException ex) { _error=ex.Message; }
+        catch(Exception) { _error="Saha işlemi tamamlanamadı. Yetki ve kayıtları kontrol edin."; }
+        finally { _busy=false; }
+    }
+    private Task Open() => Run(async () => {
+        _campaigns=(await Registry.CampaignsAsync(includeWater:true)).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title)).ToList();
+        _operation=_campaigns.FirstOrDefault()?.Value??""; _loaded=""; _open=true;
+    });
+    private void Close() { if (!_busy) { _invite=null; _open=false; } }
+    private Task LoadOperation() => Run(async () => {
+        var id=Guid.Parse(_operation); _options=await Service.OptionsAsync(id); _teams=await Service.TeamsAsync(id);
+        _erpTeam=_options.Teams.FirstOrDefault()?.Id.ToString()??""; _site=_options.Sites.FirstOrDefault()?.Id.ToString()??"";
+        _teamCommand=Guid.NewGuid(); _selected=null; _invite=null; _loaded=_operation;
+    });
+    private Task CreateTeam() => Run(async () => {
+        var id=Guid.Parse(_loaded);
+        await Service.CreateTeamAsync(new(_teamCommand,id,Guid.Parse(_site),Guid.Parse(_erpTeam),int.Parse(_capacity)));
+        _teams=await Service.TeamsAsync(id); _teamCommand=Guid.NewGuid();
+    });
+    private Task SelectTeam(FieldTeamRow team) => Run(async () => {
+        _staff=await Service.StaffAsync(team.Id); _grants=await Service.GrantsAsync(team.Id);
+        try { _evidence=(await Compliance.ListEvidenceAsync()).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title)).ToList(); }
+        catch(UnauthorizedAccessException) { _evidence=[]; }
+        _invite=null; _lead=false; _telegram=_reason=""; _person=_staff.FirstOrDefault()?.Id.ToString()??"";
+        _document=_evidence.FirstOrDefault()?.Value??""; _inviteCommand=Guid.NewGuid(); _selected=team;
+    });
+    private Task Invite() => Run(async () => {
+        _invite=await Service.InviteAsync(new(_inviteCommand,_selected!.Id,Guid.Parse(_person),long.Parse(_telegram),Guid.Parse(_document),_lead));
+        _grants=await Service.GrantsAsync(_selected.Id); _inviteCommand=Guid.NewGuid();
+    });
+    private Task Revoke(StaffGrantRow row) => Run(async () => {
+        await Service.RevokeAsync(row.Id,new(row.Revision,_reason)); _grants=await Service.GrantsAsync(row.TeamId); _invite=null;
+    });
+}

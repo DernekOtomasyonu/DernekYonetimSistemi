@@ -1,0 +1,179 @@
+@inject CampaignOrderService Orders
+@inject CampaignOperationService Operations
+@inject CampaignCatalogService Catalog
+@inject IMemberService Members
+@inject ComplianceService Compliance
+@inject TenantContextInitializer TenantInit
+@using System.Globalization
+
+<UiAlert Text="@_message" />
+<UiAlert Text="@_error" IsError="true" />
+<UiSelect Label="Dil / Language" Items="@Languages" @bind-Value="_language" Disabled="@(!_interactive)" />
+<UiGrid English="@English" TItem="OrderRow" Title="@L("Kampanya Siparişleri","Campaign orders")" Icon="receipt_long" Items="@_rows" Schema="@Schema">
+    <ToolbarActions><UiButton Variant="Primary" Icon="add" Disabled="@(!_interactive||_busy)" OnClick="OpenNew">@L("Yeni Sipariş","New order")</UiButton></ToolbarActions>
+    <RowTemplate Context="row">
+        <td>@row.Code</td><td>@row.DonorName</td><td>@row.Campaign</td><td class="num">@Money(row.TotalAmount,row.Currency)</td>
+        <td class="num">@Money(row.Confirmed,row.Currency)</td><td class="num">@Money(row.Pending,row.Currency)</td>
+        <td>@Status(row)</td><td><UiButton Variant="Text" Small="true" OnClick="()=>OpenDetailAsync(row.Id)">@L("Detaylar","Details")</UiButton></td>
+    </RowTemplate>
+</UiGrid>
+<div class="row mt">
+    <UiButton Variant="Text" Disabled="@(_offset==0||_busy)" OnClick="()=>PageAsync(-1)">@L("Önceki kayıt grubu","Previous batch")</UiButton>
+    <UiButton Variant="Text" Disabled="@(_rows.Count<500||_busy)" OnClick="()=>PageAsync(1)">@L("Sonraki kayıt grubu","Next batch")</UiButton>
+</div>
+<RecordFormDialog English="@English" Visible="@_new" Title="@L("Yeni Sipariş","New order")" Error="@_error" Saving="@_busy" OnClose="CloseForm" OnSave="CreateAsync">
+    <RecordFormSection Title="@L("Sipariş bilgileri","Order details")">
+        <UiTextField Label="@L("Bağışçı ara","Search donor")" @bind-Value="_donorQuery" />
+        <UiSelect Label="@L("Bağışçı","Donor")" Items="@DonorItems" @bind-Value="_donor" Required="true" />
+        <UiSelect Label="@L("Kampanya","Campaign")" Items="@OperationItems" Value="@_operation" ValueChanged="ChangeOperation" Required="true" Disabled="@(_lines.Count>0)" />
+        <UiSelect Label="@L("Para birimi","Currency")" Items="@CurrencyItems" Value="@_currency" ValueChanged="ChangeCurrency" Disabled="@(_lines.Count>0)" />
+    </RecordFormSection>
+    <RecordFormSection Title="@L("Ürün satırları","Product lines")">
+        <UiSelect Label="@L("Ürün","Product")" Items="@ProductItems" Value="@_product" ValueChanged="ChangeProduct" />
+        <UiSelect Label="@L("Onaylı fiyat sürümü","Published price version")" Items="@PriceItems" @bind-Value="_price" />
+        <UiTextField Label="@L("Adet","Quantity")" Type="number" @bind-Value="_quantity" />
+        @if(IsFlexible){<UiTextField Label="@L("Serbest katkı tutarı","Flexible contribution amount")" Type="number" @bind-Value="_flexible" />}
+        <UiButton Variant="Tonal" Icon="add" OnClick="AddLine">@L("Satır Ekle","Add line")</UiButton>
+        @foreach(var line in _lines)
+        {
+            <div class="listrow"><span class="grow">@line.Title · @line.Input.Quantity × @Money(line.Unit,SelectedCurrency)</span>
+                <UiButton Variant="Text" Small="true" Icon="close" OnClick="()=>_lines.Remove(line)">@L("Çıkar","Remove")</UiButton></div>
+        }
+        <p>@L("Taslak toplam","Draft total"): @Money(_lines.Sum(x=>x.Input.Quantity*x.Unit),SelectedCurrency)</p>
+        <small>@L("Fiyat ve tutar sunucuda yeniden doğrulanır. Sipariş henüz tahsilat değildir.","Prices and total are verified again on the server. An order is not a confirmed payment.")</small>
+    </RecordFormSection>
+</RecordFormDialog>
+<UiDialog Visible="@(_detail is not null&&_action=="")" Title="@(_detail?.Order.Code??"")" Wide="true" Icon="receipt_long" OnClose="CloseDetail">
+    @if(_detail is { } d)
+    {
+        <div class="donor-profile-summary">
+            <div><span>@L("Bağışçı","Donor")</span><strong>@d.Order.DonorName</strong></div>
+            <div><span>@L("Toplam","Total")</span><strong>@Money(d.Order.TotalAmount,d.Order.Currency)</strong></div>
+            <div><span>@L("Net tahsilat","Net collected")</span><strong>@Money(d.Order.Confirmed,d.Order.Currency)</strong></div>
+            <div><span>@L("Durum","Status")</span><strong>@Status(d.Order)</strong></div>
+        </div>
+        <div class="row mt">
+            @if(d.Order.Status==CampaignOrderStatus.Open)
+            {
+                <UiButton Variant="Primary" Icon="payments" OnClick='()=>OpenAction("payment")'>@L("Ödeme Kaydet","Record payment")</UiButton>
+                <UiButton Variant="Text" OnClick='()=>OpenAction("cancel")'>@L("Siparişi İptal Et","Cancel order")</UiButton>
+            }
+            @if(d.Payments.Any(x=>x.Status==DonationStatus.Approved)&&d.Order.Status!=CampaignOrderStatus.Cancelled)
+            {<UiButton Variant="Tonal" OnClick='()=>OpenAction("refund")'>@L("İade Talebi","Refund request")</UiButton>}
+            <a href="/association/modules/dues-cashflow">@L("Belgeli mutabakat için Finans ekranı","Finance screen for documented reconciliation")</a>
+        </div>
+        <UiGrid English="@English" TItem="OrderLineRow" Title="@L("Ürünler","Products")" Items="@d.Lines" Schema="@LineSchema" Icon="inventory_2">
+            <RowTemplate Context="row"><td>@row.Product</td><td>@row.Quantity</td><td>@Money(row.UnitAmount,d.Order.Currency)</td><td>@Money(row.Total,d.Order.Currency)</td></RowTemplate>
+        </UiGrid>
+        <UiGrid English="@English" TItem="OrderPaymentRow" Title="@L("Ödemeler","Payments")" Items="@d.Payments" Schema="@PaymentSchema" Icon="payments">
+            <RowTemplate Context="row"><td>@row.ReceiptNo</td><td>@Money(row.Amount,d.Order.Currency)</td><td>@PaymentStatus(row.Status)</td></RowTemplate>
+        </UiGrid>
+        @if(d.Order.AidKind==CampaignAidKind.Qurbani)
+        {
+            <OrderProxySection OrderId="@d.Order.Id" English="@English" Changed="RefreshDetailAsync" />
+        }
+        <UiGrid English="@English" TItem="OrderRefundRow" Title="@L("İadeler","Refunds")" Items="@d.Refunds" Schema="@RefundSchema" Icon="undo">
+            <RowTemplate Context="row"><td>@Money(row.Amount,d.Order.Currency)</td><td>@(row.Status==OrderRefundStatus.Confirmed?L("Ters kayıt onaylandı","Reversal confirmed"):row.Status==OrderRefundStatus.Cancelled?L("İptal","Cancelled"):L("Mutabakat bekliyor","Pending reconciliation"))</td><td>@if(row.Status==OrderRefundStatus.Pending){<UiButton Small="true" Variant="Text" OnClick="()=>OpenCancelRefund(row.Id)">@L("İptal Et","Cancel")</UiButton>}</td></RowTemplate>
+        </UiGrid>
+    }
+</UiDialog>
+<RecordFormDialog English="@English" Visible="@(_action!="")" Title="@ActionTitle" Error="@_error" Saving="@_busy" OnClose="CloseAction" OnSave="SubmitActionAsync">
+    <RecordFormSection Title="@ActionTitle">
+        @if(_action=="payment")
+        {
+            <UiTextField Label="@L("Ödeme tutarı","Payment amount")" Type="number" @bind-Value="_amount" Required="true" />
+            <UiSelect Label="@L("Ödeme kanalı","Payment channel")" Items="@ChannelItems" @bind-Value="_channel" />
+            <p>@L("Kayıt, ödeme kanıtıyla bağımsız mutabakat bekleyecektir.","Record remains pending documented independent reconciliation.")</p>
+        }
+        else if(_action=="refund")
+        {
+            <UiSelect Label="@L("Onaylı ödeme","Confirmed payment")" Items="@RefundPaymentItems" @bind-Value="_refundPayment" />
+            <UiTextField Label="@L("İade tutarı","Refund amount")" Type="number" @bind-Value="_amount" Required="true" />
+            <UiSelect Label="@L("İade dayanağı","Refund evidence")" Items="@EvidenceItems" @bind-Value="_evidence" />
+            <UiTextField Label="@L("Gerekçe","Reason")" @bind-Value="_reason" Required="true" />
+            <p>@L("Yalnız iade hazırlığıdır; ödeme yapılmaz. Ters kayıt için bağımsız mutabakat gerekir.","Preparation only; no transfer is made. Reversal requires independent reconciliation.")</p>
+        }
+        else
+        {
+            <UiTextField Label="@L("İptal gerekçesi","Cancellation reason")" @bind-Value="_reason" Required="true" />
+        }
+    </RecordFormSection>
+</RecordFormDialog>
+
+@code {
+    [Parameter] public EventCallback Changed {get;set;}
+    private string _language="tr";
+    private bool English=>_language=="en";
+    private string L(string tr,string en)=>English?en:tr;
+    private static readonly UiSelect.SelectItem[] Languages=[new("tr","Türkçe"),new("en","English")];
+    private List<OrderRow> _rows=[];
+    private List<Donor> _donors=[];
+    private List<CampaignOperationRow> _operations=[];
+    private CampaignCatalogData _catalog=new([],[],[],[],[],[],[]);
+    private List<ComplianceService.EvidenceInfo> _files=[];
+    private List<DraftLine> _lines=[];
+    private sealed record DraftLine(OrderLineInput Input,string Title,decimal Unit);
+    private OrderDetail? _detail;
+    private string _message="",_error="",_action="",_donorQuery="",_donor="",_operation="",_currency=nameof(CurrencyCode.TRY),_product="",_price="",_quantity="1",_flexible="";
+    private string _amount="",_channel=nameof(DonationChannel.BankTransfer),_reason="",_refundPayment="",_evidence="";
+    private Guid _command,_cancelRefundId;
+    private bool _new,_busy,_interactive;
+    private int _offset;
+    private CurrencyCode SelectedCurrency=>Enum.TryParse<CurrencyCode>(_currency,out var value)?value:CurrencyCode.TRY;
+    private bool IsFlexible=>_catalog.Products.Any(x=>x.Id.ToString()==_product&&x.Kind==CampaignProductKind.FlexibleContribution);
+    private IEnumerable<UiSelect.SelectItem> DonorItems=>new[]{new UiSelect.SelectItem("",L("Seçiniz","Select"))}.Concat(_donors.Where(x=>!Donor.IsLegacyPlaceholder(x.Name)&&(x.Id.ToString()==_donor||ErpLogic.ContainsTr(x.Name,_donorQuery)||ErpLogic.ContainsTr(x.Code,_donorQuery))).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),$"{x.Name} · {x.Code}")));
+    private IEnumerable<UiSelect.SelectItem> OperationItems=>new[]{new UiSelect.SelectItem("",L("Seçiniz","Select"))}.Concat(_operations.Where(x=>x.Status==CampaignOperationStatus.Active&&x.StartUtc<=DateTime.UtcNow&&x.EndUtc>DateTime.UtcNow).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title)));
+    private static IEnumerable<UiSelect.SelectItem> CurrencyItems=>Enum.GetValues<CurrencyCode>().Select(x=>new UiSelect.SelectItem(x.ToString(),x.ToString()));
+    private IEnumerable<UiSelect.SelectItem> ProductItems=>new[]{new UiSelect.SelectItem("",L("Seçiniz","Select"))}.Concat(_catalog.Products.Where(x=>x.OperationId.ToString()==_operation&&x.Enabled&&!_lines.Any(l=>l.Input.ProductId==x.Id)).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title)));
+    private IEnumerable<UiSelect.SelectItem> PriceItems=>new[]{new UiSelect.SelectItem("",L("Seçiniz","Select"))}.Concat(_catalog.Prices.Where(x=>x.ProductId.ToString()==_product&&x.Currency==SelectedCurrency&&x.Status==CampaignPriceStatus.Published&&x.StartUtc<=DateTime.UtcNow&&x.EndUtc>DateTime.UtcNow).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),$"{Money(x.Amount,x.Currency)} · {x.EndUtc:yyyy-MM-dd}")));
+    private IEnumerable<UiSelect.SelectItem> ChannelItems=>Enum.GetValues<DonationChannel>().Select(x=>new UiSelect.SelectItem(x.ToString(),English?x.ToString():DisplayNames.Of(x)));
+    private IEnumerable<UiSelect.SelectItem> RefundPaymentItems=>new[]{new UiSelect.SelectItem("",L("Seçiniz","Select"))}.Concat((_detail?.Payments??[]).Where(x=>x.Status==DonationStatus.Approved).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),$"{x.ReceiptNo} · {x.Amount:N2}")));
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems=>new[]{new UiSelect.SelectItem("",L("Seçiniz","Select"))}.Concat(_files.Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title)));
+    private string ActionTitle=>_action switch{"payment"=>L("Ödeme Kaydet","Record payment"),"refund"=>L("İade Talebi","Refund request"),"cancelRefund"=>L("İade İptali","Cancel refund"),_=>L("Siparişi İptal Et","Cancel order")};
+    private string Money(decimal amount,CurrencyCode currency)=>English?$"{amount.ToString("N2",CultureInfo.GetCultureInfo("en-GB"))} {currency}":UiFormat.Money(amount,currency);
+    private string Status(OrderRow row)=>row.Status switch{CampaignOrderStatus.Cancelled=>L("İptal","Cancelled"),_ when row.FundingIssue.HasValue=>L("Finans/kapasite incelemesi","Funding/capacity review"),_ when row.RefundPending>0=>L("İade bekliyor","Refund pending"),CampaignOrderStatus.Settled=>L("Tam tahsilat","Fully collected"),_ when row.Confirmed>0=>L("Kısmi tahsilat","Partially collected"),_=>L("Açık","Open")};
+    private string PaymentStatus(DonationStatus status)=>status switch{DonationStatus.Approved=>L("Onaylı","Confirmed"),DonationStatus.Cancelled=>L("İptal","Cancelled"),_=>L("Bekliyor","Pending")};
+    private UiGridSchema<OrderRow> Schema=>new(x=>x.Id,[new(L("Sipariş","Order"),x=>x.Code,x=>x.Code),new(L("Bağışçı","Donor"),x=>x.DonorName,x=>x.DonorName),new(L("Kampanya","Campaign"),x=>x.Campaign,x=>x.Campaign),new(L("Toplam","Total"),x=>x.TotalAmount,x=>x.TotalAmount,true),new(L("Tahsilat","Collected"),x=>x.Confirmed,x=>x.Confirmed,true),new(L("Bekleyen","Pending"),x=>x.Pending,x=>x.Pending,true),new(L("Durum","Status"),x=>Status(x),x=>Status(x)),new(L("İşlem","Action"),null,null,Action:true)]);
+    private UiGridSchema<OrderLineRow> LineSchema=>new(x=>x.Id,[new(L("Ürün","Product"),x=>x.Product,x=>x.Product),new(L("Adet","Quantity"),x=>x.Quantity,x=>x.Quantity),new(L("Birim","Unit"),x=>x.UnitAmount,x=>x.UnitAmount),new(L("Toplam","Total"),x=>x.Total,x=>x.Total)]);
+    private UiGridSchema<OrderPaymentRow> PaymentSchema=>new(x=>x.Id,[new(L("İşlem no","Reference"),x=>x.ReceiptNo,x=>x.ReceiptNo),new(L("Tutar","Amount"),x=>x.Amount,x=>x.Amount),new(L("Durum","Status"),x=>PaymentStatus(x.Status),x=>PaymentStatus(x.Status))]);
+    private UiGridSchema<OrderRefundRow> RefundSchema=>new(x=>x.Id,[new(L("Tutar","Amount"),x=>x.Amount,x=>x.Amount),new(L("Durum","Status"),x=>x.Status,x=>x.Status),new(L("İşlem","Action"),null,null,Action:true)]);
+    protected override void OnAfterRender(bool firstRender){if(firstRender){_interactive=true;StateHasChanged();}}
+    protected override async Task OnInitializedAsync(){await TenantInit.ApplyAsync();try{await ReloadAsync();}catch(Exception){_error=L("Siparişler yüklenemedi.","Could not load orders.");}}
+    private async Task ReloadAsync()=>_rows=await Orders.ListAsync(offset:_offset);
+    private async Task PageAsync(int direction){if(_busy)return;_busy=true;try{_offset=Math.Max(0,_offset+direction*500);await ReloadAsync();}catch(Exception){_error=L("Kayıtlar yüklenemedi.","Could not load records.");}finally{_busy=false;}}
+    private async Task OpenNew(){if(_busy)return;_busy=true;_error="";try{_donors=await Members.ListDonorsAsync();_operations=await Operations.ListAsync();_catalog=await Catalog.ListAsync();_command=Guid.NewGuid();_donor=_donorQuery=_operation=_product=_price=_flexible="";_currency=nameof(CurrencyCode.TRY);_quantity="1";_lines=[];_new=true;}catch(Exception){_error=L("Sipariş seçenekleri yüklenemedi.","Could not load order options.");}finally{_busy=false;}}
+    private void ChangeOperation(string value){_operation=value;_product=_price="";}
+    private void ChangeCurrency(string value){_currency=value;_product=_price="";}
+    private void ChangeProduct(string value){_product=value;_price="";_quantity="1";_flexible="";}
+    private void AddLine()
+    {
+        _error="";
+        try{
+            if(!Guid.TryParse(_product,out var product)||!Guid.TryParse(_price,out var price)||!int.TryParse(_quantity,out var qty)||qty<=0)throw new InvalidOperationException(L("Ürün, fiyat ve adet seçiniz.","Select product, price and quantity."));
+            if(_lines.Any(x=>x.Input.ProductId==product))throw new InvalidOperationException(L("Ürün zaten eklendi.","Product is already included."));
+            var p=_catalog.Prices.Single(x=>x.Id==price&&x.ProductId==product);var pr=_catalog.Products.Single(x=>x.Id==product);
+            decimal? flexible=IsFlexible?RecordFormValues.Money(_flexible,L("Tutar","Amount")):null;
+            _lines.Add(new(new(product,price,qty,flexible),pr.Title,flexible??p.Amount));_product=_price=_flexible="";_quantity="1";
+        }catch(Exception ex){_error=ex is InvalidOperationException?ex.Message:L("Satır eklenemedi.","Could not add line.");}
+    }
+    private void CloseForm(){if(!_busy){_new=false;_error="";}}
+    private async Task CreateAsync(){if(_busy)return;_busy=true;_error="";try{await Orders.CreateAsync(new(_command,Guid.Parse(_donor),Guid.Parse(_operation),SelectedCurrency,_lines.Select(x=>x.Input).ToList()));_new=false;_offset=0;await ReloadAsync();_message=L("Sipariş kaydedildi.","Order saved.");}catch(InvalidOperationException ex){_error=English?"Order rejected; check the selected campaign, price and quantities.":ex.Message;}catch(Exception){_error=L("Sipariş kaydedilemedi.","Could not save order.");}finally{_busy=false;}}
+    private async Task OpenDetailAsync(Guid id){try{_error="";_detail=await Orders.GetAsync(id);}catch(Exception){_error=L("Detaylar yüklenemedi.","Could not load details.");}}
+    private async Task RefreshDetailAsync(){if(_detail is {} current){await ReloadAsync();_detail=await Orders.GetAsync(current.Order.Id);}}
+    private void CloseDetail(){if(!_busy)_detail=null;}
+    private async Task OpenAction(string action){if(_busy)return;try{_error="";_command=Guid.NewGuid();_reason=_amount=_refundPayment=_evidence="";_channel=nameof(DonationChannel.BankTransfer);if(action=="refund")_files=await Compliance.ListEvidenceAsync();_action=action;}catch(Exception){_error=L("Belge seçenekleri yüklenemedi.","Could not load evidence.");}}
+    private async Task OpenCancelRefund(Guid id){_cancelRefundId=id;await OpenAction("cancelRefund");}
+    private void CloseAction(){if(!_busy){_action="";_error="";}}
+    private async Task SubmitActionAsync()
+    {
+        if(_busy||_detail is null)return;_busy=true;_error="";
+        var order=_detail.Order;
+        try{
+            if(_action=="payment")await Orders.RecordPaymentAsync(order.Id,new(_command,order.Revision,RecordFormValues.Money(_amount,L("Tutar","Amount")),order.Currency,Enum.Parse<DonationChannel>(_channel)));
+            else if(_action=="refund")await Orders.RequestRefundAsync(order.Id,new(_command,order.Revision,Guid.Parse(_refundPayment),RecordFormValues.Money(_amount,L("Tutar","Amount")),_reason,Guid.Parse(_evidence)));
+            else if(_action=="cancelRefund")await Orders.CancelRefundAsync(order.Id,_cancelRefundId,new(order.Revision,_reason));
+            else await Orders.CancelAsync(order.Id,new(order.Revision,_reason));
+            _action="";await ReloadAsync();_detail=await Orders.GetAsync(order.Id);await Changed.InvokeAsync();_message=L("İşlem kaydedildi.","Record saved.");
+        }catch(InvalidOperationException ex){_error=English?"The operation was rejected; check the record and available balance.":ex.Message;}catch(Exception){_error=L("İşlem tamamlanamadı.","Could not complete operation.");}finally{_busy=false;}
+    }
+}

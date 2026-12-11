@@ -1,3 +1,6 @@
+@using Microsoft.Extensions.Hosting
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@inject IAuthService AuthService
 @* Üç giriş sayfası için ortak, statik POST formu. *@
 <div class="login-wrap">
     <div class="login-layout">
@@ -53,13 +56,13 @@
                 }
                 <div class="login-field">
                     <label for="login-email">E-Posta Adresi</label>
-                    <div class="login-input-wrap"><UiIcon Name="mail" /><input id="login-email" type="email" name="email" value="@DemoEmail" autocomplete="username" required /></div>
+                    <div class="login-input-wrap"><UiIcon Name="mail" /><input id="login-email" type="email" name="email" value="@_demoEmail" autocomplete="username" required /></div>
                 </div>
                 <div class="login-field">
                     <label for="login-password">Şifre</label>
-                    <div class="login-input-wrap"><UiIcon Name="lock" /><input id="login-password" type="password" name="password" value="DernekOtomasyonu2026!" autocomplete="current-password" required /></div>
+                    <div class="login-input-wrap"><UiIcon Name="lock" /><input id="login-password" type="password" name="password" value="@_demoPassword" autocomplete="current-password" required /></div>
                 </div>
-                <div class="login-demo-note"><UiIcon Name="info" /><div><strong>Demo hesabı</strong><span>@DemoEmail · Şifre: DernekOtomasyonu2026!</span></div></div>
+                @if (!string.IsNullOrEmpty(_demoEmail)) { <div class="login-demo-note"><UiIcon Name="info" /><div><strong>Demo hesabı</strong><span>@_demoEmail · Şifre: @_demoPassword</span></div></div> }
                 <button type="submit" class="ui-btn ui-btn--primary login-submit">@ButtonText <UiIcon Name="arrow_forward" /></button>
             </form>
             <nav class="login-role-links" aria-label="Diğer giriş seçenekleri">
@@ -78,7 +81,32 @@
     [Parameter] public IReadOnlyList<Tenant> Tenants { get; set; } = [];
     [Parameter] public string DemoEmail { get; set; } = "";
 
-    private string SelectedTenantId => (Tenants.FirstOrDefault(t => t.Slug == "dernekotomasyonu") ?? Tenants.FirstOrDefault())?.Id.ToString() ?? "";
+    private string _demoEmail = "", _demoPassword = "";
+    private Guid? _demoTenant;
+    private string SelectedTenantId => _demoTenant?.ToString() ?? (Tenants.FirstOrDefault(t => t.Slug == "dernekotomasyonu") ?? Tenants.FirstOrDefault())?.Id.ToString() ?? "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _demoEmail = _demoPassword = "";
+        _demoTenant = null;
+        // Only published seed accounts in the local development environment are prefilled.
+        if (!HostEnvironment.IsDevelopment()) return;
+        var candidates = new[]
+        {
+            (Email: DemoEmail, Password: "DernekOtomasyonu2026!", Slug: "dernekotomasyonu")
+        };
+        foreach (var candidate in candidates)
+        {
+            var selected = Tenants.FirstOrDefault(t => t.Slug == candidate.Slug);
+            if (Role != UserRole.PlatformAdmin && selected is null) continue;
+            var result = Role == UserRole.PlatformAdmin
+                ? await AuthService.LoginPlatformAdminAsync(candidate.Email, candidate.Password)
+                : await AuthService.LoginTenantAsync(selected!.Id, candidate.Email, candidate.Password, Role);
+            if (result is null) continue;
+            _demoEmail = candidate.Email; _demoPassword = candidate.Password; _demoTenant = selected?.Id;
+            break;
+        }
+    }
 
     private IEnumerable<UiSelect.SelectItem> TenantItems => Tenants.Select(t => new UiSelect.SelectItem(t.Id.ToString(), $"{t.Name} ({t.City})"));
 

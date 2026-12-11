@@ -1,8 +1,9 @@
 @inject IAidService AidService
 @inject TenantContextInitializer TenantInit
 
-<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Sürdürülebilir Yardımlar" Subtitle="Mikro kredi, yetim sponsorluğu ve kalıcı altyapı programları." />
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Sürdürülebilir Yardımlar" Subtitle="Mikro kredi, yetim sponsorluğu ve kalıcı altyapı programları." ><Actions><UiButton Variant="Primary" Icon="add" OnClick="OpenNew">Yeni Program</UiButton></Actions></PageHeader>
 <UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
 <div class="project-card-grid sustainable-card-grid">
     @foreach (var s in _items)
     {
@@ -33,7 +34,33 @@
 </div>
 @if (_items.Count == 0) { <UiCard><div class="ui-empty">Program yok</div></UiCard> }
 
+<RecordFormDialog Visible="@_newOpen" Title="Yeni Sürdürülebilir Yardım Programı" Icon="eco" Error="@_newError" Saving="@_newSaving" OnClose="CloseNew" OnSave="SaveNewAsync">
+    <RecordFormSection Title="Yeni Sürdürülebilir Yardım Programı" Icon="eco">
+        <UiTextField Label="Program adı" @bind-Value="_title" Type="text" Required="true" />
+        <UiSelect Label="Program modeli" Items="EnumSelect.Of<SustainableModel>()" @bind-Value="_model" />
+        <UiTextField Label="Ülke" @bind-Value="_country" Type="text" Required="true" />
+        <UiTextField Label="Bölge" @bind-Value="_region" Type="text" Required="true" />
+        <UiTextField Label="Yararlanıcı sayısı" @bind-Value="_count" Type="number" Required="true" />
+        <UiTextField Label="Aylık taahhüt (TRY)" @bind-Value="_commitment" Type="number" Required="true" />
+    </RecordFormSection>
+</RecordFormDialog>
+
 @code {
+    private bool _newOpen, _newSaving;
+    private string _newError="";
+    private string _title="",_model="",_country="",_region="",_count="",_commitment="",_message="";
+    private void OpenNew() { _title=_region="";_country="Türkiye";_model=nameof(SustainableModel.WaterWellAndInfrastructure);_count="0";_commitment="0"; _newError=""; _newOpen=true; }
+    private void CloseNew() { if(!_newSaving)_newOpen=false; }
+    private async Task SaveNewAsync()
+    {
+        if(_newSaving)return;
+        _newSaving=true;_newError="";
+        try { await AidService.AddSustainableAsync(new(_title,EnumSelect.Parse<SustainableModel>(_model),_country,_region,int.TryParse(_count,out var n)?n:-1,RecordFormValues.Money(_commitment,"Taahhüt",true))); _message="Program kaydedildi."; _newOpen=false; await ReloadAsync(); }
+        catch(InvalidOperationException ex){_newError=ex.Message;}
+        catch(Exception){_newError="Kayıt tamamlanamadı. Bilgileri ve yetkinizi kontrol ediniz.";}
+        finally{_newSaving=false;}
+    }
+
     private static string ProgramIcon(SustainableModel model) => model switch
     {
         SustainableModel.Microcredit => "account_balance_wallet",
@@ -50,5 +77,6 @@
     }
     private List<SustainableProgram> _items = [];
     private string _error = "";
-    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); try { _items = await AidService.ListSustainableAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private async Task ReloadAsync() { try { _items = await AidService.ListSustainableAsync(); } catch (Exception ex) { _error = ex.Message; } }
 }

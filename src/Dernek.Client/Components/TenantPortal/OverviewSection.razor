@@ -1,15 +1,18 @@
+@using Microsoft.Extensions.Logging
 @inject IFinanceService FinanceService
 @inject IMemberService MemberService
 @inject IAidService AidService
 @inject IAutomationService AutomationService
 @inject TenantContextInitializer TenantInit
+@inject Microsoft.Extensions.Logging.ILogger<OverviewSection> Logger
 
 <PageHeader Title="Genel Bakış" Subtitle="Derneğinizin güncel durumu ve bekleyen işlemler.">
     <Actions>
-        <UiButton Variant="Outlined" Icon="person_add" OnClick='() => (Actions?.OpenQuickAction("member") ?? Task.CompletedTask)'>Yeni Üye</UiButton>
-        <UiButton Variant="Primary" Icon="volunteer_activism" OnClick='() => (Actions?.OpenQuickAction("donation") ?? Task.CompletedTask)'>Yeni Bağış</UiButton>
+        <UiButton Variant="Outlined" Icon="person_add" Disabled="@(_loading || _busy)" OnClick='() => (Actions?.OpenQuickAction("member") ?? Task.CompletedTask)'>Yeni Üye</UiButton>
+        <UiButton Variant="Primary" Icon="volunteer_activism" Disabled="@(_loading || _busy)" OnClick='() => (Actions?.OpenQuickAction("donation") ?? Task.CompletedTask)'>Yeni Bağış</UiButton>
     </Actions>
 </PageHeader>
+<OperationReportPanel />
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
 
@@ -22,6 +25,16 @@
     </div>
 }
 
+@if (_loading)
+{
+    <div class="ui-empty" role="status">Genel bakış yükleniyor…</div>
+}
+else if (!_loaded)
+{
+    <UiCard><div class="ui-empty">Veriler yüklenemedi. <UiButton OnClick="ReloadAsync">Tekrar Dene</UiButton></div></UiCard>
+}
+else
+{
 <div class="association-overview-columns">
     <UiCard Title="Bekleyen İşlemler" Icon="pending_actions" Flush="true" Class="association-overview-card">
         <Actions><span class="overview-count">@(_pendingCashflow.Count + _pendingAids.Count)</span></Actions>
@@ -56,7 +69,7 @@
                 <Avatar Name="@m.FullName" />
                 <div style="flex:1;min-width:0"><div style="font-weight:500">@m.FullName</div><div class="small muted">@m.Branch · @UiFormat.Money(m.AnnualDuesAmount, m.Currency)</div></div>
                 <StatusBadge Text="@DisplayNames.Of(m.DuesStatus)" />
-                <UiButton Variant="Tonal" Small="true" OnClick="() => CollectAsync(m.Id)">Tahsil Et</UiButton>
+                <UiButton Variant="Tonal" Small="true" Disabled="@_busy" OnClick="() => CollectAsync(m.Id)">Tahsil Et</UiButton>
             </div>
         }
         @if (_overdue.Count == 0) { <div class="overview-empty"><UiIcon Name="check_circle" /> Geciken aidat yok</div> }
@@ -72,18 +85,19 @@
     {
         <div class="listrow">
             <div style="flex:1;min-width:12rem"><div style="font-weight:500">@r.Title</div><div class="small muted">@r.Trigger · Son: @r.LastRun (@r.ExecutionsCount)</div></div>
-            <UiButton Variant="Text" Small="true" Icon="play_arrow" Disabled="@(!r.Enabled)" OnClick="() => RunAutomationAsync(r.Id)">Çalıştır</UiButton>
-            <UiSwitch Label="@r.Title" HideLabel="true" Value="@r.Enabled" ValueChanged="() => ToggleAutomationAsync(r.Id)" />
+            <UiButton Variant="Text" Small="true" Icon="play_arrow" Disabled="@(!r.Enabled || _busy)" OnClick="() => RunAutomationAsync(r.Id)">Çalıştır</UiButton>
+            <UiSwitch Label="@r.Title" HideLabel="true" Disabled="@_busy" Value="@r.Enabled" ValueChanged="() => ToggleAutomationAsync(r.Id)" />
         </div>
     }
     </div>
 </details>
+}
 
 @code {
     [Parameter] public CurrencyCode Currency { get; set; } = CurrencyCode.TRY;
     [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
 
-    private bool _showAllPending, _showAllOverdue;
+    private bool _showAllPending, _showAllOverdue, _loading, _loaded, _busy;
     private TenantDashboard? _dashboard;
     private List<CashflowEntry> _pendingCashflow = [];
     private List<CashAid> _pendingAids = [];
@@ -99,6 +113,9 @@
 
     private async Task ReloadAsync()
     {
+        if (_loading) return;
+        _loading = true;
+        _loaded = false;
         _error = "";
         try
         {
@@ -107,11 +124,28 @@
             _pendingAids = (await AidService.ListCashAidsAsync()).Where(a => a.Status == CashAidStatus.PendingApproval).ToList();
             _overdue = (await MemberService.ListAsync()).Where(m => m.DuesStatus == DuesStatus.Overdue).ToList();
             _automations = await AutomationService.ListAsync();
+            _loaded = true;
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Genel bakış kayıtları yüklenemedi.");
+            _dashboard = null;
+            _error = "Veriler yüklenemedi. Lütfen tekrar deneyiniz.";
+        }
+        finally { _loading = false; }
     }
 
-    private async Task CollectAsync(Guid id) { await MemberService.CollectDuesAsync(id); _message = "Aidat tahsil edildi."; await ReloadAsync(); }
-    private async Task ToggleAutomationAsync(Guid id) { await AutomationService.ToggleAsync(id); await ReloadAsync(); }
-    private async Task RunAutomationAsync(Guid id) { await AutomationService.RunAsync(id); _message = "Otomasyon çalıştırıldı."; await ReloadAsync(); }
+    private Task CollectAsync(Guid id) => ExecuteAsync(() => MemberService.CollectDuesAsync(id), "Aidat tahsil edildi.");
+    private Task ToggleAutomationAsync(Guid id) => ExecuteAsync(() => AutomationService.ToggleAsync(id));
+    private Task RunAutomationAsync(Guid id) => ExecuteAsync(() => AutomationService.RunAsync(id), "Otomasyon çalıştırıldı.");
+
+    private async Task ExecuteAsync(Func<Task> action, string message = "")
+    {
+        if (_busy || _loading) return;
+        _busy = true;
+        _error = "";
+        try { await action(); _message = message; await ReloadAsync(); }
+        catch (Exception ex) { Logger.LogError(ex, "Genel bakış işlemi başarısız."); _error = "İşlem tamamlanamadı. Lütfen tekrar deneyiniz."; }
+        finally { _busy = false; }
+    }
 }

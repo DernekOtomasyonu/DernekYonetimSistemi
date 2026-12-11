@@ -99,7 +99,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _user = await TenantInit.ApplyAsync();
+        if (string.IsNullOrEmpty(UserName)) _user = await TenantInit.ApplyAsync();
     }
 
     private bool IsActive(string href)

@@ -1,10 +1,12 @@
+@using Microsoft.Extensions.Logging
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
 @inject TenantContextInitializer TenantInit
 @inject AccessManagementService AccessManagement
+@inject Microsoft.Extensions.Logging.ILogger<DernekPortal> Logger
 @inject global::Dernek.Data.Tenancy.ITenantContext TenantContext
 
-<PortalShell WorkspaceTitle="@WorkspaceTitle" RoleLabel="@(_user?.IsImpersonating == true ? "Dernek Paneli (Admin görünümü)" : "Dernek Yöneticisi")" UserName="@_user?.Name" NavItems="@VisibleNavItems" CompactNavigation="true">
+<PortalShell WorkspaceTitle="@WorkspaceTitle" RoleLabel="@(_user?.IsImpersonating == true ? "Dernek Paneli (Admin görünümü)" : "Dernek Yöneticisi")" UserName="@(_user?.Name ?? "Kullanıcı")" NavItems="@VisibleNavItems" CompactNavigation="true">
     <ToolbarActions>
         @if (_user?.IsImpersonating == true)
         {
@@ -15,7 +17,15 @@
     </ToolbarActions>
     <ChildContent>
     <UiAlert Text="@_quickMessage" />
-    @if (!CanOpen(Slug))
+    @if (!_ready)
+    {
+        <div class="ui-empty" role="status">Çalışma alanı yükleniyor…</div>
+    }
+    else if (!string.IsNullOrEmpty(_initializationError))
+    {
+        <UiAlert Text="@_initializationError" IsError="true" />
+    }
+    else if (!CanOpen(Slug))
     {
         <PageHeader Title="Yetkili Çalışma Alanı" Subtitle="Bu ekran için yeterli yetkiniz bulunmuyor. Menüden yetkili olduğunuz işlemleri seçiniz." />
     }
@@ -90,7 +100,7 @@
     </CascadingValue>
     }
 
-    @if (_quickOpen && CanOpen(Slug))
+    @if (_ready && string.IsNullOrEmpty(_initializationError) && _quickOpen && CanOpen(Slug))
     {
         @switch (_quickKind)
         {
@@ -110,6 +120,8 @@
     public sealed record PortalActions(Func<string, Task> OpenQuickAction, CurrencyCode Currency, Func<CurrencyCode, Task> SetCurrency);
 
     private PortalUserInfo? _user;
+    private bool _ready;
+    private string _initializationError = "";
     private bool _quickOpen;
     private string _quickKind = "donation";
     private CurrencyCode _currency = CurrencyCode.TRY;
@@ -122,12 +134,13 @@
     private TenantAccessProfile? _accessProfile;
     private bool CanOpen(string slug)
     {
+        if (!_ready || !string.IsNullOrEmpty(_initializationError)) return false;
         var p = _accessProfile;
         if (p is null) return true;
         return slug switch
         {
             "members-dues" or "members-donors" or "membership-lifecycle" or "branches" => p.Membership,
-            "donations" or "dues-cashflow" or "projects-events" or "cash-aid" or "sacrifice-management" or "campaigns-funding" => p.Finance,
+            "donations" or "dues-cashflow" or "projects-events" or "cash-aid" or "social-aid" or "in-kind-aid" or "sustainable-aid" or "sacrifice-management" or "campaigns-funding" => p.Finance,
             "accounting" or "accounting-periods" or "bank-reconciliation" => p.Accounting,
             "governance" or "official-registers" or "official-receipts" or "compliance" or "regulatory-forms" or "internal-audit" => p.Compliance,
             "privacy" or "privacy-requests" or "privacy-retention" => p.Privacy,
@@ -188,8 +201,17 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _user = await TenantInit.ApplyAsync();
-        _accessProfile = await AccessManagement.MyProfileAsync();
+        try
+        {
+            _user = await TenantInit.ApplyAsync();
+            _accessProfile = await AccessManagement.MyProfileAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Dernek çalışma alanı başlatılamadı.");
+            _initializationError = "Çalışma alanı yüklenemedi. Sayfayı yenileyip tekrar deneyiniz.";
+        }
+        finally { _ready = true; }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

@@ -1,3 +1,4 @@
+@inject ComplianceService Compliance
 @inject AccessManagementService Service
 @inject TenantContextInitializer TenantInit
 <PageHeader Title="Yetki Profilleri ve Denetim" Subtitle="Yönetici hesapları için işlem kapsamları ve kullanıcı bazında denetim geçmişi."><Actions><UiButton Variant="Primary" Icon="person_add" OnClick="OpenNew">Yeni Yetkili</UiButton></Actions></PageHeader>
@@ -12,18 +13,28 @@
     <RecordFormSection Title="@(_selected?.Name??"")" Icon="badge" Description="İşlem kapsamları servislerde kontrol edilir. Belge gerektiren işlemler için ayrıca arşiv yetkisi gereklidir.">
         @if(_new){<UiTextField Label="Ad soyad" @bind-Value="_name" Required="true"/><UiTextField Label="E-posta" Type="email" @bind-Value="_email" Required="true"/><UiTextField Label="Başlangıç parolası" Type="password" @bind-Value="_password" Required="true"/>}
         <UiSwitch Label="Finans ve ödeme" @bind-Value="_finance"/><UiSwitch Label="Muhasebe ve banka mutabakatı" @bind-Value="_accounting"/><UiSwitch Label="Mevzuat ve kurumsal yönetim" @bind-Value="_compliance"/><UiSwitch Label="KVKK yönetimi" @bind-Value="_privacy"/><UiSwitch Label="Belge arşivi" @bind-Value="_archive"/><UiSwitch Label="Üyelik işlem süreçleri" @bind-Value="_membership"/><UiSwitch Label="Yetki yönetimi ve denetim" @bind-Value="_access"/>
+        <UiSelect Label="Kurban sicili yönetim bölgesi" Items="@RegionOptions" @bind-Value="_region" />
+        <UiSelect Label="Hayvan sicili inceleme yetki belgesi" Items="@MandateOptions" @bind-Value="_mandate" />
     </RecordFormSection>
 </RecordFormDialog>
 @code{
+    private string _region = "";
+    private List<OperationRegion> _regions = [];
+    private IEnumerable<UiSelect.SelectItem> RegionOptions => new[] { new UiSelect.SelectItem("", "Bölge yönetim yetkisi yok") }
+        .Concat(_regions.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.NormalizedPath)));
+    private string _mandate = "";
+    private List<ComplianceService.EvidenceInfo> _mandates = [];
+    private IEnumerable<UiSelect.SelectItem> MandateOptions => new[] { new UiSelect.SelectItem("", "Yetki verilmedi") }
+        .Concat(_mandates.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title)));
     private List<AccessManagementService.AccessRow> _rows=[];private List<AuditLogEntry> _logs=[];
     private AccessManagementService.AccessRow? _selected;private bool _new;private string _name="",_email="",_password="";private bool _finance,_accounting,_compliance,_privacy,_archive,_membership,_access;private string _error="",_message="",_search="";
     private static string ScopeSummary(AccessManagementService.AccessRow a)=>string.Join(", ",new[]{(a.Finance,"Finans"),(a.Accounting,"Muhasebe"),(a.Compliance,"Mevzuat"),(a.Privacy,"KVKK"),(a.Archive,"Arşiv"),(a.Membership,"Üyelik"),(a.AccessManagement,"Yetki")}.Where(x=>x.Item1).Select(x=>x.Item2));
     private static UiGridSchema<AccessManagementService.AccessRow> ProfileSchema{get;}=new(r=>r.UserId,[new("Yönetici",r=>r.Name,r=>r.Name),new("Profil",r=>r.Customized,r=>r.Customized?"Özel":"Mevcut"),new("Kapsam",r=>ScopeSummary(r),r=>ScopeSummary(r)),new("İşlem",null,null,Action:true)]);
     private static UiGridSchema<AuditLogEntry> AuditSchema{get;}=new(r=>r.Id,[new("Tarih",r=>r.CreatedAtUtc,r=>r.CreatedAtUtc),new("Kullanıcı",r=>r.Actor,r=>r.Actor),new("Modül",r=>r.ModuleLabel,r=>r.ModuleLabel),new("İşlem",r=>r.Action,r=>r.Action)]);
     protected override async Task OnInitializedAsync(){await TenantInit.ApplyAsync();await ReloadAsync();}
-    private async Task ReloadAsync(){try{_rows=await Service.ListAsync();_logs=await Service.ListAuditAsync();}catch(Exception ex){_error=ex.Message;}}
+    private async Task ReloadAsync(){try{_rows=await Service.ListAsync();_regions=await Service.RegistryRegionsAsync();_logs=await Service.ListAuditAsync();try{_mandates=await Compliance.ListEvidenceAsync();}catch(UnauthorizedAccessException){_mandates=[];}}catch(Exception ex){_error=ex.Message;}}
     private void Close(){_selected=null;_new=false;_password="";}
-    private void OpenNew(){_selected=null;_new=true;_name=_email=_password=_error="";_finance=_accounting=_compliance=_privacy=_archive=_membership=_access=false;}
-    private void Open(AccessManagementService.AccessRow a){_new=false;_selected=a;_finance=a.Finance;_accounting=a.Accounting;_compliance=a.Compliance;_privacy=a.Privacy;_archive=a.Archive;_membership=a.Membership;_access=a.AccessManagement;_error="";}
-    private async Task SaveAsync(){try{var row=new AccessManagementService.AccessRow(_selected?.UserId??Guid.Empty,_selected?.Name??_name,_finance,_accounting,_compliance,_privacy,_archive,_membership,_access,true);if(_new)await Service.CreateManagerAsync(_name,_email,_password,row);else if(_selected!=null)await Service.SaveAsync(row);Close();_message="Yetki profili kaydedildi.";await ReloadAsync();}catch(Exception ex){_error=ex.Message;}}
+    private void OpenNew(){_selected=null;_new=true;_region=_mandate=_name=_email=_password=_error="";_finance=_accounting=_compliance=_privacy=_archive=_membership=_access=false;}
+    private void Open(AccessManagementService.AccessRow a){_new=false;_selected=a;_region=a.RegistryRegionId?.ToString()??"";_mandate=a.AnimalReviewMandateId?.ToString()??"";_finance=a.Finance;_accounting=a.Accounting;_compliance=a.Compliance;_privacy=a.Privacy;_archive=a.Archive;_membership=a.Membership;_access=a.AccessManagement;_error="";}
+    private async Task SaveAsync(){try{var row=new AccessManagementService.AccessRow(_selected?.UserId??Guid.Empty,_selected?.Name??_name,_finance,_accounting,_compliance,_privacy,_archive,_membership,_access,true,Guid.TryParse(_mandate,out var mandate)?mandate:null,Guid.TryParse(_region,out var region)?region:null);if(_new)await Service.CreateManagerAsync(_name,_email,_password,row);else if(_selected!=null)await Service.SaveAsync(row);Close();_message="Yetki profili kaydedildi.";await ReloadAsync();}catch(Exception ex){_error=ex.Message;}}
 }

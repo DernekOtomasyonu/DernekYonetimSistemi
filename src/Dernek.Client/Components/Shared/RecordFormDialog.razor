@@ -3,7 +3,7 @@
         @if (!string.IsNullOrWhiteSpace(Description)) { <p class="record-form-description">@Description</p> }
         @if (Loading)
         {
-            <div class="record-form-loading" role="status">Form bilgileri yükleniyor…</div>
+            <div class="record-form-loading" role="status">@L("Form bilgileri yükleniyor…","Loading form…")</div>
         }
         else
         {
@@ -16,12 +16,14 @@
             <div class="record-form-error" role="alert"><UiIcon Name="error_outline" /><span>@Error</span></div>
         }
         <span class="record-form-footer-note">@FooterNote</span>
-        <UiButton Variant="Text" Disabled="@Saving" OnClick="CloseAsync">Vazgeç</UiButton>
-        <UiButton Variant="Primary" Icon="save" Disabled="@(Saving || Loading || SubmitDisabled)" OnClick="OnSave">@(Saving ? "Kaydediliyor…" : SaveLabel)</UiButton>
+        <UiButton Variant="Text" Disabled="@Saving" OnClick="CloseAsync">@L("Vazgeç","Cancel")</UiButton>
+        <UiButton Variant="Primary" Icon="save" Disabled="@(Saving || Loading || SubmitDisabled)" OnClick="OnSave">@(Saving ? L("Kaydediliyor…","Saving…") : English && SaveLabel=="Kaydet" ? "Save" : SaveLabel)</UiButton>
     </Footer>
 </UiDialog>
 
 @code {
+    [Parameter] public bool English { get; set; }
+    private string L(string tr,string en)=>English?en:tr;
     [Parameter] public bool Visible { get; set; }
     [Parameter] public string Title { get; set; } = "";
     [Parameter] public string Icon { get; set; } = "";

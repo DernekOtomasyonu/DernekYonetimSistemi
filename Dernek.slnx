@@ -6,7 +6,6 @@
     <Project Path="src/Dernek.Business/Dernek.Business.csproj" />
     <Project Path="src/Dernek.Client/Dernek.Client.csproj" />
     <Project Path="src/Dernek.Persistence.PostgreSql/Dernek.Persistence.PostgreSql.csproj" />
-    <Project Path="src/Dernek.Persistence.SqlServer/Dernek.Persistence.SqlServer.csproj" />
     <Project Path="src/Dernek.Web/Dernek.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">

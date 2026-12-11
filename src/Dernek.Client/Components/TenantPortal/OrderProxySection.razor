@@ -1,0 +1,138 @@
+@inject ProxyAuthorizationService Proxies
+@inject ComplianceService Compliance
+@inject ShareReservationService Reservations
+
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiCard Title="@L("Vekâlet Belge Kayıtları","Proxy authorization records")" Icon="description">
+    <p>@L("Birim ve belge kapsamı kaydıdır. Tahsilat, fiziki işlem uygunluğu veya işlem başlangıcı anlamına gelmez.","Unit and document coverage records only. This does not establish payment, physical suitability or operation start.")</p>
+    <div class="row">
+        <UiButton Variant="Tonal" Disabled="@(_busy||!_loaded||_data.OrderStatus==CampaignOrderStatus.Cancelled||_data.Units.Count>0)" Icon="add" OnClick="PrepareAsync">@L("Birim Kimliklerini Hazırla","Prepare unit identities")</UiButton>
+        <UiButton Variant="Primary" Disabled="@(_busy||!_loaded||_data.OrderStatus==CampaignOrderStatus.Cancelled||_data.Units.Count==0)" OnClick="OpenNewAsync">@L("Yeni Vekâlet Kaydı","New authorization")</UiButton>
+    </div>
+    <UiCard Title="@L("Kapasite Rezervasyonu","Capacity reservation")" Icon="inventory">
+        <p>@L("Kampanya kapasitesi","Campaign capacity"): @(_reservations.CampaignCapacity?.ToString()??"—")</p>
+        <div class="row">
+            <UiButton Variant="Text" Disabled="@_busy" OnClick="RefreshReservationsAsync">@L("Yenile","Refresh")</UiButton>
+            <UiButton Variant="Tonal" Disabled="@(_busy||!_loaded||_data.Units.Count==0||_data.OrderStatus!=CampaignOrderStatus.Open||_reservations.Reservations.Any(x=>x.Status==CapacityReservationStatus.Active&&!x.ExpiredByClock))" OnClick='()=>OpenReservation("reserve")'>@L("Rezervasyon Oluştur","Create reservation")</UiButton>
+            @if(_reservations.Reservations.Any(x=>x.Status==CapacityReservationStatus.Active))
+            {
+                <UiButton Variant="Text" Disabled="@_busy" OnClick='()=>OpenReservation("release")'>@L("Rezervasyonu Bırak","Release reservation")</UiButton>
+                <UiButton Variant="Text" Disabled="@(_busy||_reservations.Reservations.Any(x=>x.Status==CapacityReservationStatus.Active&&!x.ExpiredByClock))" OnClick='()=>OpenReservation("expire")'>@L("Süresi Dolanı Kapat","Close expired reservation")</UiButton>
+            }
+        </div>
+        <UiGrid English="@English" TItem="ReservationRow" Items="@_reservations.Reservations" Schema="@ReservationSchema" Title="@L("Rezervasyon Geçmişi","Reservation history")" Icon="history">
+            <RowTemplate Context="row"><td>@row.Product</td><td>@row.Units</td><td>@row.ExpiresAtUtc.ToString("yyyy-MM-dd HH:mm") UTC</td><td>@ReservationStatus(row)</td></RowTemplate>
+        </UiGrid>
+    </UiCard>
+    <UiGrid English="@English" TItem="ShareUnitRow" Title="@L("Birim Kapsamı","Unit coverage")" Items="@_data.Units" Schema="@UnitSchema" Icon="list">
+        <ToolbarActions>
+            @if(_mode=="new")
+            {
+                <UiButton Variant="Text" Small="true" OnClick="SelectUnits">@L("İlk 5.000 boş birimi seç","Select first 5,000 uncovered units")</UiButton>
+                <UiButton Variant="Text" Small="true" OnClick="()=>_selected.Clear()">@L("Seçimi temizle","Clear selection")</UiButton>
+                <span>@_selected.Count @L("seçili","selected")</span>
+            }
+        </ToolbarActions>
+        <RowTemplate Context="row">
+            <td>@row.Code</td><td>@row.Product</td><td>@row.UnitNumber</td><td>@(row.ReservationExpired?L("Rezervasyon süresi dolmuş","Reservation expired"):ShareStatus(row.Status))</td>
+            <td>@(row.ValidCoverage?L("Belge doğrulandı","Document verified"):row.ActiveProxyId.HasValue?L("Süre kontrolü gerekli","Validity review required"):L("Belge yok","No document"))</td>
+            <td><UiButton Variant="Text" Small="true" OnClick="()=>HistoryAsync(row.Id)">@L("Geçmiş","History")</UiButton>@if(_mode=="new"){<UiSwitch Label="@L("Birim seç","Select unit")" HideLabel="true" Value="@_selected.Contains(row.Id)" Disabled="@_busy" ValueChanged="v=>Toggle(row.Id,v)" />}</td>
+        </RowTemplate>
+    </UiGrid>
+    <UiGrid English="@English" TItem="ProxyRow" Title="@L("Vekâlet Geçmişi","Authorization history")" Items="@_data.Proxies" Schema="@ProxySchema" Icon="history">
+        <RowTemplate Context="row">
+            <td>@row.Code</td><td>@row.Kind</td><td>@row.UnitCount</td><td>@Status(row)</td><td>@(row.ValidUntilUtc?.ToString("yyyy-MM-dd")??"—")</td>
+            <td>
+                @if(row.Status==ProxyAuthorizationStatus.Pending){<UiButton Variant="Text" Small="true" OnClick='()=>OpenReviewAsync(row,"review")'>@L("İncele","Review")</UiButton>}
+                @if(row.Status is ProxyAuthorizationStatus.Pending or ProxyAuthorizationStatus.Verified){<UiButton Variant="Text" Small="true" OnClick='()=>OpenReviewAsync(row,"revoke")'>@L("İptal Et","Revoke")</UiButton>}
+            </td>
+        </RowTemplate>
+    </UiGrid>
+    @if(_historyOpen)
+    {
+        <UiGrid English="@English" TItem="ShareHistoryRow" Items="@_history" Schema="@HistorySchema" Title="@L("Birim Geçmişi","Unit history")" Icon="history">
+            <ToolbarActions><UiButton Variant="Text" Small="true" OnClick="()=>_historyOpen=false">@L("Kapat","Close")</UiButton></ToolbarActions>
+            <RowTemplate Context="row"><td>@row.OccurredAtUtc.ToString("yyyy-MM-dd HH:mm") UTC</td><td>@(row.PreviousStatus.HasValue?ShareStatus(row.PreviousStatus.Value):"—")</td><td>@ShareStatus(row.NewStatus)</td><td>@row.Reason</td></RowTemplate>
+        </UiGrid>
+    }
+    @if(_mode!="")
+    {
+        <RecordFormSection Title="@FormTitle">
+            @if(_mode=="reserve"){<UiTextField Label="@L("Süre (dakika)","Duration (minutes)")" Type="number" @bind-Value="_ttl" Required="true" />}
+            else if(_mode=="new")
+            {
+                <UiTextField Label="@L("Belge veren kayıt referansı","Grantor record reference")" @bind-Value="_grantor" Required="true" />
+                <UiSelect Label="@L("Belge türü","Document type")" Items="@Kinds" @bind-Value="_kind" />
+                <UiTextField Label="@L("Kısa belge kapsamı","Short document scope")" @bind-Value="_scope" Required="true" />
+                <UiTextField Label="@L("Belge tarihi (UTC)","Grant date (UTC)")" @bind-Value="_grantDate" Type="date" Required="true" />
+                <UiTextField Label="@L("Geçerlilik bitişi (isteğe bağlı)","Valid until (optional)")" @bind-Value="_until" Type="date" />
+                <p>@_selected.Count @L("birim kapsamda.","units selected.")</p>
+            }
+            else
+            {
+                @if(_mode=="review"){<UiSwitch Label="@L("Belgeyi doğrula","Verify document")" @bind-Value="_approve" />}
+                <UiTextField Label="@L("Gerekçe","Reason")" @bind-Value="_reason" Required="true" />
+            }
+            @if(_mode is "new" or "review" or "revoke"){<UiSelect Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_evidence" Required="@(_mode!="revoke")" />}
+            <div class="row mt"><UiButton Variant="Text" Disabled="@_busy" OnClick="CloseForm">@L("Vazgeç","Cancel")</UiButton><UiButton Variant="Primary" Disabled="@_busy" OnClick="SaveAsync">@L("Kaydet","Save")</UiButton></div>
+        </RecordFormSection>
+    }
+</UiCard>
+
+@code {
+    [Parameter] public Guid OrderId {get;set;}
+    [Parameter] public bool English {get;set;}
+    [Parameter] public EventCallback Changed {get;set;}
+    private string L(string tr,string en)=>English?en:tr;
+    private ProxyData _data=new(Guid.Empty,CampaignOrderStatus.Open,[],[]);
+    private ShareReservationData _reservations=new(Guid.Empty,CampaignOrderStatus.Open,null,[]);
+    private List<ShareHistoryRow> _history=[];
+    private bool _historyOpen;
+    private string _ttl="30";
+    private string ShareStatus(CampaignShareStatus status)=>status switch{CampaignShareStatus.Reserved=>L("Rezerve","Reserved"),CampaignShareStatus.Funded=>L("Fonlandı","Funded"),CampaignShareStatus.Eligible=>L("İdari uygunluk","Administrative eligibility"),CampaignShareStatus.FundingIssue=>L("Finans/kapasite incelemesi","Funding/capacity review"),CampaignShareStatus.Cancelled=>L("İptal","Cancelled"),_=>L("Taslak","Draft")};
+    private string ReservationStatus(ReservationRow row)=>row.ExpiredByClock?L("Süresi dolmuş","Expired by clock"):row.Status switch{CapacityReservationStatus.Active=>L("Etkin","Active"),CapacityReservationStatus.Converted=>L("Tahsilata bağlandı","Converted"),CapacityReservationStatus.Released=>L("Bırakıldı","Released"),_=>L("Süresi doldu","Expired")};
+    private UiGridSchema<ReservationRow> ReservationSchema=>new(x=>x.Id,[new(L("Ürün","Product"),x=>x.Product,x=>x.Product),new(L("Birim","Units"),x=>x.Units,x=>x.Units),new(L("Bitiş","Expires"),x=>x.ExpiresAtUtc,x=>x.ExpiresAtUtc),new(L("Durum","Status"),x=>ReservationStatus(x),x=>ReservationStatus(x))]);
+    private UiGridSchema<ShareHistoryRow> HistorySchema=>new(x=>x.Id,[new(L("Tarih","Date"),x=>x.OccurredAtUtc,x=>x.OccurredAtUtc),new(L("Önceki","Previous"),x=>x.PreviousStatus,x=>x.PreviousStatus),new(L("Yeni","New"),x=>x.NewStatus,x=>x.NewStatus),new(L("Gerekçe","Reason"),x=>x.Reason,x=>x.Reason)]);
+    private async Task RefreshReservationsAsync(){if(_busy)return;_busy=true;try{await ReloadAsync();}catch(Exception){_error=L("Yüklenemedi.","Could not load.");}finally{_busy=false;}}
+    private void OpenReservation(string mode){if(_busy)return;_mode=mode;_reason=_error="";_command=Guid.NewGuid();_ttl="30";}
+    private async Task HistoryAsync(Guid id){if(_busy)return;_busy=true;try{_history=await Reservations.HistoryAsync(id);_historyOpen=true;}catch(Exception){_error=L("Geçmiş yüklenemedi.","Could not load history.");}finally{_busy=false;}}
+    private List<ComplianceService.EvidenceInfo> _files=[];
+    private HashSet<Guid> _selected=[];
+    private ProxyRow? _review;
+    private bool _busy,_loaded,_approve;
+    private string _mode="",_message="",_error="",_grantor="",_kind=nameof(ProxyAuthorizationKind.Written),_scope="",_grantDate="",_until="",_reason="",_evidence="";
+    private Guid _command;
+    private string FormTitle=>_mode switch{"new"=>L("Yeni Vekâlet Kaydı","New authorization"),"review"=>L("Belge İncelemesi","Document review"),"reserve"=>L("Rezervasyon Oluştur","Create reservation"),"release"=>L("Rezervasyonu Bırak","Release reservation"),"expire"=>L("Süresi Dolanı Kapat","Close expired reservation"),_=>L("Vekâlet İptali","Revoke authorization")};
+    private IEnumerable<UiSelect.SelectItem> Kinds=>[new(nameof(ProxyAuthorizationKind.Written),L("Yazılı","Written")),new(nameof(ProxyAuthorizationKind.DigitalDeclaration),L("Dijital beyan","Digital declaration"))];
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems=>new[]{new UiSelect.SelectItem("",L("Belge seçiniz","Select evidence"))}.Concat(_files.Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title)));
+    private UiGridSchema<ShareUnitRow> UnitSchema=>new(x=>x.Id,[new(L("Birim","Unit"),x=>x.Code,x=>x.Code),new(L("Ürün","Product"),x=>x.Product,x=>x.Product),new(L("Sıra","Number"),x=>x.UnitNumber,x=>x.UnitNumber),new(L("Durum","Status"),x=>ShareStatus(x.Status),x=>ShareStatus(x.Status)),new(L("Kapsam","Coverage"),x=>x.ValidCoverage,x=>x.ValidCoverage),new(L("Seçim","Select"),null,null,Action:true)]);
+    private UiGridSchema<ProxyRow> ProxySchema=>new(x=>x.Id,[new(L("Belge","Document"),x=>x.Code,x=>x.Code),new(L("Tür","Type"),x=>x.Kind,x=>x.Kind),new(L("Birim","Units"),x=>x.UnitCount,x=>x.UnitCount),new(L("Durum","Status"),x=>Status(x),x=>Status(x)),new(L("Bitiş","Until"),x=>x.ValidUntilUtc,x=>x.ValidUntilUtc),new(L("İşlem","Action"),null,null,Action:true)]);
+    private string Status(ProxyRow row)=>row.Status switch{ProxyAuthorizationStatus.Verified when row.Expired=>L("Süresi dolmuş","Expired"),ProxyAuthorizationStatus.Verified=>L("Belge doğrulandı","Document verified"),ProxyAuthorizationStatus.Rejected=>L("Reddedildi","Rejected"),ProxyAuthorizationStatus.Revoked=>L("İptal","Revoked"),_=>L("İnceleme bekliyor","Pending review")};
+    protected override async Task OnInitializedAsync(){try{await ReloadAsync();}catch(Exception){_error=L("Vekâlet kayıtları yüklenemedi.","Could not load authorization records.");}}
+    private async Task ReloadAsync(){_data=await Proxies.ListAsync(OrderId);_reservations=await Reservations.GetAsync(OrderId);_loaded=true;}
+    private async Task ActAsync(Func<Task> action)
+    {
+        if(_busy)return;_busy=true;_error="";
+        try{await action();await ReloadAsync();await Changed.InvokeAsync();_message=L("Belge kaydı güncellendi.","Document record updated.");}
+        catch(InvalidOperationException ex){_error=English?"The record was rejected; check its scope, evidence and permissions.":ex.Message;}
+        catch(Exception){_error=L("İşlem tamamlanamadı.","Could not complete action.");}finally{_busy=false;}
+    }
+    private Task PrepareAsync()=>ActAsync(()=>Proxies.PrepareUnitsAsync(OrderId,_data.OrderRevision));
+    private async Task OpenNewAsync(){if(_busy)return;try{_files=await Compliance.ListEvidenceAsync();_command=Guid.NewGuid();_selected.Clear();_grantor=_scope=_until=_evidence="";_grantDate=DateTime.UtcNow.ToString("yyyy-MM-dd");_kind=nameof(ProxyAuthorizationKind.Written);_mode="new";}catch(Exception){_error=L("Belge seçenekleri yüklenemedi.","Could not load evidence.");}}
+    private async Task OpenReviewAsync(ProxyRow row,string mode){if(_busy)return;try{_files=await Compliance.ListEvidenceAsync();_review=row;_reason=_evidence="";_approve=true;_mode=mode;}catch(Exception){_error=L("Belge seçenekleri yüklenemedi.","Could not load evidence.");}}
+    private void Toggle(Guid id,bool selected){if(selected){if(_selected.Count<5000)_selected.Add(id);}else _selected.Remove(id);}
+    private void SelectUnits(){_selected=_data.Units.Where(x=>!x.ActiveProxyId.HasValue).Take(5000).Select(x=>x.Id).ToHashSet();}
+    private void CloseForm(){if(!_busy){_mode="";_error="";}}
+    private Task SaveAsync()=>ActAsync(async()=>{
+        var evidence=Guid.TryParse(_evidence,out var doc)?doc:(Guid?)null;
+        if(_mode=="reserve")await Reservations.ReserveAsync(OrderId,new(_command,_reservations.OrderRevision,int.Parse(_ttl)));
+        else if(_mode is "release" or "expire")await Reservations.ReleaseAsync(OrderId,new(_reservations.OrderRevision,_reason),_mode=="expire");
+        else if(_mode=="new"){if(evidence is null)throw new InvalidOperationException(L("Belge seçiniz.","Select evidence."));
+            var grant=RecordFormValues.OptionalDate(_grantDate,L("Belge tarihi","Grant date"))??throw new InvalidOperationException(L("Tarih zorunludur.","Date is required."));
+            await Proxies.CreateAsync(OrderId,new(_command,_data.OrderRevision,_selected.ToList(),evidence.Value,_grantor,Enum.Parse<ProxyAuthorizationKind>(_kind),_scope,grant,RecordFormValues.OptionalDate(_until,L("Bitiş","Until"))));}
+        else if(_review is {} row&&_mode=="review"){if(evidence is null)throw new InvalidOperationException(L("Belge seçiniz.","Select evidence."));await Proxies.ReviewAsync(OrderId,row.Id,new(row.Revision,evidence.Value,_approve,_reason));}
+        else if(_review is {} revoked)await Proxies.RevokeAsync(OrderId,revoked.Id,new(revoked.Revision,_reason,evidence));
+        _mode="";
+    });
+}

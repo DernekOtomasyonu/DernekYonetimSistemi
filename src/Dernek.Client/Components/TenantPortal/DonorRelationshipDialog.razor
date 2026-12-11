@@ -1,0 +1,104 @@
+@inject DonorInvitationDelivery Delivery
+@inject DonorRelationshipService Service
+@inject TenantContextInitializer TenantInit
+
+<RecordFormDialog English="@English" Visible="true" Title="@($"{L("Bağışçı erişim ve CRM","Donor access and CRM")}: {DonorName}")" Icon="link" Loading="@_loading" Saving="@_saving"
+                  Error="@_error" SaveLabel="@(_mode=="access"?L("Erişim Talebini Hazırla","Prepare access request"):L("CRM Bağlantısını Kaydet","Save CRM link"))" SubmitDisabled="@(!_loaded)" OnClose="OnClose" OnSave="SaveAsync">
+    <UiAlert Text="@_message" />
+    @if (_accessCode != null)
+    {
+        <p>@L("Kodu doğrulanmış kanaldan bağışçıya iletin. Üye girişindeki bağışçı erişim bağlantısı bir saat geçerli kodu kabul eder.","Deliver the code through the verified channel. The donor access link on the member sign-in page accepts it for one hour.")</p>
+        <code>@_accessCode</code>
+    }
+    <RecordFormSection Title="@L("Erişim ve ilişki kaydı","Access and relationship record")" Description="@L("Erişim talebi yalnız hazırlık kaydıdır; mesaj gönderilmez, hesap veya portal oturumu açılmaz. CRM bağlantısı tek başına erişim sağlamaz.","An access request is preparation only; no message, account or portal session is created. A CRM link does not grant access.")">
+        <UiSelect Label="@L("Kayıt işlemi","Record action")" Items="@Modes" @bind-Value="_mode" />
+        @if(_mode=="access")
+        {
+            <UiSelect Label="@L("Doğrulanmış kanal","Verified channel")" Items="@Channels" @bind-Value="_channel" />
+        }
+        else
+        {
+            <UiSelect Label="@L("CRM kaydı","CRM record")" Items="@ContactItems" @bind-Value="_contact" Required="true" />
+        }
+        <UiSelect Label="@L("Doğrulama / eşleştirme belgesi","Verification / matching evidence")" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+    </RecordFormSection>
+    <UiGrid English="@English" TItem="DonorAccessRow" Title="@L("Erişim Talepleri","Access requests")" Icon="verified_user" Items="@_data.Access" Schema="@AccessSchema">
+        <RowTemplate Context="row">
+            <td>@row.Channel</td><td>@(row.Status==DonorAccessRequestStatus.Revoked?L("İptal edildi","Revoked"):row.ContactChanged?L("Yeniden doğrulama gerekli","Reverification required"):row.RedeemedAtUtc.HasValue?L("Kod kullanıldı","Code redeemed"):row.InvitationExpiresUtc.HasValue?L("Kod oluşturuldu","Code issued"):L("Hazırlandı — gönderilmedi","Prepared — not sent"))</td>
+            <td>@UiFormat.Date(row.CreatedAtUtc) @DeliveryText(row.DeliveryState)</td><td>@if(row.Status==DonorAccessRequestStatus.Prepared)
+                {<UiButton Small="true" Disabled="@(_saving || row.ContactChanged || row.RedeemedAtUtc.HasValue || row.DeliveryState is "Queued" or "Sending")" OnClick="()=>SendInvitation(row)">@L("Daveti gönder","Send invitation")</UiButton>
+                <UiButton Small="true" Disabled="@(_saving || row.ContactChanged)" OnClick="()=>Issue(row)">@L("Erişim kodu oluştur","Issue access code")</UiButton>
+                <UiButton Small="true" Variant="Text" Disabled="@_saving" OnClick="()=>RevokeAsync(row)">@L("İptal Et","Revoke")</UiButton>}</td>
+        </RowTemplate>
+    </UiGrid>
+    <UiGrid English="@English" TItem="DonorCrmRow" Title="@L("CRM Bağlantıları","CRM links")" Icon="contacts" Items="@_data.Crm" Schema="@CrmSchema">
+        <RowTemplate Context="row"><td>@row.Name</td><td>@UiFormat.Date(row.CreatedAtUtc)</td><td>@(row.RevokedAtUtc.HasValue?L("İptal edildi","Revoked"):L("Bağlı","Linked"))</td><td>@if(!row.RevokedAtUtc.HasValue){<UiButton Small="true" Variant="Text" Disabled="@_saving" OnClick="()=>RevokeCrmAsync(row)">@L("Bağı İptal Et","Revoke link")</UiButton>}</td></RowTemplate>
+    </UiGrid>
+</RecordFormDialog>
+
+@code {
+    [Parameter] public bool English {get;set;}
+    private string L(string tr,string en)=>English?en:tr;
+    [Parameter] public Guid DonorId {get;set;}
+    [Parameter] public string DonorName {get;set;}="";
+    [Parameter] public EventCallback OnClose {get;set;}
+    private DonorRelationships _data=new([],[],[],[]);
+    private string? _accessCode;
+    private string DeliveryText(string? state) => state switch
+    {
+        "Queued" => L("Kuyrukta","Queued"), "Sending" => L("Gönderiliyor","Sending"),
+        "Accepted" => L("Sağlayıcı kabul etti","Accepted by provider"), "Unknown" => L("Teslim belirsiz","Delivery uncertain"),
+        "Rejected" => L("Sağlayıcı reddetti","Rejected by provider"), "Suppressed" => L("Durduruldu","Suppressed"), _ => ""
+    };
+    private async Task SendInvitation(DonorAccessRow row)
+    {
+        if (_saving) return;
+        _saving=true; _error=""; _accessCode=null;
+        try { await Delivery.QueueAsync(DonorId,row.Id,row.Revision); await ReloadAsync(); }
+        catch(InvalidOperationException ex) { _error=ex.Message; }
+        catch(Exception) { _error=L("Davet kuyruğa alınamadı.","Could not queue invitation."); }
+        finally { _saving=false; }
+    }
+    private async Task Issue(DonorAccessRow row)
+    {
+        if (_saving) return;
+        _saving=true;_accessCode=null;
+        try { _accessCode=await Service.IssueAccessAsync(DonorId,row.Id,row.Revision); await ReloadAsync(); }
+        catch(Exception) { _error=L("Kod oluşturulamadı.","Could not issue the access code."); }
+        finally { _saving=false; }
+    }
+    private bool _loading=true,_loaded,_saving;
+    private string _mode="access",_channel=nameof(DonorAccessChannel.Email),_contact="",_evidence="",_error="",_message="";
+    private Guid _command=Guid.NewGuid();
+    private UiSelect.SelectItem[] Modes=>[new("access",L("Erişim talebi","Access request")),new("crm",L("CRM bağlantısı","CRM link"))];
+    private UiSelect.SelectItem[] Channels=>[new(nameof(DonorAccessChannel.Email),L("E-posta","Email")),new(nameof(DonorAccessChannel.Sms),"SMS")];
+    private IEnumerable<UiSelect.SelectItem> ContactItems=>new[]{new UiSelect.SelectItem("",L("CRM kaydı seçiniz","Select CRM record"))}.Concat(_data.Contacts.Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Name)));
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems=>new[]{new UiSelect.SelectItem("",L("Belge seçiniz","Select evidence"))}.Concat(_data.Evidence.Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Name)));
+    private UiGridSchema<DonorAccessRow> AccessSchema=>new(x=>x.Id,[new(L("Kanal","Channel"),x=>x.Channel,x=>x.Channel),new(L("Durum","Status"),x=>x.Status,x=>x.Status),new(L("Tarih","Date"),x=>x.CreatedAtUtc,x=>x.CreatedAtUtc),new(L("İşlem","Action"),null,null,Action:true)]);
+    private UiGridSchema<DonorCrmRow> CrmSchema=>new(x=>x.Id,[new("CRM",x=>x.Name,x=>x.Name),new(L("Tarih","Date"),x=>x.CreatedAtUtc,x=>x.CreatedAtUtc),new(L("Durum","Status"),x=>x.RevokedAtUtc.HasValue,x=>x.RevokedAtUtc.HasValue?L("İptal","Revoked"):L("Bağlı","Linked")),new(L("İşlem","Action"),null,null,Action:true)]);
+    protected override async Task OnInitializedAsync(){try{await TenantInit.ApplyAsync();await ReloadAsync();}catch(Exception){_error=L("İlişki kayıtları yüklenemedi veya yetkiniz yok.","Could not load relationships or permission denied.");}finally{_loading=false;}}
+    private async Task ReloadAsync(){_data=await Service.ListAsync(DonorId);_loaded=true;}
+    private async Task SaveAsync()
+    {
+        if(_saving||!_loaded)return;
+        _saving=true;_error="";
+        try{
+            if(!Guid.TryParse(_evidence,out var evidence))throw new InvalidOperationException(L("Belge seçiniz.","Select evidence."));
+            if(_mode=="access"){await Service.PrepareAsync(DonorId,new(_command,Enum.Parse<DonorAccessChannel>(_channel),evidence));_message=L("Erişim talebi hazırlandı; herhangi bir gönderim yapılmadı.","Access request prepared; nothing was sent.");}
+            else {if(!Guid.TryParse(_contact,out var contact))throw new InvalidOperationException(L("CRM kaydı seçiniz.","Select a CRM record."));await Service.LinkCrmAsync(DonorId,new(_command,contact,evidence));_message=L("CRM bağlantısı kaydedildi.","CRM linked.");}
+            _command=Guid.NewGuid();_evidence=_contact="";await ReloadAsync();
+        }catch(InvalidOperationException ex){_error=English?"Request rejected. Check the input and permissions.":ex.Message;}catch(Exception){_error=L("İşlem tamamlanamadı; yetkinizi ve kayıt durumunu kontrol ediniz.","Could not complete the operation. Check permissions and status.");}finally{_saving=false;}
+    }
+    private async Task RevokeCrmAsync(DonorCrmRow row)
+    {
+        if(_saving)return;_saving=true;_error="";
+        try{await Service.RevokeCrmAsync(DonorId,row.Id,row.Revision);await ReloadAsync();_message=L("CRM bağlantısı iptal edildi.","CRM link revoked.");}
+        catch(Exception){_error=L("İptal işlemi tamamlanamadı.","Could not revoke the record.");}finally{_saving=false;}
+    }
+    private async Task RevokeAsync(DonorAccessRow row)
+    {
+        if(_saving)return;_saving=true;_error="";
+        try{await Service.RevokeAsync(DonorId,row.Id,row.Revision);await ReloadAsync();_message=L("Erişim talebi iptal edildi.","Access request revoked.");}
+        catch(Exception){_error=L("İptal işlemi tamamlanamadı.","Could not revoke the record.");}finally{_saving=false;}
+    }
+}

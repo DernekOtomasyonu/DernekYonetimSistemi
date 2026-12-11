@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Dernek.Persistence.PostgreSql;
 
-/// <summary>PostgreSQL provider kaydi. Aktif provider appsettings Database:Provider ile secilir.</summary>
+/// <summary>Tek PostgreSQL provider kaydı. Bağlantı ConnectionStrings:PostgreSql ile yapılandırılır.</summary>
 public static class PostgreSqlPersistence
 {
     public const string ConnectionName = "PostgreSql";

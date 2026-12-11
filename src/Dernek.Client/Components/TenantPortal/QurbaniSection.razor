@@ -1,6 +1,8 @@
 @inject IAidService AidService
 @inject IFinanceService FinanceService
 @inject TenantContextInitializer TenantInit
+@inject CampaignAnimalService AnimalRegistry
+@inject ShareReservationService Reservations
 
 <PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Kurban Organizasyonu" Subtitle="Bayram/Yıl içi kurban dönemleri, Vacip/Adak/Akika ve video/görsel gönderimi.">
     <Actions><UiButton Variant="Primary" Icon="pets" OnClick='() => (Actions?.OpenQuickAction("kurban") ?? Task.CompletedTask)'>Yeni Kurban Kaydı</UiButton></Actions>
@@ -8,6 +10,20 @@
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
 
+<UiButton Icon="pets" OnClick="ShowRegistryCampaigns">Hayvan ve grup sicili</UiButton>
+@if (_registryCampaigns != null)
+{
+    @if (_registryCampaigns.Count == 0) { <p>Yetki kapsamında etkin kurban kampanyası bulunamadı.</p> }
+    @foreach (var campaign in _registryCampaigns)
+    {
+        <UiButton OnClick="() => _registry!.OpenAsync(campaign)">@campaign.Title</UiButton>
+    }
+}
+<CampaignAnimalRegistry @ref="_registry" />
+@if(_legacy is {} legacy)
+{
+    <UiCard Title="Eski kayıt incelemesi" Icon="history"><p>@legacy.HistoricalRecords eski kayıt, @legacy.RecordsWithDonationIdentity bağışçı kimliği bağlantılı, @legacy.UnresolvedRecords yeni birim eşleştirmesi için inceleme bekliyor. Eski kayıtlar otomatik olarak yeni hisse veya tahsilat sayılmaz.</p></UiCard>
+}
 <div class="kpi-grid">
     <KpiCard Title="Toplam Hisse" Icon="pets" Value="@_records.Sum(r => r.Shares).ToString()" Subtitle="@($"{_records.Select(r => r.Country).Distinct().Count()} ülke")" />
     <KpiCard Title="Medya Gönderilen" Icon="send" Value="@_records.Count(r => r.MediaStatus == MediaStatus.Sent).ToString()" Subtitle="@($"Bekleyen: {_records.Count(r => r.MediaStatus != MediaStatus.Sent)}")" AccentClass="green" />
@@ -41,6 +57,15 @@
 
 @code {
     [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
+    private CampaignAnimalRegistry? _registry;
+    private List<RegistryCampaign>? _registryCampaigns;
+    private async Task ShowRegistryCampaigns()
+    {
+        try { _registryCampaigns = await AnimalRegistry.CampaignsAsync(); _error = ""; }
+        catch (UnauthorizedAccessException) { _error = "Sicile erişim yetkiniz yok."; }
+        catch (Exception) { _error = "Sicil kampanyaları yüklenemedi."; }
+    }
+    private LegacyReviewSummary? _legacy;
     private List<QurbaniRecord> _records = [];
     private Dictionary<Guid, Donation> _donations = [];
     private Donation? _receipt;
@@ -56,6 +81,7 @@
         _error = "";
         try { _records = await AidService.ListQurbaniAsync(); _donations = (await FinanceService.ListDonationsAsync()).Where(d => d.QurbaniRecordId.HasValue).GroupBy(d => d.QurbaniRecordId!.Value).ToDictionary(g => g.Key, g => g.First()); }
         catch (Exception ex) { _error = ex.Message; }
+        try{_legacy=await Reservations.LegacyAsync();}catch(UnauthorizedAccessException){_legacy=null;}
     }
 
     private async Task SendMediaAsync(Guid id) { try { await AidService.SendQurbaniMediaAsync(id); await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }

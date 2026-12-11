@@ -66,8 +66,11 @@ public class DonorConfiguration : IEntityTypeConfiguration<Donor>
 {
     public void Configure(EntityTypeBuilder<Donor> b)
     {
-        b.HasIndex(d => new { d.TenantId, d.MemberId });
+        b.HasIndex(d => new { d.TenantId, d.MemberId }).IsUnique().HasFilter("\"MemberId\" IS NOT NULL");
         b.HasIndex(d => new { d.TenantId, d.IdentityNumber });
+        b.HasIndex(d => new { d.TenantId, d.Country, d.IdentityNumber }).IsUnique().HasFilter("\"Country\" IS NOT NULL AND \"IdentityNumber\" IS NOT NULL");
+        b.Property(d => d.Revision).IsConcurrencyToken();
+        b.Property(d => d.CreationHash).HasMaxLength(64);
         b.Property(d => d.IdentityNumber).HasMaxLength(64);
         b.Property(d => d.ContactPhone).HasMaxLength(40);
         b.Property(d => d.ContactEmail).HasMaxLength(256);

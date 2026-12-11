@@ -48,3 +48,9 @@ public sealed record NewDonationDto(string DonorName, string Campaign, decimal A
 public sealed record NewQurbaniDto(string DonorName, string DonorPhone, QurbaniPeriod Period, QurbaniType Type, string Country, string Region, int Shares, decimal AmountTry, Guid? DonorId = null, DonationChannel Channel = DonationChannel.OnlinePos);
 
 public sealed record NewCashAidDto(string BeneficiaryName, int HouseholdSize, CashAidProgram Program, string City, decimal AmountTry, string Country = "Türkiye", string Region = "", CashAidFrequency Frequency = CashAidFrequency.OneTime);
+
+public sealed record NewSocialAidDto(AidKind Kind, string Beneficiary, string Program, string Country, string Region, string Quantity, decimal AmountTry, DateTime DeliveryDate, string Caseworker, string ReceiptReference);
+public sealed record NewInventoryDto(string Name, string Warehouse, InventoryCategory Category, int Quantity, string Unit, string LotCode, DateTime ExpiryDate);
+public sealed record NewSustainableProgramDto(string Title, SustainableModel Model, string Country, string Region, int BeneficiaryCount, decimal MonthlyCommitmentTry);
+public sealed record NewProjectEventDto(string Title, ProjectKind Kind, string Branch, string Country, string Region, string Lead, decimal BudgetTry, int Capacity, DateTime StartDate, DateTime EndDate, FundingModel FundingModel, string? FixedPackageLabel, decimal? FixedPackageTry);
+public sealed record NewCrmContactDto(string ContactName, string Organization, CrmStage Stage, string Owner, decimal EstimatedValueTry, DateTime NextFollowUp);

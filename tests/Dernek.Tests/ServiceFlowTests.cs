@@ -349,6 +349,8 @@ public class ServiceFlowTests : IDisposable
     {
         using var db = Create();
         var member = await db.Members.AsNoTracking().SingleAsync();
+        var actor=new AppUser{TenantId=_t1.Id,Role=UserRole.TenantAdmin,Code="DONOR-ADMIN",Email="admin@test.invalid"};
+        db.Add(actor);await db.SaveChangesAsync();_user.Set("Test Admin",null,actor.Id);
         var service = new MemberService(db, _tenant, _user);
         var dto = new DonorProfileDto(member.Id, "Yanlış ad", DonorProfileRules.Organization, member.TcOrTaxId!, member.Phone, member.Email, "Türkiye",
             "İstanbul", "Kadıköy", "", "", "", "Düzenli", "", true,

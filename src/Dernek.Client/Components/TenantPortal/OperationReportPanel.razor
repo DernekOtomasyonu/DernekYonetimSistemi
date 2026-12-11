@@ -1,0 +1,59 @@
+@inject OperationReportService Reports
+@inject CampaignOperationService Campaigns
+@inject CampaignCatalogService Catalog
+<UiButton Icon="assessment" OnClick="Open" Disabled="@_busy">Yardım operasyonları raporu</UiButton>
+<UiAlert Text="@_error" IsError="true" />
+@if (_open)
+{
+    <UiDialog Visible="true" Wide="true" Title="Yardım operasyonları raporu" OnClose="() => _open=false">
+        <UiAlert Text="@_error" IsError="true" />
+        <UiSelect Label="Kampanya" Items="@_campaigns" @bind-Value="_operation" />
+        <UiSelect Label="Saha" Items="@_sites" @bind-Value="_site" />
+        <UiTextField Type="date" Label="İlk gün (UTC)" @bind-Value="_start" />
+        <UiTextField Type="date" Label="Son gün (UTC)" @bind-Value="_end" />
+        <UiButton Disabled="@_busy" OnClick="Load">Raporu getir</UiButton>
+        @if (_report != null)
+        {
+            <p>@_report.Orders yeni sipariş · @_report.ApprovedTasks onaylanan görev · @_report.DeliveredProjects teslim edilen proje</p>
+            <p>Güncel kesinleşmiş eşleşme sayısı @_report.ActiveAssignments · @UiFormat.Date(_report.AsOfUtc)</p>
+            @if (_filter?.SiteId != null) { <p>Saha bazlı mali toplamlar, sahaya bağlı su kuyusu siparişlerini içerir.</p> }
+            <table class="ui-table"><thead><tr><th>Para birimi</th><th>Onaylanan</th><th>İade</th><th>Net</th><th>Bekleyen</th></tr></thead><tbody>
+                @foreach (var row in _report.Funding)
+                { <tr><td>@row.Currency</td><td>@row.Confirmed.ToString("N2")</td><td>@row.Refunded.ToString("N2")</td><td>@row.Net.ToString("N2")</td><td>@row.Pending.ToString("N2")</td></tr> }
+            </tbody></table>
+            @if (_report.Funding.Count==0) { <p>Bu kapsamda mali hareket yok.</p> }
+            <UiButton Disabled="@_busy" OnClick="Export">Fonlama CSV dosyasını hazırla</UiButton>
+            <UiButton Disabled="@_busy" OnClick="ExportAudit">Operasyon denetim geçmişini hazırla</UiButton>
+            @if (_auditDownload != null) { <a href="@($"/api/v1/operation-reports/audit/exports/{_auditDownload}")" download>Denetim geçmişini indir</a> }
+            @if (_download != null) { <a href="@($"/api/v1/operation-reports/exports/{_download}")" download>CSV indir</a> }
+            @if (_report.Issues.Count>0)
+            {
+                <h3>İnceleme bekleyen kayıtlar</h3>
+                <ul>@foreach(var issue in _report.Issues){<li>@IssueLabel(issue.Kind) · @issue.RecordId</li>}</ul>
+            }
+        }
+    </UiDialog>
+}
+@code {
+    private bool _open,_busy;
+    private List<UiSelect.SelectItem> _campaigns=[],_sites=[];
+    private string _operation="",_site="",_start="",_end="",_error="";
+    private OperationReport? _report; private ReportFilter? _filter; private Guid? _download; private Guid _command;
+    private static string IssueLabel(string code)=>code switch { "ASSIGNMENT_REVOKED"=>"Göreve atanmış personelin yetkisi kaldırıldı",
+        "GROUP_MEMBER_UNAVAILABLE"=>"Aktif gruptaki kayıt kullanım dışı", "MEDIA_PROCESSING_FAILED"=>"Medya dosyası işlenemedi", _=>"Sipariş finansman incelemesi" };
+    private async Task Run(Func<Task> work){if(_busy)return;_busy=true;_error="";try{await work();}catch(Exception){_error="Rapor alınamadı. Tarih aralığını ve erişim yetkinizi kontrol edin.";}finally{_busy=false;}}
+    private Task Open()=>Run(async()=>{
+        _campaigns=[new("","Tümü"),..(await Campaigns.ListAsync()).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title))];
+        _sites=[new("","Tümü"),..(await Catalog.ListAsync()).Sites.Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Name))];
+        _end=DateTime.UtcNow.ToString("yyyy-MM-dd");_start=DateTime.UtcNow.AddDays(-30).ToString("yyyy-MM-dd");_open=true;_report=null;
+    });
+    private Task Load()=>Run(async()=>{
+        var from=DateTime.SpecifyKind(DateOnly.ParseExact(_start,"yyyy-MM-dd").ToDateTime(TimeOnly.MinValue),DateTimeKind.Utc);
+        var until=DateTime.SpecifyKind(DateOnly.ParseExact(_end,"yyyy-MM-dd").AddDays(1).ToDateTime(TimeOnly.MinValue),DateTimeKind.Utc);
+        var filter=new ReportFilter(from,until,Guid.TryParse(_operation,out var op)?op:null,Guid.TryParse(_site,out var site)?site:null);
+        _report=await Reports.ReadAsync(filter);_filter=filter;_command=Guid.NewGuid();_download=null;_auditCommand=Guid.NewGuid();_auditDownload=null;
+    });
+    private Guid _auditCommand; private Guid? _auditDownload;
+    private Task ExportAudit()=>Run(async()=>{_auditDownload=await Reports.ExportAuditAsync(new(_auditCommand,_filter!));});
+    private Task Export()=>Run(async()=>{_download=await Reports.ExportAsync(new(_command,_filter!));});
+}

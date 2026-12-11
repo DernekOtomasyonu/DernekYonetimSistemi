@@ -775,3 +775,41 @@ html.ui-dark .record-form-dialog .ui-dialog-head{background:#1565c0}
 .donor-profile-summary strong{font-size:.83rem;font-weight:600;color:var(--ui-text);overflow-wrap:anywhere}
 
 .article-content.article-readonly { min-height:0; padding:0; white-space:normal; overflow-wrap:anywhere; }
+
+/* Member identity and cover: shared theme tokens, independent responsive layout. */
+.member-project-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr))}
+.member-profile-hero{overflow:hidden;margin-bottom:1rem;padding:0;border-radius:12px;box-shadow:none}
+.member-cover{position:relative;aspect-ratio:3.5/1;min-height:8rem;background:linear-gradient(120deg,var(--ui-primary-dark),var(--ui-primary-light));overflow:hidden}
+.member-cover>img{width:100%;height:100%;object-fit:cover;display:block}
+.member-image-actions{position:absolute;right:12px;bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.member-image-upload,.member-avatar-upload{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--ui-surface);color:var(--ui-text);border:1px solid var(--ui-border);padding:7px 12px;border-radius:7px;cursor:pointer;font-size:.8rem}
+.member-image-upload input,.member-avatar-upload input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.member-image-upload:focus-within,.member-avatar-upload:focus-within{outline:2px solid var(--ui-primary);outline-offset:2px}
+.member-profile-body{display:flex;align-items:flex-end;flex-wrap:wrap;gap:16px;padding:0 24px 10px;position:relative}
+.member-profile-avatar{position:relative;width:108px;height:108px;border:4px solid var(--ui-surface);border-radius:50%;margin-top:-42px;background:var(--ui-primary-light);flex:none}
+.member-profile-avatar>img,.member-profile-avatar>.avatar{width:100%;height:100%;border-radius:50%;object-fit:cover;font-size:2rem}
+.member-avatar-upload{position:absolute;right:-4px;bottom:-4px;width:34px;height:34px;border-radius:50%;padding:0}
+.member-profile-heading{display:grid;gap:5px;min-width:0;flex:1;padding-top:12px}
+.member-profile-heading h2{margin:0;font-size:1.3rem;overflow-wrap:anywhere;color:var(--ui-text)}
+.member-profile-heading>span{color:var(--ui-text2);font-size:.83rem}
+.member-profile-heading>.ui-chip{justify-self:start}
+.member-profile-meta{display:flex;flex-wrap:wrap;gap:16px;padding:12px 24px 18px;color:var(--ui-text2);font-size:.82rem}
+.member-profile-meta>span{display:flex;align-items:center;gap:6px}
+.qr-card{background:var(--ui-surface);color:var(--ui-text);border:1px solid var(--ui-border);border-radius:12px;box-shadow:none;padding:0;overflow:hidden}
+.qr-card-heading{display:flex;align-items:center;gap:8px;background:var(--ui-primary);color:#fff;padding:14px 18px;font-size:.78rem;font-weight:600;letter-spacing:.05em}
+.qr-card-body{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 18px}
+.qr-card-identity{display:grid;min-width:0;gap:6px;font-size:.82rem;color:var(--ui-text2)}
+.qr-card-name{font-size:1.2rem;font-weight:650;color:var(--ui-text);overflow-wrap:anywhere}
+.qr-card-code{flex:none;text-align:center;color:var(--ui-text2);font-size:.7rem}
+.qr-card-code img{display:block;width:118px;height:118px;object-fit:contain;image-rendering:pixelated;background:white;border-radius:6px}
+.qr-card-foot{display:flex;justify-content:space-between;gap:8px;padding:11px 18px;border-top:1px solid var(--ui-divider);font-size:.76rem;color:var(--ui-text2)}
+@media(max-width:480px){.member-profile-body{padding:0 16px 10px;gap:9px}.member-profile-meta{padding:10px 16px 16px}.member-profile-avatar{width:86px;height:86px;margin-top:-30px}.qr-card-body{padding:12px;gap:9px}.qr-card-code img{width:96px;height:96px}.qr-card-name{font-size:1rem}}
+
+.operation-print-label { display: grid; justify-items: center; gap: .4rem; background: white; color: black; padding: 1rem; width: fit-content; max-width: 100%; }
+.operation-print-label svg { max-width: 100%; }
+@media print {
+    body:has(.operation-print-label) * { visibility: hidden; }
+    body:has(.operation-print-label) .operation-print-label,
+    body:has(.operation-print-label) .operation-print-label * { visibility: visible; }
+    body:has(.operation-print-label) .operation-print-label { position: fixed; inset: 0 auto auto 0; }
+}

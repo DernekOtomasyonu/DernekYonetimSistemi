@@ -1,0 +1,230 @@
+@inject ComplianceService Compliance
+@if (_animalCampaign == null && _error.Length > 0) { <UiAlert Text="@_error" IsError="true" /> }
+@if (_animalCampaign is {} campaign)
+{
+    <RecordFormDialog English="@English" Visible="true" Title="@($"{campaign.Title} · {L("Hayvan sicili","Animal registry")}")"
+                      Error="@_error" Saving="@_busy" OnClose="CloseAnimalRegistry" OnSave="SaveAnimal">
+        <OperationLabels @key="campaign.Id.ToString()" OperationId="@campaign.Id" Animals="@_animals" Groups="@_groups" English="@English" />
+        <CampaignPlanSection EvidenceItems="@EvidenceItems" @key="campaign.Id" OperationId="@campaign.Id" English="@English" />
+        <RecordFormSection Title="@L("Sicil kayıtları","Registry entries")">
+            @if (_animals.Count == 0) { <p>@L("Kayıt yok.","No records.")</p> }
+            else
+            {
+                <UiSelect Label="@L("Uygunluk inceleme belgesi","Suitability review evidence")" Items="@EvidenceItems" @bind-Value="_approvalEvidence" />
+                <ul>
+                    @foreach (var animal in _animals)
+                    {
+                        <li>@animal.Tag · @ProductName(animal.ProductId)
+                            @if (animal.Unavailable) { <span>@L("Kullanım dışı","Unavailable")</span> }
+                            else if (animal.ApprovedBy.HasValue)
+                            {
+                                <span>@animal.CapacitySnapshot @L("slot","slots")</span>
+                                @if (!_groups.Any(g => g.Group.ApprovedBy.HasValue && g.AnimalIds.Contains(animal.Id)))
+                                {
+                                    <label><input type="checkbox" checked="@_groupAnimals.Contains(animal.Id)" @onchange="e => SelectGroupAnimal(animal.Id, e.Value is true)" /> @L("Gruba ekle","Include in group")</label>
+                                }
+                            }
+                            else
+                            {
+                                <UiButton Small="true" Disabled="@(_busy || !Guid.TryParse(_approvalEvidence, out _))" OnClick="() => SubmitApproval(animal)">@L("Belgeyle onayla","Approve with evidence")</UiButton>
+                            }
+                            @if (!animal.Unavailable)
+                            {
+                                @if (animal.ApprovedBy == null)
+                                {
+                                    <UiButton Small="true" OnClick='() => BeginChange(animal, null, "editAnimal")'>@L("Düzenle","Edit")</UiButton>
+                                }
+                                <UiButton Small="true" OnClick='() => BeginChange(animal, null, "withdraw")'>@L("Kullanım dışı bırak","Mark unavailable")</UiButton>
+                            }
+                        </li>
+                    }
+                </ul>
+                <UiTextField Label="@L("Grup adı","Group name")" @bind-Value="_groupName" />
+                <UiButton Small="true" Disabled="@(_busy || _groupAnimals.Count == 0)" OnClick="CreateGroup">@L("Grup taslağı oluştur","Create draft group")</UiButton>
+                @foreach (var entry in _groups)
+                {
+                    <p>@entry.Group.Name · @string.Join(", ", _animals.Where(a => entry.AnimalIds.Contains(a.Id)).Select(a => a.Tag))
+                    @if (entry.Group.Cancelled) { <span>@L("İptal","Cancelled")</span> }
+                    else if (entry.Group.ApprovedBy.HasValue) { <span>@L("Onaylandı","Approved")</span> }
+                    else {
+                        <UiButton Small="true" OnClick='() => BeginChange(null, entry, "editGroup")'>@L("Grubu düzenle","Edit group")</UiButton>
+                        <UiButton Small="true" OnClick='() => BeginChange(null, entry, "cancel")'>@L("Taslağı iptal et","Cancel draft")</UiButton>
+                        <UiButton Small="true" OnClick="() => SubmitGroupApproval(entry.Group)">@L("Grubu onayla","Approve group")</UiButton> }</p>
+                }
+            }
+            @if (_registryHistory.Count > 0)
+            {
+                <details><summary>@L("Değişiklik geçmişi","Change history")</summary><ul>
+                    @foreach (var change in _registryHistory)
+                    {
+                        <li>@DateText(change.CreatedAtUtc) · @ChangeLabel(change.Action) · @change.Reason</li>
+                    }
+                </ul></details>
+            }
+            @if (_changeMode != "")
+            {
+                <p>@_changeTarget</p>
+                <UiTextField Label="@L("Değişiklik gerekçesi","Reason for change")" @bind-Value="_changeReason" />
+                <UiSelect Label="@L("Değişiklik dayanağı","Change evidence")" Items="@EvidenceItems" @bind-Value="_changeEvidence" />
+                @if (_changeMode == "editAnimal")
+                {
+                    <UiTextField Label="@L("Güncel etiket","Updated tag")" @bind-Value="_changeTag" />
+                    <UiSelect Label="@L("Güncel saha","Updated site")" Items="@AnimalSites" @bind-Value="_changeSite" />
+                }
+                <UiButton Small="true" OnClick="SaveRegistryChange">@L("Değişikliği kaydet","Save change")</UiButton>
+                <UiButton Small="true" OnClick='() => _changeMode = ""'>@L("Vazgeç","Discard")</UiButton>
+            }
+            <UiSelect Label="@L("Ürün","Product")" Items="@AnimalProducts" @bind-Value="_animalProduct" Required="true" />
+            <UiSelect Label="@L("Saha","Site")" Items="@AnimalSites" @bind-Value="_animalSite" Required="true" />
+            <UiTextField Label="@L("Kulak küpesi / etiket","Animal tag")" @bind-Value="_animalTag" Required="true" />
+            <UiSelect Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_animalEvidence" Required="true" />
+        </RecordFormSection>
+    </RecordFormDialog>
+}
+@code {
+    [Parameter] public bool English { get; set; }
+    private RegistryOptions _catalog = new([], [], []);
+    private List<ComplianceService.EvidenceInfo> _files = [];
+    private bool _busy;
+    private string _error = "";
+    private string L(string tr, string en) => English ? en : tr;
+    private string DateText(DateTime value) => English ? value.ToString("yyyy-MM-dd") : UiFormat.Date(value);
+    private string ProductName(Guid id) => _catalog.Products.FirstOrDefault(x => x.Id == id)?.Title ?? "—";
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", L("Belge seçiniz","Select evidence")) }
+        .Concat(_files.Select(f => new UiSelect.SelectItem(f.Id.ToString(), f.Title)));
+    [Inject] private CampaignAnimalService AnimalRegistry { get; set; } = null!;
+    private RegistryCampaign? _animalCampaign;
+    private List<CampaignAnimal> _animals = [];
+    private List<CampaignRegistryChange> _registryHistory = [];
+    private string ChangeLabel(string action) => action switch
+    {
+        "AnimalDraftEdited" => L("Taslak düzenlendi","Draft edited"),
+        "AnimalUnavailable" => L("Kullanım dışı","Unavailable"),
+        "GroupDraftEdited" => L("Grup düzenlendi","Group edited"),
+        "GroupCancelled" => L("Grup iptal edildi","Group cancelled"),
+        _ => action
+    };
+    private string _changeMode = "", _changeReason = "", _changeEvidence = "", _changeTag = "", _changeSite = "", _changeTarget = "";
+    private Guid _changeId, _changeRevision, _changeCommand;
+    private void BeginChange(CampaignAnimal? animal, AnimalGroupRow? group, string mode)
+    {
+        _changeMode = mode;
+        _changeId = animal?.Id ?? group!.Group.Id;
+        _changeRevision = animal?.Revision ?? group!.Group.Revision;
+        _changeTarget = animal?.Tag ?? group!.Group.Name;
+        _changeTag = animal?.Tag ?? "";
+        _changeSite = animal?.SiteId.ToString() ?? "";
+        _changeReason = _changeEvidence = "";
+        _changeCommand = Guid.NewGuid();
+        if (group != null && mode == "editGroup")
+        {
+            _groupName = group.Group.Name;
+            _groupAnimals.Clear();
+            _groupAnimals.UnionWith(group.AnimalIds);
+        }
+    }
+    private Task SaveRegistryChange() => RegistryAction(async () =>
+    {
+        if (!Guid.TryParse(_changeEvidence, out var evidence)) throw new InvalidOperationException();
+        var request = new RegistryDecision(_changeCommand, _changeRevision, evidence, _changeReason);
+        switch (_changeMode)
+        {
+            case "editAnimal": await AnimalRegistry.EditAnimalAsync(_changeId, new(request, _changeTag, Guid.Parse(_changeSite))); break;
+            case "editGroup": await AnimalRegistry.EditGroupAsync(_changeId, new(request, _groupName, _groupAnimals.ToArray())); break;
+            case "cancel": await AnimalRegistry.CancelGroupAsync(_changeId, request); break;
+            case "withdraw": await AnimalRegistry.WithdrawAnimalAsync(_changeId, request); break;
+        }
+        _changeMode = _groupName = "";
+        _groupAnimals.Clear();
+    });
+    private List<AnimalGroupRow> _groups = [];
+    private readonly HashSet<Guid> _groupAnimals = [];
+    private string _approvalEvidence = "", _groupName = "";
+    private Guid _groupCommand;
+    private void SelectGroupAnimal(Guid id, bool selected)
+    {
+        if (selected) _groupAnimals.Add(id);
+        else _groupAnimals.Remove(id);
+    }
+    private Task SubmitApproval(CampaignAnimal animal) => RegistryAction(async () =>
+        await AnimalRegistry.ApproveAsync(animal.Id, new(animal.Revision, Guid.Parse(_approvalEvidence))));
+    private Task SubmitGroupApproval(CampaignAnimalGroup group) => RegistryAction(async () =>
+        await AnimalRegistry.ApproveGroupAsync(group.Id, group.Revision));
+    private Task CreateGroup() => RegistryAction(async () =>
+    {
+        var site = _animals.First(a => _groupAnimals.Contains(a.Id)).SiteId;
+        await AnimalRegistry.CreateGroupAsync(new(_groupCommand, _animalCampaign!.Id, site, _groupName, _groupAnimals.ToArray()));
+        _groupAnimals.Clear();
+        _groupName = "";
+        _groupCommand = Guid.NewGuid();
+    });
+    private async Task RegistryAction(Func<Task> command)
+    {
+        if (_busy || _animalCampaign == null) return;
+        _busy = true;
+        try
+        {
+            await command();
+            _animals = await AnimalRegistry.ListAsync(_animalCampaign.Id);
+            _groups = await AnimalRegistry.GroupsAsync(_animalCampaign.Id);
+            _registryHistory = await AnimalRegistry.HistoryAsync(_animalCampaign.Id);
+            _error = "";
+        }
+        catch (UnauthorizedAccessException) { _error = L("Bu işlem için yetkiniz yok.","You do not have permission for this action."); }
+        catch (Exception) { _error = L("İşlem kaydedilemedi. Belge, saha ve kayıt durumunu kontrol edin.","Could not save. Check the evidence, site and record status."); }
+        finally { _busy = false; }
+    }
+    private Guid _animalCommand;
+    private string _animalTag = "", _animalSite = "", _animalProduct = "", _animalEvidence = "";
+    private IEnumerable<UiSelect.SelectItem> AnimalProducts => _catalog.Products
+        .Where(x => x.Enabled && x.OperationId == _animalCampaign?.Id && _catalog.Rules.Any(r => r.Id == x.SpeciesRuleId && r.Status == SpeciesRuleStatus.Approved))
+        .Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title));
+    private IEnumerable<UiSelect.SelectItem> AnimalSites => _catalog.Sites
+        .Where(x => x.Active && x.RegionId == _animalCampaign?.RegionId)
+        .Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Name));
+
+    public async Task OpenAsync(RegistryCampaign campaign)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            _catalog = await AnimalRegistry.OptionsAsync(campaign.Id);
+            _animals = await AnimalRegistry.ListAsync(campaign.Id);
+            try { _files = await Compliance.ListEvidenceAsync(); } catch (UnauthorizedAccessException) { _files = []; }
+            _groups = await AnimalRegistry.GroupsAsync(campaign.Id);
+            _registryHistory = await AnimalRegistry.HistoryAsync(campaign.Id);
+            _groupAnimals.Clear();
+            _groupCommand = Guid.NewGuid();
+            _changeMode = _approvalEvidence = _groupName = "";
+            _animalCampaign = campaign;
+            _animalCommand = Guid.NewGuid();
+            _animalProduct = AnimalProducts.FirstOrDefault()?.Value ?? "";
+            _animalSite = AnimalSites.FirstOrDefault()?.Value ?? "";
+            _animalTag = _animalEvidence = _error = "";
+        }
+        catch (Exception) { _error = L("Sicil açılamadı.","Could not open the registry."); }
+        finally { _busy = false; StateHasChanged(); }
+    }
+    private void CloseAnimalRegistry() { if (!_busy) _animalCampaign = null; }
+    private async Task SaveAnimal()
+    {
+        if (_busy || _animalCampaign is not {} campaign) return;
+        var product = _catalog.Products.FirstOrDefault(x => x.OperationId == campaign.Id && x.Id.ToString() == _animalProduct);
+        if (product?.SpeciesRuleId is not Guid rule || !Guid.TryParse(_animalSite, out var site) || !Guid.TryParse(_animalEvidence, out var evidence) || string.IsNullOrWhiteSpace(_animalTag))
+        {
+            _error = L("Ürün, saha, etiket ve belge gereklidir.","Select a product, site and evidence, and enter a tag.");
+            return;
+        }
+        _busy = true;
+        try
+        {
+            await AnimalRegistry.CreateAsync(new(_animalCommand, campaign.Id, product.Id, rule, site, evidence, _animalTag));
+            _animals = await AnimalRegistry.ListAsync(campaign.Id);
+            _animalCommand = Guid.NewGuid();
+            _animalTag = _animalEvidence = _error = "";
+        }
+        catch (Exception) { _error = L("Kaydı doğrulayın ve yeniden deneyin.","Check the record and try again."); }
+        finally { _busy = false; }
+    }
+}

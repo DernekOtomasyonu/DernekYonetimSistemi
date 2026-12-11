@@ -2,7 +2,7 @@
 @inject TenantContextInitializer TenantInit
 
 <PageHeader Eyebrow="Kurumsal & Ayarlar" Title="@Module.Label" Subtitle="@Module.ShortDesc">
-    <Actions>@if (Slug == "productivity") { <UiButton Variant="Primary" Icon="add" OnClick="() => OpenTask(DateTime.Today)">Yeni Görev</UiButton> }</Actions>
+    <Actions>@if (Slug == "productivity") { <UiButton Variant="Primary" Icon="add" OnClick="() => OpenTask(DateTime.Today)">Yeni Görev</UiButton> } else if(Slug=="crm"){<UiButton Variant="Primary" Icon="person_add" OnClick="OpenCrm">Yeni İş Ortağı</UiButton>}</Actions>
 </PageHeader>
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
@@ -98,7 +98,26 @@ else
     </UiDialog>
 }
 
+<RecordFormDialog Visible="@_crmOpen" Title="Yeni İş Ortağı" Icon="hub" Error="@_crmError" Saving="@_crmSaving" OnClose="()=>_crmOpen=false" OnSave="SaveCrmAsync">
+    <RecordFormSection Title="İletişim ve Takip" Icon="person">
+        <UiTextField Label="İletişim kişisi" @bind-Value="_crmName" Required="true" />
+        <UiTextField Label="Kurum" @bind-Value="_crmOrg" />
+        <UiSelect Label="Aşama" Items="EnumSelect.Of<CrmStage>()" @bind-Value="_crmStage" />
+        <UiTextField Label="Sorumlu" @bind-Value="_crmOwner" Required="true" />
+        <UiTextField Label="Tahmini tutar (TRY)" Type="number" @bind-Value="_crmAmount" />
+        <UiTextField Label="Sonraki takip tarihi" Type="date" @bind-Value="_crmDate" Required="true" />
+    </RecordFormSection>
+</RecordFormDialog>
 @code {
+    private bool _crmOpen,_crmSaving;
+    private string _crmName="",_crmOrg="",_crmStage="",_crmOwner="",_crmAmount="",_crmDate="",_crmError="";
+    private void OpenCrm(){_crmName=_crmOrg=_crmOwner=_crmError="";_crmAmount="0";_crmStage=nameof(CrmStage.InitialContact);_crmDate=DateTime.UtcNow.AddDays(7).ToString("yyyy-MM-dd");_crmOpen=true;}
+    private async Task SaveCrmAsync(){
+        if(_crmSaving)return;_crmSaving=true;_crmError="";
+        try{await Service.AddCrmAsync(new(_crmName,_crmOrg,EnumSelect.Parse<CrmStage>(_crmStage),_crmOwner,RecordFormValues.Money(_crmAmount,"Tutar",true),RecordFormValues.OptionalDate(_crmDate,"Takip tarihi")??throw new InvalidOperationException("Takip tarihi zorunludur.")));_crmOpen=false;_message="İş ortağı kaydedildi.";await ReloadAsync();}
+        catch(InvalidOperationException ex){_crmError=ex.Message;}catch(Exception){_crmError="İş ortağı kaydedilemedi.";}finally{_crmSaving=false;}
+    }
+
     [Parameter] public string Slug { get; set; } = "accounting";
     private ModuleCatalogItem Module => ModuleCatalog.ById(Slug);
 
@@ -135,7 +154,7 @@ else
         catch (Exception ex) { _error = ex.Message; }
     }
 
-    private async Task ToggleIntegrationAsync(Guid id) { await Service.ToggleIntegrationAsync(id); await ReloadAsync(); }
+    private async Task ToggleIntegrationAsync(Guid id) { try { await Service.ToggleIntegrationAsync(id); await ReloadAsync(); } catch(InvalidOperationException ex) { _error=ex.Message; } }
     private async Task ToggleTaskAsync(Guid id) { try { await Service.ToggleTaskAsync(id); await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
     private async Task AddTaskAsync()
     {

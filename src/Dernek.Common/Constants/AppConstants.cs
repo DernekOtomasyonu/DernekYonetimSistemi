@@ -49,5 +49,4 @@ public static class AppRoutes
 public static class DatabaseProviders
 {
     public const string PostgreSql = "PostgreSql";
-    public const string SqlServer = "SqlServer";
 }

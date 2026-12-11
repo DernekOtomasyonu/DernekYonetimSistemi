@@ -1,0 +1,125 @@
+@inject CampaignAllocationService Plans
+<UiAlert IsError="true" Text="@_error" />
+<UiButton Disabled="@_busy" OnClick="Open">@L("Hisse eşleştirme planları","Share allocation plans")</UiButton>
+@if (_plans != null)
+{
+    <UiButton Disabled="@_busy" OnClick="Create">@L("Eşleştirme taslağı hazırla","Prepare allocation draft")</UiButton>
+    @foreach (var summary in _plans)
+    {
+        <p><UiButton Disabled="@_busy" OnClick="() => View(summary.Plan.Id, 0)">@summary.Plan.Code</UiButton>
+            @Status(summary.Plan.Status) · @summary.Proposed @L("eşleşme","matches") · @summary.Issues @L("istisna","issues")</p>
+    }
+}
+@if (_page is {} preview)
+{
+    <UiDialog Visible="true" Wide="true" Title="@L("Plan incelemesi","Plan review")" OnClose="Close">
+        <UiAlert IsError="true" Text="@_error" />
+        <p>@Status(preview.Summary.Plan.Status) · @preview.Summary.Proposed @L("eşleşme","matches") · @preview.Summary.Issues @L("atama dışında kalan hisse","shares excluded")</p>
+        <ul>@foreach (var item in preview.Items)
+        {
+            <li>@item.ShareCode · @(item.Issue == null ? $"{item.AnimalTag} / {item.SlotNumber}" : Issue(item.Issue))
+                @if (preview.Summary.Plan.Status == AllocationPlanStatus.Draft)
+                {
+                    <UiButton Small="true" Disabled="@_busy" OnClick="() => Edit(item.Id)">@L("Slot seç","Select slot")</UiButton>
+                }
+            </li>
+        }</ul>
+        @if (_options != null)
+        {
+            <UiSelect Items="@_options" Label="@L("Slot","Slot")" @bind-Value="_slot" />
+            <UiTextField Label="@L("Düzeltme gerekçesi","Reason for change")" @bind-Value="_reason" />
+            <UiButton Disabled="@_busy" OnClick="SaveItem">@L("Satırı kaydet","Save item")</UiButton>
+        }
+        <UiButton Disabled="@(_busy || _offset == 0)" OnClick="() => View(preview.Summary.Plan.Id, _offset - 100)">@L("Önceki","Previous")</UiButton>
+        <UiButton Disabled="@(_busy || _offset + 100 >= preview.Summary.Proposed + preview.Summary.Issues)" OnClick="() => View(preview.Summary.Plan.Id, _offset + 100)">@L("Sonraki","Next")</UiButton>
+        @if (preview.Summary.Plan.Status == AllocationPlanStatus.Draft)
+        {
+            <UiButton Disabled="@_busy" OnClick="() => Transition(AllocationPlanStatus.Approved)">@L("Planı onayla","Approve plan")</UiButton>
+        }
+        @if (preview.Summary.Plan.Status == AllocationPlanStatus.Approved)
+        {
+            <UiButton Disabled="@_busy" OnClick="() => Transition(AllocationPlanStatus.Committed)">@L("Eşleşmeleri kesinleştir","Commit matches")</UiButton>
+        }
+        @if (preview.Summary.Plan.Status == AllocationPlanStatus.Committed)
+        {
+            <UiSelect Items="@EvidenceItems" Label="@L("Geri alma belgesi","Reversal evidence")" @bind-Value="_reversalEvidence" />
+            <UiTextField Label="@L("Geri alma gerekçesi","Reason for reversal")" @bind-Value="_reversalReason" />
+            <UiButton Disabled="@_busy" OnClick="RequestReversal">@L("Geri alma talebi oluştur","Request reversal")</UiButton>
+        }
+        @if (preview.Summary.Plan.Status == AllocationPlanStatus.ReversalRequested)
+        {
+            <p>@preview.Summary.Plan.ReversalReason</p>
+            <UiButton Disabled="@_busy" OnClick="ConfirmReversal">@L("Geri almayı onayla","Approve reversal")</UiButton>
+        }
+        @if (preview.Summary.Plan.Status is AllocationPlanStatus.Draft or AllocationPlanStatus.Approved)
+        {
+            <UiButton Disabled="@_busy" OnClick="() => Transition(AllocationPlanStatus.Cancelled)">@L("Planı iptal et","Cancel plan")</UiButton>
+        }
+    </UiDialog>
+}
+@code {
+    [Parameter] public IEnumerable<UiSelect.SelectItem> EvidenceItems { get; set; } = [];
+    private string _reversalEvidence = "", _reversalReason = "";
+    [Parameter] public Guid OperationId { get; set; }
+    [Parameter] public bool English { get; set; }
+    private List<AllocationPreview>? _plans;
+    private AllocationPage? _page;
+    private List<UiSelect.SelectItem>? _options;
+    private int _offset;
+    private bool _busy;
+    private Guid _command = Guid.NewGuid(), _item;
+    private string _error = "", _slot = "", _reason = "";
+    private string L(string tr, string en) => English ? en : tr;
+    private string Status(AllocationPlanStatus status) => status switch {
+        AllocationPlanStatus.Draft => L("Taslak","Draft"), AllocationPlanStatus.Approved => L("Onaylandı","Approved"),
+        AllocationPlanStatus.Committed => L("Kesinleşti","Committed"), AllocationPlanStatus.ReversalRequested => L("Geri alma talebi","Reversal requested"), AllocationPlanStatus.Reversed => L("Geri alındı","Reversed"), _ => L("İptal","Cancelled") };
+    private string Issue(string issue) => issue == "SHARE_INELIGIBLE" ? L("Finans veya vekâlet koşulları eksik","Funding or authorization incomplete")
+        : L("Uygun slot yok","No compatible slot");
+    private async Task Run(Func<Task> work)
+    {
+        if (_busy) return;
+        _busy = true; _error = "";
+        try { await work(); }
+        catch (InvalidOperationException ex) { _error = English ? "Check the plan status, eligibility and reviewer." : ex.Message; }
+        catch (Exception) { _error = L("Plan işlemi tamamlanamadı.","Could not complete the plan action."); }
+        finally { _busy = false; }
+    }
+    private Task Open() => Run(async () => { _plans = await Plans.ListAsync(OperationId); });
+    private Task Create() => Run(async () => {
+        var key = await Plans.CreateAsync(new(_command, OperationId));
+        _plans = await Plans.ListAsync(OperationId);
+        _page = await Plans.GetAsync(key);
+        _offset = 0; _options = null; _command = Guid.NewGuid();
+    });
+    private void Close() { if (!_busy) { _page = null; _options = null; } }
+    private Task View(Guid id, int offset) => Run(async () => {
+        _page = await Plans.GetAsync(id, offset); _offset = offset; _options = null;
+    });
+    private Task Transition(AllocationPlanStatus target) => Run(async () => {
+        var plan = _page!.Summary.Plan;
+        await Plans.TransitionAsync(plan.Id, plan.Revision, target);
+        _plans = await Plans.ListAsync(OperationId); _page = await Plans.GetAsync(plan.Id, _offset); _options = null;
+    });
+    private Task Edit(Guid item) => Run(async () => {
+        var options = await Plans.SlotOptionsAsync(_page!.Summary.Plan.Id, item);
+        _options = options.Select(s => new UiSelect.SelectItem(s.Id.ToString(), $"{s.Tag} / {s.Number}")).ToList();
+        _item = item; _slot = _options.FirstOrDefault()?.Value ?? ""; _reason = "";
+    });
+    private Task RequestReversal() => Run(async () => {
+        var plan = _page!.Summary.Plan;
+        if (!Guid.TryParse(_reversalEvidence, out var evidence)) throw new InvalidOperationException("Belge seçiniz.");
+        await Plans.RequestReversalAsync(plan.Id, new(plan.Revision, evidence, _reversalReason));
+        _page = await Plans.GetAsync(plan.Id, _offset); _plans = await Plans.ListAsync(OperationId);
+    });
+    private Task ConfirmReversal() => Run(async () => {
+        var plan = _page!.Summary.Plan;
+        await Plans.ConfirmReversalAsync(plan.Id, plan.Revision);
+        _page = await Plans.GetAsync(plan.Id, _offset); _plans = await Plans.ListAsync(OperationId);
+    });
+    private Task SaveItem() => Run(async () => {
+        var plan = _page!.Summary.Plan;
+        if (!Guid.TryParse(_slot, out var slot)) throw new InvalidOperationException("Slot seçiniz.");
+        await Plans.EditAsync(plan.Id, _item, new(plan.Revision, slot, _reason));
+        _page = await Plans.GetAsync(plan.Id, _offset); _plans = await Plans.ListAsync(OperationId); _options = null;
+    });
+}

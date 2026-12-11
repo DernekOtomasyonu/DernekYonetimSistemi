@@ -1,3 +1,4 @@
+using Dernek.Web;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
@@ -12,7 +13,6 @@ using Dernek.Data.Persistence;
 using Dernek.Data.Seed;
 using Dernek.Data.Tenancy;
 using Dernek.Persistence.PostgreSql;
-using Dernek.Persistence.SqlServer;
 using Dernek.Web.Components;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -35,24 +35,46 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         opt.AccessDeniedPath = AppRoutes.AssociationLogin;
         opt.ExpireTimeSpan = TimeSpan.FromHours(8);
         opt.SlidingExpiration = true;
+        // Kampanya API sözleşmesinde tarayıcı yönlendirmesi değil HTTP durum kodu döndür.
+        var defaultLoginRedirect = opt.Events.OnRedirectToLogin;
+        var defaultDeniedRedirect = opt.Events.OnRedirectToAccessDenied;
+        opt.Events.OnRedirectToLogin = context =>
+        {
+            if (context.Request.Path.StartsWithSegments("/api/v1"))
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            else return defaultLoginRedirect(context);
+            return Task.CompletedTask;
+        };
+        opt.Events.OnRedirectToAccessDenied = context =>
+        {
+            if (context.Request.Path.StartsWithSegments("/api/v1"))
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            else return defaultDeniedRedirect(context);
+            return Task.CompletedTask;
+        };
     });
 builder.Services.AddAntiforgery();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
+    options.AddPolicy("telegram-field", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 240, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy("donor-access", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("telegram-upload", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 8, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<TenantContextInitializer>();
 builder.Services.AddDernekBusiness();
 
-// Provider secimi: Database:Provider = PostgreSql (varsayilan) | SqlServer
-var provider = builder.Configuration["Database:Provider"] ?? DatabaseProviders.PostgreSql;
-if (string.Equals(provider, DatabaseProviders.SqlServer, StringComparison.OrdinalIgnoreCase))
-    builder.Services.AddDernekSqlServer(builder.Configuration);
-else
-    builder.Services.AddDernekPostgreSql(builder.Configuration);
+// PostgreSQL is the sole database provider. Reject any stale alternative configuration.
+var provider = builder.Configuration["Database:Provider"];
+if (provider is not null && !string.Equals(provider, DatabaseProviders.PostgreSql, StringComparison.OrdinalIgnoreCase))
+    throw new InvalidOperationException("Yalnız PostgreSQL desteklenir. Database:Provider ayarını kaldırın veya PostgreSql olarak düzenleyin.");
+builder.Services.AddDernekPostgreSql(builder.Configuration);
 
+builder.Services.AddHostedService<FieldNotificationWorker>();
+builder.Services.AddHostedService<FieldMediaWorker>();
 var app = builder.Build();
 
 // Otomatik migration + seed (dev kolayligi; production'da kapatilabilir)
@@ -82,7 +104,8 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error", createScopeForErrors: true);
     app.UseHsts();
 }
-app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api/v1") && !context.Request.Path.StartsWithSegments("/telegram"),
+    branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -97,6 +120,11 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+app.MapCampaignOperations();
+app.MapFieldOperations();
+app.MapDonorActivity();
+app.MapDonors();
+app.MapCampaignOrders();
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
@@ -162,6 +190,25 @@ app.MapGet("/association/team/photos/{staffId:guid}", async (Guid staffId, HttpC
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
     return Results.File(photo.PhotoData, photo.PhotoContentType);
 }).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { Roles = AppRoles.TenantAdmin + "," + AppRoles.PlatformAdmin });
+
+// Private profile images: available only to the authenticated owner.
+app.MapGet("/member/profile/images/{memberId:guid}/{kind}", async (Guid memberId, string kind, HttpContext ctx, ITenantContext tc, ICurrentUserContext current, MemberImageService service, CancellationToken ct) =>
+{
+    if (!Guid.TryParse(ctx.User.FindFirstValue(AppClaims.TenantId), out var tenantId) ||
+        !Guid.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ||
+        !Enum.TryParse<Dernek.Domain.Entities.MemberImageKind>(kind, true, out var imageKind) || !Enum.IsDefined(imageKind))
+        return Results.NotFound();
+    tc.Set(tenantId, null, null); current.Set(ctx.User.Identity?.Name ?? "Üye", null, actor);
+    try
+    {
+        var file = await service.ReadAsync(memberId, imageKind, ct);
+        if(file is null || file.ContentType is not ("image/jpeg" or "image/png" or "image/webp")) return Results.NotFound();
+        ctx.Response.Headers.CacheControl = "private, no-store";
+        ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return Results.File(file.Content, file.ContentType);
+    }
+    catch (UnauthorizedAccessException) { return Results.NotFound(); }
+}).RequireAuthorization(p => p.RequireRole(AppRoles.Member));
 
 // ---------- Uc ayri giris endpoint'i ----------
 async Task HandleLogin(HttpContext ctx, UserRole expected, string okPath, string failPath)

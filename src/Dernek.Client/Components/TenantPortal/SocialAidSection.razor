@@ -1,7 +1,7 @@
 @inject IAidService AidService
 @inject TenantContextInitializer TenantInit
 
-<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Sosyal Yardımlar & Takip" Subtitle="Yapılan sosyal yardımların ülke/bölge bazlı teslimat ve makbuz takibi." />
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Sosyal Yardımlar & Takip" Subtitle="Yapılan sosyal yardımların ülke/bölge bazlı teslimat ve makbuz takibi." ><Actions><UiButton Variant="Primary" Icon="add" OnClick="OpenNew">Yeni Sosyal Yardım</UiButton></Actions></PageHeader>
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
 <UiGrid TItem="SocialAidTracking" Schema="GridSchemas.SocialAids" Title="Teslimat Takibi" Icon="handshake" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Yararlanıcı, program veya ülke ara..." EmptyTitle="Kayıt yok">
@@ -17,12 +17,43 @@
     </RowTemplate>
 </UiGrid>
 
+<RecordFormDialog Visible="@_newOpen" Title="Yeni Sosyal Yardım Kaydı" Icon="handshake" Error="@_newError" Saving="@_newSaving" OnClose="CloseNew" OnSave="SaveNewAsync">
+    <RecordFormSection Title="Yeni Sosyal Yardım Kaydı" Icon="handshake">
+        <UiSelect Label="Yardım türü" Items="EnumSelect.Of<AidKind>()" @bind-Value="_kind" />
+        <UiTextField Label="Yararlanıcı / Grup" @bind-Value="_beneficiary" Type="text" Required="true" />
+        <UiTextField Label="Yardım programı" @bind-Value="_program" Type="text" Required="true" />
+        <UiTextField Label="Ülke" @bind-Value="_country" Type="text" Required="true" />
+        <UiTextField Label="Bölge" @bind-Value="_region" Type="text" Required="true" />
+        <UiTextField Label="Miktar / Açıklama" @bind-Value="_quantity" Type="text" Required="true" />
+        <UiTextField Label="Tutar (TRY)" @bind-Value="_amount" Type="number" Required="true" />
+        <UiTextField Label="Teslimat tarihi" @bind-Value="_date" Type="date" Required="true" />
+        <UiTextField Label="Saha sorumlusu" @bind-Value="_caseworker" Type="text" Required="true" />
+        <UiTextField Label="Teslimat belge referansı" @bind-Value="_receipt" Type="text" Required="true" />
+        <p class="small muted">Başlangıç durumu onay bekliyor. Bu işlem yeni bir ödeme veya stok çıkışı oluşturmaz.</p>
+    </RecordFormSection>
+</RecordFormDialog>
+
 @code {
+    private bool _newOpen, _newSaving;
+    private string _newError="";
+    private string _kind="",_beneficiary="",_program="",_country="",_region="",_quantity="",_amount="",_date="",_caseworker="",_receipt="";
+    private void OpenNew() { _kind=nameof(AidKind.InKindAid);_beneficiary=_program=_region=_quantity=_caseworker=_receipt="";_country="Türkiye";_amount="0";_date=DateTime.UtcNow.ToString("yyyy-MM-dd"); _newError=""; _newOpen=true; }
+    private void CloseNew() { if(!_newSaving)_newOpen=false; }
+    private async Task SaveNewAsync()
+    {
+        if(_newSaving)return;
+        _newSaving=true;_newError="";
+        try { await AidService.AddSocialAidAsync(new(EnumSelect.Parse<AidKind>(_kind),_beneficiary,_program,_country,_region,_quantity,RecordFormValues.Money(_amount,"Tutar",true),RecordFormValues.OptionalDate(_date,"Teslimat tarihi")??throw new InvalidOperationException("Tarih zorunludur."),_caseworker,_receipt)); _message="Sosyal yardım kaydedildi."; _newOpen=false; await ReloadAsync(); }
+        catch(InvalidOperationException ex){_newError=ex.Message;}
+        catch(Exception){_newError="Kayıt tamamlanamadı. Bilgileri ve yetkinizi kontrol ediniz.";}
+        finally{_newSaving=false;}
+    }
+
     private List<SocialAidTracking> _records = [];
     private string _query = "", _error = "", _message = "";
     private IEnumerable<SocialAidTracking> Filtered => _records.Where(r => ErpLogic.ContainsTr(r.BeneficiaryOrGroup, _query) || ErpLogic.ContainsTr(r.ProgramName, _query) || ErpLogic.ContainsTr(r.Country, _query));
 
     protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
     private async Task ReloadAsync() { _error = ""; try { _records = await AidService.ListSocialAidAsync(); } catch (Exception ex) { _error = ex.Message; } }
-    private async Task ConfirmAsync(Guid id) { await AidService.ConfirmSocialAidAsync(id); _message = "Teslimat kanıtı onaylandı."; await ReloadAsync(); }
+    private async Task ConfirmAsync(Guid id) { if(_newSaving)return;_newSaving=true;try{await AidService.ConfirmSocialAidAsync(id); _message = "Teslimat onaylandı."; await ReloadAsync();}catch(InvalidOperationException ex){_error=ex.Message;}catch(Exception){_error="Teslimat onaylanamadı.";}finally{_newSaving=false;} }
 }

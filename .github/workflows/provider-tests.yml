@@ -1,0 +1,72 @@
+name: PostgreSQL acceptance
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - '.github/workflows/provider-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  postgresql-tests:
+    runs-on: ubuntu-latest
+    env:
+      TMPDIR: /tmp/codex
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/codex/playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - name: Prepare disposable PostgreSQL database
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$TMPDIR"
+          password="Aa1!$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          database=dernek_codex_test_ci
+          docker run -d --name dernek-test-db -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD="$password" -e POSTGRES_DB="$database" postgres:16 >/dev/null
+          for attempt in $(seq 1 60); do
+            if docker exec dernek-test-db pg_isready -U postgres -d "$database" >/dev/null 2>&1; then
+              echo "DERNEK_TEST_POSTGRESQL=Host=127.0.0.1;Database=$database;Username=postgres;Password=$password" >> "$GITHUB_ENV"
+              docker exec dernek-test-db createdb -U postgres dernek_codex_test_browser_ci
+              echo "DERNEK_BROWSER_DB=Host=127.0.0.1;Database=dernek_codex_test_browser_ci;Username=postgres;Password=$password" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "PostgreSQL test database did not become ready."
+          exit 1
+      - name: Build and install browser test runtime
+        run: |
+          dotnet build Dernek.slnx -m:1 -p:UseSharedCompilation=false -nodeReuse:false
+          pwsh tests/Dernek.Tests/bin/Debug/net11.0/playwright.ps1 install --with-deps chromium
+      - name: Run PostgreSQL and browser acceptance tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd src/Dernek.Web
+            exec env ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://127.0.0.1:17861 \
+              Database__AutoMigrate=true Database__Seed=true Telegram__BootstrapToken= \
+              ConnectionStrings__PostgreSql="$DERNEK_BROWSER_DB" \
+              dotnet run --no-build --no-restore --no-launch-profile
+          ) > "$TMPDIR/dernek-acceptance-web.log" 2>&1 &
+          web_pid=$!
+          trap 'kill "$web_pid" 2>/dev/null || true' EXIT
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:17861/ >/dev/null; then ready=true; break; fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then echo "Disposable web host did not start."; exit 1; fi
+          DERNEK_TEST_BROWSER_URL=http://127.0.0.1:17861 DERNEK_TEST_BROWSER_DB="$DERNEK_BROWSER_DB" dotnet test Dernek.slnx --no-build --no-restore -m:1
+      - name: Remove disposable database
+        if: always()
+        run: docker rm -f dernek-test-db || true

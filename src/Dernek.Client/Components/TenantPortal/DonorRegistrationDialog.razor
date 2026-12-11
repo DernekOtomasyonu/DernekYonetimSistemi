@@ -2,18 +2,18 @@
 @inject IFinanceService FinanceService
 @inject TenantContextInitializer TenantInit
 
-<RecordFormDialog Visible="true" Title="@(Existing is null ? "Yeni Bağışçı" : "Bağışçı Bilgilerini Düzenle")" Icon="person_add" SaveLabel="Bağışçıyı Kaydet" Error="@_error" Loading="@_loading" Saving="@_saving" OnClose="OnClose" OnSave="SaveAsync" FooterNote="* işaretli alanlar zorunludur." Description="Üye sicilinden bağışçı seçin veya üye olmayan kişi ve kurumları ayrı bir sicil kaydı olarak oluşturun.">
+<RecordFormDialog English="@English" Visible="true" Title="@(Existing is null ? L("Yeni Bağışçı","New donor") : L("Bağışçı Bilgilerini Düzenle","Edit donor profile"))" Icon="person_add" SaveLabel="@L("Bağışçıyı Kaydet","Save donor")" Error="@_error" Loading="@_loading" Saving="@_saving" OnClose="OnClose" OnSave="SaveAsync" FooterNote="@L("* işaretli alanlar zorunludur.","Fields marked * are required.")" Description="@L("Üye sicilinden bağışçı seçin veya üye olmayan kişi ve kurumları ayrı bir sicil kaydı olarak oluşturun.","Select a member or register a non-member individual or organization.")">
     @if (Existing is { } profile)
     {
-        <div class="donor-profile-summary"><div><span>Sicil no</span><strong>@profile.Code</strong></div><div><span>Kaydeden</span><strong>@(profile.RegisteredByName ?? "Bilinmiyor")</strong></div><div><span>Son güncelleme</span><strong>@(profile.UpdatedAtUtc is { } updated ? UiFormat.Date(updated) : "—")</strong></div></div>
+        <div class="donor-profile-summary"><div><span>@L("Sicil no","Registry number")</span><strong>@profile.Code</strong></div><div><span>@L("Kaydeden","Recorded by")</span><strong>@(profile.RegisteredByName ?? L("Bilinmiyor","Unknown"))</strong></div><div><span>@L("Son güncelleme","Last updated")</span><strong>@(profile.UpdatedAtUtc is { } updated ? UiFormat.Date(updated) : "—")</strong></div></div>
     }
-    <RecordFormSection Title="Bağışçı kaynağı" Icon="groups">
+    <RecordFormSection Title="@L("Bağışçı kaynağı","Donor source")" Icon="groups">
         <div class="record-form-grid">
-            <UiSelect Label="Kayıt kaynağı" Items="@SourceOptions" Value="@_source" ValueChanged="ChangeSource" Disabled="@(Existing?.MemberId is not null || _saving)" />
+            <UiSelect Label="@L("Kayıt kaynağı","Registration source")" Items="@SourceOptions" Value="@_source" ValueChanged="ChangeSource" Disabled="@(Existing?.MemberId is not null || _saving)" />
             @if (_source == "Member")
             {
-                <UiTextField Label="Üye ara" Placeholder="Ad, sicil no, şube veya e-posta" @bind-Value="_memberQuery" Disabled="@(Existing?.MemberId is not null || _saving)" />
-                <div class="record-form-span"><UiSelect Label="Üye sicili" Items="@MemberOptions" Value="@_memberId" ValueChanged="SelectMember" Required="true" Disabled="@(Existing?.MemberId is not null || _saving)" /></div>
+                <UiTextField Label="@L("Üye ara","Search members")" Placeholder="@L("Ad, sicil no, şube veya e-posta","Name, registry, branch or email")" @bind-Value="_memberQuery" Disabled="@(Existing?.MemberId is not null || _saving)" />
+                <div class="record-form-span"><UiSelect Label="@L("Üye sicili","Member registry")" Items="@MemberOptions" Value="@_memberId" ValueChanged="SelectMember" Required="true" Disabled="@(Existing?.MemberId is not null || _saving)" /></div>
             }
         </div>
         @if (SelectedMember is { } member)
@@ -22,73 +22,76 @@
         }
         else if (_source == "Member")
         {
-            <p class="record-section-description" style="margin-top:10px">Kayıtlı üyeyi seçtiğinizde kimlik ve iletişim bilgileri otomatik doldurulur. Bağışçı sicili üye kaydıyla ilişkilendirilir.</p>
+            <p class="record-section-description" style="margin-top:10px">@L("Kayıtlı üyeyi seçtiğinizde kimlik ve iletişim bilgileri otomatik doldurulur. Bağışçı sicili üye kaydıyla ilişkilendirilir.","Selecting a member fills the identity and contact fields from the member registry. The donor is linked to that record.")</p>
         }
     </RecordFormSection>
-    <RecordFormSection Title="Kimlik ve makbuz bilgileri" Icon="badge" Description="e-Alındı belgesi için kimlik/vergi numarası ve cep telefonu bilgisi gerekir. Banka dekontuyla belgelenen kayıtlar için gereksiz kişisel veri istemeyin.">
+    <RecordFormSection Title="@L("Kimlik ve makbuz bilgileri","Identity and receipt details")" Icon="badge" Description="@L("e-Alındı belgesi için kimlik/vergi numarası ve cep telefonu bilgisi gerekir. Banka dekontuyla belgelenen kayıtlar için gereksiz kişisel veri istemeyin.","Electronic receipt profiles require identity/tax number and mobile phone; avoid unnecessary personal data for bank-documented donations.")">
         <div class="record-form-grid">
-            <UiSelect Label="Bağışçı türü" Items="@TypeOptions" Value="@_type" ValueChanged="ChangeType" Disabled="@(_source == "Member" || _saving)" />
-            <UiTextField Label="@(_type == DonorProfileRules.Individual ? "Ad Soyad" : "Kurum / Şirket Ünvanı")" Required="true" @bind-Value="_name" Disabled="@(_source == "Member" || _saving)" />
-            <UiTextField Label="Ülke" Required="true" @bind-Value="_country" Disabled="@_saving" />
+            <UiSelect Label="@L("Bağışçı türü","Donor type")" Items="@TypeOptions" Value="@_type" ValueChanged="ChangeType" Disabled="@(_source == "Member" || _saving)" />
+            <UiTextField Label="@(_type == DonorProfileRules.Individual ? L("Ad Soyad","Full name") : L("Kurum / Şirket Ünvanı","Organization name"))" Required="true" @bind-Value="_name" Disabled="@(_source == "Member" || _saving)" />
+            <UiTextField Label="@L("Ülke","Country")" Required="true" @bind-Value="_country" Disabled="@_saving" />
             <UiTextField Label="@IdentityLabel" Required="@_requireReceipt" @bind-Value="_identity" Disabled="@_saving" HelperText="@IdentityHint" />
             @if (_type != DonorProfileRules.Individual)
             {
-                <UiTextField Label="Vergi Dairesi (varsa)" @bind-Value="_taxOffice" Disabled="@_saving" />
-                <UiTextField Label="Yetkili İletişim Kişisi (varsa)" @bind-Value="_contactPerson" Disabled="@_saving" />
+                <UiTextField Label="@L("Vergi Dairesi (varsa)","Tax office (if applicable)")" @bind-Value="_taxOffice" Disabled="@_saving" />
+                <UiTextField Label="@L("Yetkili İletişim Kişisi (varsa)","Contact representative (if applicable)")" @bind-Value="_contactPerson" Disabled="@_saving" />
             }
         </div>
-        <div class="record-form-option"><UiSwitch Label="e-Alındı belgesi bilgilerini tamamla" Value="@_requireReceipt" ValueChanged="value => _requireReceipt = value" Disabled="@_saving" /><small>Bu seçenek kimlik/vergi numarası ve cep telefonunun biçim kontrolünü zorunlu kılar; resmî DERBİS belgesi düzenlemez.</small></div>
+        <div class="record-form-option"><UiSwitch Label="@L("e-Alındı belgesi bilgilerini tamamla","Complete electronic receipt details")" Value="@_requireReceipt" ValueChanged="value => _requireReceipt = value" Disabled="@_saving" /><small>@L("Bu seçenek kimlik/vergi numarası ve cep telefonunun biçim kontrolünü zorunlu kılar; resmî DERBİS belgesi düzenlemez.","This checks the format of identity/tax number and mobile phone; it does not issue official documents.")</small></div>
         @if (!DonorProfileRules.IsTurkey(_country) && !string.IsNullOrWhiteSpace(_country))
         {
-            <p class="record-section-description" style="margin-top:10px">Yurt dışından nakdi yardım alınacaksa banka kanalı ve ilgili ön bildirim ayrıca değerlendirilmelidir. Yabancı kimlik belgesiyle e-Alındı şartlarını yetkili birimden doğrulayın.</p>
+            <p class="record-section-description" style="margin-top:10px">@L("Yurt dışından nakdi yardım alınacaksa banka kanalı ve ilgili ön bildirim ayrıca değerlendirilmelidir. Yabancı kimlik belgesiyle e-Alındı şartlarını yetkili birimden doğrulayın.","For overseas donations, have the authorized department assess banking and notification requirements separately.")</p>
         }
     </RecordFormSection>
-    <RecordFormSection Title="İletişim ve adres" Icon="contact_mail" Description="E-alındı için cep telefonu, varsa e-posta. Adres alanları yalnızca gerektiğinde doldurulur.">
+    <RecordFormSection Title="@L("İletişim ve adres","Contact and address")" Icon="contact_mail" Description="@L("E-alındı için cep telefonu, varsa e-posta. Adres alanları yalnızca gerektiğinde doldurulur.","Mobile and optional email for receipt details. Fill address fields only when needed.")">
         <div class="record-form-grid">
-            <UiTextField Label="Cep Telefonu" Type="tel" Required="@_requireReceipt" @bind-Value="_phone" Disabled="@_saving" />
-            <UiTextField Label="E-Posta" Type="email" @bind-Value="_email" Disabled="@_saving" />
-            <UiTextField Label="İl / Şehir" @bind-Value="_city" Disabled="@_saving" />
-            <UiTextField Label="İlçe / Bölge" @bind-Value="_district" Disabled="@_saving" />
-            <div class="record-form-span"><UiTextField Label="Adres (gerekiyorsa)" @bind-Value="_address" Disabled="@_saving" />
-                @if (SelectedMember is { } addressMember && !string.IsNullOrWhiteSpace(addressMember.Address)) { <UiButton Variant="Text" Small="true" Icon="content_copy" OnClick="() => _address = addressMember.Address ?? string.Empty">Üye adresini kullan</UiButton> }
+            <UiTextField Label="@L("Cep Telefonu","Mobile phone")" Type="tel" Required="@_requireReceipt" @bind-Value="_phone" Disabled="@_saving" />
+            <UiTextField Label="@L("E-Posta","Email")" Type="email" @bind-Value="_email" Disabled="@_saving" />
+            <UiTextField Label="@L("İl / Şehir","City")" @bind-Value="_city" Disabled="@_saving" />
+            <UiTextField Label="@L("İlçe / Bölge","District / region")" @bind-Value="_district" Disabled="@_saving" />
+            <div class="record-form-span"><UiTextField Label="@L("Adres (gerekiyorsa)","Address (if needed)")" @bind-Value="_address" Disabled="@_saving" />
+                @if (SelectedMember is { } addressMember && !string.IsNullOrWhiteSpace(addressMember.Address)) { <UiButton Variant="Text" Small="true" Icon="content_copy" OnClick="() => _address = addressMember.Address ?? string.Empty">@L("Üye adresini kullan","Use member address")</UiButton> }
             </div>
         </div>
     </RecordFormSection>
-    <RecordFormSection Title="Bağışçı ilişkileri" Icon="volunteer_activism" Description="Bu bölüm dernek içi ilişki yönetimi içindir; resmî makbuzun zorunlu alanları değildir.">
+    <RecordFormSection Title="@L("Bağışçı ilişkileri","Donor relations")" Icon="volunteer_activism" Description="@L("Bu bölüm dernek içi ilişki yönetimi içindir; resmî makbuzun zorunlu alanları değildir.","Internal relationship management; these are not mandatory receipt fields.")">
         <div class="record-form-grid">
-            <UiSelect Label="Bağışçı grubu" Items="@TierOptions" @bind-Value="_tier" Disabled="@_saving" />
-            <UiSelect Label="Tercih Edilen Kampanya" Items="@CampaignOptions" @bind-Value="_preferredCampaign" Disabled="@_saving" />
+            <UiSelect Label="@L("Bağışçı grubu","Donor tier")" Items="@TierOptions" @bind-Value="_tier" Disabled="@_saving" />
+            <UiSelect Label="@L("Tercih Edilen Kampanya","Preferred campaign")" Items="@CampaignOptions" @bind-Value="_preferredCampaign" Disabled="@_saving" />
         </div>
     </RecordFormSection>
-    <RecordFormSection Title="KVKK aydınlatma ve iletişim tercihleri" Icon="verified_user" Description="Aydınlatma, açık rıza değildir. Makbuz ve zorunlu kayıtlar için kullanılan bilgi ile isteğe bağlı iletişim tercihleri ayrı tutulur.">
+    <RecordFormSection Title="@L("KVKK aydınlatma ve iletişim tercihleri","Privacy notice and communication preferences")" Icon="verified_user" Description="@L("Aydınlatma, açık rıza değildir. Makbuz ve zorunlu kayıtlar için kullanılan bilgi ile isteğe bağlı iletişim tercihleri ayrı tutulur.","Privacy notice and consent are separate; optional communications are separate from mandatory record details.")">
         <div class="record-form-options">
-            <UiSwitch Label="Bağışçıya aydınlatma metni sunuldu" Value="@_noticeProvided" ValueChanged="ChangeNotice" Disabled="@_saving" />
+            <UiSwitch Label="@L("Bağışçıya aydınlatma metni sunuldu","Privacy notice provided")" Value="@_noticeProvided" ValueChanged="ChangeNotice" Disabled="@_saving" />
             @if (_noticeProvided)
             {
                 <div class="record-form-grid">
-                    <UiTextField Label="Aydınlatma Metni Referansı / Sürümü" Required="true" Placeholder="Örn. Bağışçı aydınlatma metni v1" @bind-Value="_noticeReference" Disabled="@_saving" />
-                    <UiSelect Label="Aydınlatma Yöntemi" Required="true" Items="@NoticeOptions" @bind-Value="_noticeMethod" Disabled="@_saving" />
+                    <UiTextField Label="@L("Aydınlatma Metni Referansı / Sürümü","Privacy notice reference / version")" Required="true" Placeholder="@L("Örn. Bağışçı aydınlatma metni v1","E.g. donor privacy notice v1")" @bind-Value="_noticeReference" Disabled="@_saving" />
+                    <UiSelect Label="@L("Aydınlatma Yöntemi","Notice method")" Required="true" Items="@NoticeOptions" @bind-Value="_noticeMethod" Disabled="@_saving" />
                 </div>
-                @if (Existing?.PrivacyNoticeProvidedAtUtc is { } date) { <p class="record-section-description">Son kayıt: @date.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</p> }
+                @if (Existing?.PrivacyNoticeProvidedAtUtc is { } date) { <p class="record-section-description">@L("Son kayıt:","Last record:") @date.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</p> }
             }
-            <UiSwitch Label="İsteğe bağlı bilgilendirmeler için e-posta onayı alındı" @bind-Value="_emailConsent" Disabled="@(!_noticeProvided || _saving)" />
-            <UiSwitch Label="İsteğe bağlı bilgilendirmeler için SMS onayı alındı" @bind-Value="_smsConsent" Disabled="@(!_noticeProvided || _saving)" />
+            <UiSwitch Label="@L("İsteğe bağlı bilgilendirmeler için e-posta onayı alındı","Optional email communication consent")" @bind-Value="_emailConsent" Disabled="@(!_noticeProvided || _saving)" />
+            <UiSwitch Label="@L("İsteğe bağlı bilgilendirmeler için SMS onayı alındı","Optional SMS communication consent")" @bind-Value="_smsConsent" Disabled="@(!_noticeProvided || _saving)" />
             @if (_emailConsent || _smsConsent)
             {
                 <div class="record-form-grid">
-                    <UiTextField Label="Ayrı İletişim Onayı Referansı" Required="true" Placeholder="İletişim tercihi belgesi / kayıt no" @bind-Value="_consentReference" Disabled="@_saving" />
-                    <UiSelect Label="İletişim Onayı Yöntemi" Required="true" Items="@NoticeOptions" @bind-Value="_consentMethod" Disabled="@_saving" />
+                    <UiTextField Label="@L("Ayrı İletişim Onayı Referansı","Separate communication consent reference")" Required="true" Placeholder="@L("İletişim tercihi belgesi / kayıt no","Communication consent document / reference")" @bind-Value="_consentReference" Disabled="@_saving" />
+                    <UiSelect Label="@L("İletişim Onayı Yöntemi","Consent method")" Required="true" Items="@NoticeOptions" @bind-Value="_consentMethod" Disabled="@_saving" />
                 </div>
             }
         </div>
-        <p class="record-section-description" style="margin-top:10px">İletişim onayları zorunlu değildir. Yalnızca ilgili kişinin ayrı beyanı varsa işaretleyin. Kimlik belgesi kopyası, banka/kart bilgisi veya ilgisiz özel nitelikli veri bu formda istenmez.</p>
+        <p class="record-section-description" style="margin-top:10px">@L("İletişim onayları zorunlu değildir. Yalnızca ilgili kişinin ayrı beyanı varsa işaretleyin. Kimlik belgesi kopyası, banka/kart bilgisi veya ilgisiz özel nitelikli veri bu formda istenmez.","Communication consent is optional. Record it only when separately provided. Do not collect identity copies, bank/card details or unrelated sensitive data here.")</p>
     </RecordFormSection>
 </RecordFormDialog>
 
 @code {
+    [Parameter] public bool English {get;set;}
+    private string L(string tr,string en)=>English?en:tr;
     [Parameter] public Donor? Existing { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnSaved { get; set; }
+    private readonly Guid _commandId=Guid.NewGuid();
     private bool _loading = true, _saving, _requireReceipt = true, _noticeProvided, _emailConsent, _smsConsent;
     private string _error = "", _source = "Member", _memberId = "", _memberQuery = "", _name = "", _type = DonorProfileRules.Individual, _identity = "";
     private string _phone = "", _email = "", _country = "Türkiye", _city = "", _district = "", _address = "", _taxOffice = "", _contactPerson = "";
@@ -97,19 +100,19 @@
     private List<Donor> _donors = [];
     private List<Campaign> _campaigns = [];
     private List<Branch> _branches = [];
-    private static readonly UiSelect.SelectItem[] SourceOptions = [new("Member", "Üye sicilinden"), new("External", "Üye olmayan bağışçı")];
-    private static readonly UiSelect.SelectItem[] TypeOptions = [new(DonorProfileRules.Individual, "Şahıs"), new(DonorProfileRules.Organization, "Şirket / Kurum"), new(DonorProfileRules.InternationalFund, "Uluslararası Fon")];
-    private static readonly UiSelect.SelectItem[] TierOptions = [new("Tek Seferlik", "Tek Seferlik"), new("Düzenli", "Düzenli"), new("Ana Bağışçı", "Ana Bağışçı")];
-    private static readonly UiSelect.SelectItem[] NoticeOptions = [new("", "Yöntem seçiniz"), new("Yazılı", "Yazılı"), new("Elektronik", "Elektronik"), new("Sözlü", "Sözlü")];
+    private UiSelect.SelectItem[] SourceOptions => [new("Member", L("Üye sicilinden","From member registry")), new("External", L("Üye olmayan bağışçı","Non-member donor"))];
+    private UiSelect.SelectItem[] TypeOptions => [new(DonorProfileRules.Individual, L("Şahıs","Individual")), new(DonorProfileRules.Organization, L("Şirket / Kurum","Organization")), new(DonorProfileRules.InternationalFund, L("Uluslararası Fon","International fund"))];
+    private UiSelect.SelectItem[] TierOptions => [new("Tek Seferlik", L("Tek Seferlik","One-time")), new("Düzenli", L("Düzenli","Regular")), new("Ana Bağışçı", L("Ana Bağışçı","Major donor"))];
+    private UiSelect.SelectItem[] NoticeOptions => [new("", L("Yöntem seçiniz","Select method")), new("Yazılı", L("Yazılı","Written")), new("Elektronik", L("Elektronik","Electronic")), new("Sözlü", L("Sözlü","Verbal"))];
     private Member? SelectedMember => _members.FirstOrDefault(m => m.Id.ToString() == _memberId);
-    private IEnumerable<UiSelect.SelectItem> MemberOptions => new[] { new UiSelect.SelectItem("", "Üye seçiniz") }.Concat(
+    private IEnumerable<UiSelect.SelectItem> MemberOptions => new[] { new UiSelect.SelectItem("", L("Üye seçiniz","Select member")) }.Concat(
         _members.Where(m => m.Id.ToString() == _memberId || (!_donors.Any(d => d.MemberId == m.Id && d.Id != Existing?.Id) &&
             (ErpLogic.ContainsTr(m.FullName, _memberQuery) || ErpLogic.ContainsTr(m.Code, _memberQuery) || ErpLogic.ContainsTr(m.Branch, _memberQuery) || ErpLogic.ContainsTr(m.Email, _memberQuery))))
         .OrderBy(m => m.FullName).Select(m => new UiSelect.SelectItem(m.Id.ToString(), $"{m.FullName} — {m.Code} · {m.Branch}")));
-    private IEnumerable<UiSelect.SelectItem> CampaignOptions => new[] { new UiSelect.SelectItem("", "Belirtilmedi") }
+    private IEnumerable<UiSelect.SelectItem> CampaignOptions => new[] { new UiSelect.SelectItem("", L("Belirtilmedi","Not specified")) }
         .Concat(_campaigns.Select(c => c.Title).Append(_preferredCampaign).Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().Select(s => new UiSelect.SelectItem(s, s)));
-    private string IdentityLabel => DonorProfileRules.IsTurkey(_country) ? (_type == DonorProfileRules.Individual ? "T.C. Kimlik Numarası" : "Vergi Kimlik Numarası") : "Kimlik / Vergi / Sicil Numarası";
-    private string IdentityHint => DonorProfileRules.IsTurkey(_country) ? (_type == DonorProfileRules.Individual ? "11 rakam; makbuz işlemi için gerektiğinde." : "10 rakam; tüzel kişi vergi numarası.") : "Yurt dışı kayıt numarası, gerekiyorsa.";
+    private string IdentityLabel => DonorProfileRules.IsTurkey(_country) ? (_type == DonorProfileRules.Individual ? L("T.C. Kimlik Numarası","National identity number") : L("Vergi Kimlik Numarası","Tax identity number")) : L("Kimlik / Vergi / Sicil Numarası","Identity / tax / registry number");
+    private string IdentityHint => DonorProfileRules.IsTurkey(_country) ? (_type == DonorProfileRules.Individual ? L("11 rakam; makbuz işlemi için gerektiğinde.","11 digits, only when required for receipt.") : L("10 rakam; tüzel kişi vergi numarası.","10 digits, organization tax number.")) : L("Yurt dışı kayıt numarası, gerekiyorsa.","Foreign registration number, if required.");
 
     protected override async Task OnInitializedAsync()
     {
@@ -137,7 +140,7 @@
                 }
             }
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (Exception ex) { _error = English?"Could not complete the operation. Check the information and permissions.":ex.Message; }
         finally { _loading = false; }
     }
     private void ChangeSource(string value)
@@ -166,15 +169,15 @@
         _saving = true; _error = "";
         try
         {
-            if (_source == "Member" && SelectedMember is null) throw new InvalidOperationException("Üye sicilinden bir üye seçiniz.");
+            if (_source == "Member" && SelectedMember is null) throw new InvalidOperationException(L("Üye sicilinden bir üye seçiniz.","Select a member from the registry."));
             await TenantInit.ApplyAsync();
             await MemberService.SaveDonorProfileAsync(Existing?.Id, new DonorProfileDto(
                 _source == "Member" ? SelectedMember?.Id : null, _name, _type, _identity, _phone, _email,
                 _country, _city, _district, _address, _taxOffice, _contactPerson, _tier, _preferredCampaign,
-                _requireReceipt, _noticeProvided, _noticeReference, _noticeMethod, _emailConsent, _smsConsent, _consentReference, _consentMethod));
+                _requireReceipt, _noticeProvided, _noticeReference, _noticeMethod, _emailConsent, _smsConsent, _consentReference, _consentMethod), expectedRevision:Existing?.Revision, commandId:Existing is null?_commandId:null);
             await OnSaved.InvokeAsync();
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (Exception ex) { _error = English?"Could not complete the operation. Check the information and permissions.":ex.Message; }
         finally { _saving = false; }
     }
 }

@@ -3,7 +3,8 @@
 @inject TenantContextInitializer TenantInit
 @inject IMemberService MemberService
 
-<PageHeader Eyebrow="Üye & Şube" Title="Proje & Etkinlik Yönetimi" Subtitle="Ülke/bölge projeleri, sabit/esnek fonlama ve Genel Kurul takibi." />
+<PageHeader Eyebrow="Üye & Şube" Title="Proje & Etkinlik Yönetimi" Subtitle="Ülke/bölge projeleri, sabit/esnek fonlama ve Genel Kurul takibi." ><Actions><UiButton Variant="Primary" Icon="add" OnClick="OpenNew">Yeni Proje / Etkinlik</UiButton></Actions></PageHeader>
+<WaterProjectPanel />
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
 
@@ -41,7 +42,7 @@
                 <span class="project-participants"><UiIcon Name="groups" /><span>Katılım <strong>@p.Participants / @p.Capacity</strong></span></span>
                 <div class="project-card-actions">
                     <UiButton Variant="Outlined" Small="true" Icon="person_add" OnClick="() => JoinAsync(p.Id)">Katıl</UiButton>
-                    <UiButton Variant="Text" Small="true" Icon="history" OnClick="() => OpenHistory(p)">Bağış Geçmişi</UiButton>
+                    <UiButton Variant="Text" Small="true" Icon="visibility" OnClick="() => OpenHistory(p)">Detaylar</UiButton>
                     <UiButton Variant="Primary" Small="true" Icon="volunteer_activism" OnClick="() => OpenContribute(p)">Bağış</UiButton>
                 </div>
             </footer>
@@ -52,19 +53,92 @@
 
 <ContributeDialog RequireDonor="true" Donors="@_donors" Visible="_selected is not null" Title="@($"Bağış: {_selected?.Title}")" Subtitle="@(_selected is null ? "" : $"{_selected.Country} · {_selected.Region} · Sorumlu: {_selected.Lead}")" OnClose="() => _selected = null" OnConfirm="args => ConfirmContributeAsync(args)" />
 
-<UiDialog Visible="@(_history is not null)" Title="@($"Bağış Geçmişi: {_history?.Title}")" Wide="true" Icon="history" OnClose="() => _history = null">
+<UiDialog Visible="@(_history is not null)" Title="@($"Proje ve Etkinlik Detayı: {_history?.Title}")" Wide="true" Icon="event" OnClose="() => _history = null">
     @if (_history is { } item)
     {
-        <DonationHistoryGrid Title="Bağış Hareketleri" Items="@_donations.Where(d => d.ProjectId == item.Id)" />
+        var donations = _donations.Where(d => d.ProjectId == item.Id).ToList();
+        var confirmed = donations.Where(d => d.Status == DonationStatus.Approved).ToList();
+        var pending = donations.Where(d => d.Status == DonationStatus.PendingReconciliation).ToList();
+        <RecordFormSection Title="Proje ve Etkinlik Bilgileri" Icon="info">
+            <div class="ui-field"><label>Tür / Durum</label><strong>@DisplayNames.Of(item.Kind) · @DisplayNames.Of(item.Status)</strong></div>
+            <div class="ui-field"><label>Ülke / Bölge</label><strong>@(item.Country ?? "Belirtilmemiş") / @(item.Region ?? "Belirtilmemiş")</strong></div>
+            <div class="ui-field"><label>Şube / Sorumlu</label><strong>@item.Branch / @item.Lead</strong></div>
+            <div class="ui-field"><label>Tarih</label><strong>@item.DateRange</strong></div>
+            <div class="ui-field"><label>Katılım</label><strong>@item.Participants / @item.Capacity</strong></div>
+            <div class="ui-field"><label>Hedef bütçe</label><strong>@UiFormat.MoneyTry(item.BudgetTry)</strong></div>
+        </RecordFormSection>
+        <div class="kpi-grid">
+            <KpiCard Title="Onaylanan tahsilat (TL)" Icon="payments" Value="@UiFormat.MoneyTry(confirmed.Sum(d => d.ConfirmedAmountTry ?? (d.Currency == CurrencyCode.TRY ? d.Amount : 0)))" Subtitle="@($"{confirmed.Count} onaylı işlem")" />
+            <KpiCard Title="Mutabakat bekleyen" Icon="pending_actions" Value="@pending.Count.ToString()" Subtitle="@CurrencyTotals(pending)" />
+            <KpiCard Title="Kayıtlı bağışçı" Icon="groups" Value="@donations.Where(d => d.DonorId.HasValue).Select(d => d.DonorId).Distinct().Count().ToString()" Subtitle="@($"{donations.Count} bağış hareketi")" />
+        </div>
+        @if (confirmed.Any(d => d.Currency != CurrencyCode.TRY && !d.ConfirmedAmountTry.HasValue))
+        { <p class="muted small">Teyitli TL karşılığı bulunmayan döviz işlemleri TL toplamına dahil edilmedi.</p> }
+        <UiGrid TItem="ProjectDonorSummary" Schema="@DonorSchema" Title="Bağışçı Bazında Toplamlar" Icon="groups" Items="@Summarize(donations)" EmptyTitle="Bağışçı kaydı yok">
+            <RowTemplate Context="donor">
+                <td>@donor.Name</td><td>@donor.Type</td><td>@donor.Count</td><td>@donor.Confirmed</td><td>@donor.Pending</td>
+            </RowTemplate>
+        </UiGrid>
+        <DonationHistoryGrid Title="Bağış Hareketleri" Items="@donations" />
     }
 </UiDialog>
 
+<RecordFormDialog Visible="@_newOpen" Title="Yeni Proje / Etkinlik Kaydı" Icon="event" Error="@_newError" Saving="@_newSaving" OnClose="CloseNew" OnSave="SaveNewAsync">
+    <RecordFormSection Title="Yeni Proje / Etkinlik Kaydı" Icon="event">
+        <UiTextField Label="Proje / etkinlik adı" @bind-Value="_title" Type="text" Required="true" />
+        <UiSelect Label="Tür" Items="EnumSelect.Of<ProjectKind>()" @bind-Value="_kind" />
+        <UiSelect Label="Şube" Items="@_branchItems" @bind-Value="_branch" />
+        <UiTextField Label="Ülke" @bind-Value="_country" Type="text" Required="true" />
+        <UiTextField Label="Bölge" @bind-Value="_region" Type="text" Required="false" />
+        <UiTextField Label="Sorumlu" @bind-Value="_lead" Type="text" Required="true" />
+        <UiTextField Label="Bütçe (TRY)" @bind-Value="_budget" Type="number" Required="true" />
+        <UiTextField Label="Katılım kapasitesi" @bind-Value="_capacity" Type="number" Required="true" />
+        <UiTextField Label="Başlangıç tarihi" @bind-Value="_start" Type="date" Required="true" />
+        <UiTextField Label="Bitiş tarihi" @bind-Value="_end" Type="date" Required="true" />
+        <UiSelect Label="Fonlama modeli" Items="EnumSelect.Of<FundingModel>()" @bind-Value="_funding" />
+        @if (_funding != nameof(FundingModel.Flexible)) {
+        <UiTextField Label="Sabit paket adı" @bind-Value="_package" Type="text" Required="true" />
+        <UiTextField Label="Sabit paket tutarı" @bind-Value="_packageAmount" Type="number" Required="true" />
+        }
+    </RecordFormSection>
+</RecordFormDialog>
+
 @code {
+    private bool _newOpen, _newSaving;
+    private string _newError="";
+    private string _title="",_kind="",_branch="",_country="",_region="",_lead="",_budget="",_capacity="",_start="",_end="",_funding="",_package="",_packageAmount="";
+    private List<UiSelect.SelectItem> _branchItems=[];
+    private void OpenNew() { _title=_region=_lead=_package=_packageAmount="";_country="Türkiye";_kind=nameof(ProjectKind.Project);_funding=nameof(FundingModel.Flexible);_branch=_branchItems.FirstOrDefault()?.Value??"";_budget="0";_capacity="0";_start=DateTime.UtcNow.ToString("yyyy-MM-dd");_end=_start; _newError=""; _newOpen=true; }
+    private void CloseNew() { if(!_newSaving)_newOpen=false; }
+    private async Task SaveNewAsync()
+    {
+        if(_newSaving)return;
+        _newSaving=true;_newError="";
+        try { await ProjectService.AddAsync(new(_title,EnumSelect.Parse<ProjectKind>(_kind),_branch,_country,_region,_lead,RecordFormValues.Money(_budget,"Bütçe",true),int.TryParse(_capacity,out var n)?n:-1,RecordFormValues.OptionalDate(_start,"Başlangıç")??throw new InvalidOperationException("Başlangıç zorunludur."),RecordFormValues.OptionalDate(_end,"Bitiş")??throw new InvalidOperationException("Bitiş zorunludur."),EnumSelect.Parse<FundingModel>(_funding),_package,_funding==nameof(FundingModel.Flexible)?null:RecordFormValues.Money(_packageAmount,"Paket tutarı"))); _message="Proje kaydedildi."; _newOpen=false; await ReloadAsync(); }
+        catch(InvalidOperationException ex){_newError=ex.Message;}
+        catch(Exception){_newError="Kayıt tamamlanamadı. Bilgileri ve yetkinizi kontrol ediniz.";}
+        finally{_newSaving=false;}
+    }
+
     private List<ProjectEvent> _projects = [];
     private ProjectEvent? _selected, _history;
     private List<Donation> _donations = [];
     private void OpenHistory(ProjectEvent item) => _history = item;
+    private sealed record ProjectDonorSummary(Guid Key, string Name, string Type, int Count, string Confirmed, string Pending);
+    private static string CurrencyTotals(IEnumerable<Donation> items)
+    {
+        var totals = items.GroupBy(d => d.Currency).OrderBy(g => g.Key).Select(g => UiFormat.Money(g.Sum(d => d.Amount), g.Key)).ToList();
+        return totals.Count == 0 ? "—" : string.Join(" · ", totals);
+    }
+    private static IEnumerable<ProjectDonorSummary> Summarize(IEnumerable<Donation> items) => items.GroupBy(d => d.DonorId ?? d.Id)
+        .Select(g => new ProjectDonorSummary(g.Key, g.First().DonorName, g.First().DonorType ?? "Bilinmiyor", g.Count(),
+            CurrencyTotals(g.Where(d => d.Status == DonationStatus.Approved)), CurrencyTotals(g.Where(d => d.Status == DonationStatus.PendingReconciliation))))
+        .OrderBy(x => x.Name);
+    private static readonly UiGridSchema<ProjectDonorSummary> DonorSchema = new(x => x.Key, [
+        new("Bağışçı", x=>x.Name, x=>x.Name),new("Tür",x=>x.Type,x=>x.Type),new("İşlem",x=>x.Count,x=>x.Count,true),
+        new("Onaylanan",x=>x.Confirmed,x=>x.Confirmed),new("Bekleyen",x=>x.Pending,x=>x.Pending)]);
     private string _error = "", _message = "";
+    private bool _busy;
     private List<Donor> _donors = [];
 
     protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
@@ -72,17 +146,27 @@
     private async Task ReloadAsync()
     {
         _error = "";
-        try { _projects = await ProjectService.ListAsync(); _donors = await MemberService.ListDonorsAsync(); _donations = await FinanceService.ListDonationsAsync(); }
+        try { _projects = await ProjectService.ListAsync(); _branchItems=(await MemberService.ListBranchesAsync()).Select(x=>new UiSelect.SelectItem(x.Name,x.Name)).ToList(); _donors = await MemberService.ListDonorsAsync(); _donations = await FinanceService.ListDonationsAsync(); }
         catch (Exception ex) { _error = ex.Message; }
     }
 
     private void OpenContribute(ProjectEvent p) => _selected = p;
     private async Task ConfirmContributeAsync(ContributeDialog.ContributionInput args)
     {
-        if (_selected is null) return;
+        if (_selected is null || _busy) return;
+        _busy = true;
+        try {
         await ProjectService.ContributeAsync(_selected.Id, args.AmountTry, args.Mode, args.DonorId ?? throw new InvalidOperationException("Bağışçı seçiniz."), args.Channel);
         _selected = null; _message = "Bağış kaydedildi; ödeme mutabakatı bekleniyor.";
         await ReloadAsync();
+        } catch (Exception ex) { _error = ex is InvalidOperationException ? ex.Message : "Bağış kaydedilemedi."; }
+        finally { _busy = false; }
     }
-    private async Task JoinAsync(Guid id) { await ProjectService.IncrementParticipantAsync(id); await ReloadAsync(); }
+    private async Task JoinAsync(Guid id) {
+        if (_busy) return;
+        _busy = true;
+        try { await ProjectService.IncrementParticipantAsync(id); await ReloadAsync(); }
+        catch (Exception) { _error = "Katılım kaydedilemedi."; }
+        finally { _busy = false; }
+    }
 }

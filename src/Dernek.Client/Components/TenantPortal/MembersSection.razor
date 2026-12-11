@@ -4,37 +4,42 @@
 
 @if (Slug == "members-donors")
 {
-    <PageHeader Title="Bağışçılar" Subtitle="Şahıs ve kurum kayıtları, bağış geçmişi ve toplam destek."><Actions><UiButton Variant="Primary" Icon="person_add" OnClick="OpenNewDonor">Yeni Bağışçı</UiButton></Actions></PageHeader>
+    <PageHeader Title="@L("Bağışçılar","Donors")" Subtitle="Şahıs ve kurum kayıtları, bağış geçmişi ve toplam destek."><Actions><UiButton Variant="Primary" Icon="person_add" OnClick="OpenNewDonor">@L("Yeni Bağışçı","New donor")</UiButton></Actions></PageHeader>
     <UiAlert Text="@_error" IsError="true" />
     <UiAlert Text="@_message" />
-    <UiGrid TItem="Donor" Schema="GridSchemas.Donors" Title="Bağışçılar" Icon="volunteer_activism" Items="@FilteredDonors" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı ara...">
+    <UiSelect Label="Dil / Language" Items="@DonorLanguages" @bind-Value="_donorLanguage" Disabled="@(!_interactive)" />
+    <UiGrid English="@English" TItem="Donor" Schema="@DonorSchema" Title="@L("Bağışçılar","Donors")" Icon="volunteer_activism" Items="@FilteredDonors" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="@L("Bağışçı ara...","Search donors...")">
         <RowTemplate Context="d">
             <td><span class="row"><Avatar Name="@d.Name" /><span><b>@d.Name</b><br /><small class="muted">@d.Code</small></span></span></td>
             <td>@d.Type<br /><span class="muted small">@d.Tier</span></td>
-            <td>@(d.MemberId.HasValue ? "Üye sicili" : "Üye dışı")</td>
+            <td>@(d.MemberId.HasValue ? L("Üye sicili","Member registry") : L("Üye dışı","Non-member"))</td>
             <td>@(string.IsNullOrWhiteSpace(d.Country) ? "—" : d.Country)</td>
-            <td><StatusBadge Text="@(DonorProfileRules.HasReceiptDetails(d) ? "Bilgiler hazır" : "Bilgiler eksik")" /><br /><span class="muted small">@(d.PrivacyNoticeProvidedAtUtc.HasValue ? "Aydınlatma kayıtlı" : "Aydınlatma kaydı eksik")</span></td>
+            <td><StatusBadge Text="@(DonorProfileRules.HasReceiptDetails(d) ? L("Bilgiler hazır","Details ready") : L("Bilgiler eksik","Details missing"))" /><br /><span class="muted small">@(d.PrivacyNoticeProvidedAtUtc.HasValue ? L("Aydınlatma kayıtlı","Notice recorded") : L("Aydınlatma kaydı eksik","Notice missing"))</span></td>
             <td class="num">@UiFormat.MoneyTry(d.TotalDonatedTry)</td>
             <td class="num">@d.DonationCount</td>
             <td>@(d.DonationCount == 0 ? "—" : UiFormat.Date(d.LastDonationDate))</td>
             <td>@d.PreferredCampaign</td>
-            <td><UiButton Variant="Text" Small="true" Icon="edit" OnClick="() => OpenEditDonor(d)">Düzenle</UiButton><UiButton Variant="Text" Small="true" Icon="history" OnClick="() => _selectedDonor = d">Hareketler</UiButton></td>
+            <td><UiButton Variant="Text" Small="true" Icon="edit" OnClick="() => OpenEditDonor(d)">@L("Düzenle","Edit")</UiButton><UiButton Variant="Text" Small="true" Icon="history" OnClick="() => _selectedDonor = d">@L("Hareketler","Transactions")</UiButton><UiButton Variant="Text" Small="true" Icon="link" OnClick="() => _relationshipDonor=d">@L("Erişim ve CRM","Access and CRM")</UiButton></td>
         </RowTemplate>
     </UiGrid>
+    @if (_relationshipDonor is { } relationshipDonor)
+    {
+        <DonorRelationshipDialog English="@English" DonorId="@relationshipDonor.Id" DonorName="@relationshipDonor.Name" OnClose="()=>_relationshipDonor=null" />
+    }
     @if (_newDonorOpen)
     {
-        <DonorRegistrationDialog Existing="@_editDonor" OnClose="CloseDonor" OnSaved="DonorSavedAsync" />
+        <DonorRegistrationDialog English="@English" Existing="@_editDonor" OnClose="CloseDonor" OnSaved="DonorSavedAsync" />
     }
     <UiDialog Visible="@(_selectedDonor is not null)" Title="@($"Bağışçı: {_selectedDonor?.Name}")" Wide="true" Icon="history" OnClose="() => _selectedDonor = null">
         @if (_selectedDonor is { } donor)
         {
             <div class="donor-profile-summary">
-                <div><span>Vergi / kimlik no</span><strong>@DonorProfileRules.MaskIdentity(donor.IdentityNumber)</strong></div>
-                <div><span>Kaynak</span><strong>@(donor.MemberId.HasValue ? "Üye sicili" : "Üye dışı")</strong></div>
-                <div><span>Kaydeden</span><strong>@(donor.RegisteredByName ?? "Bilinmiyor")</strong></div>
-                <div><span>Aydınlatma kaydı</span><strong>@(donor.PrivacyNoticeProvidedAtUtc is { } noticeDate ? UiFormat.Date(noticeDate) : "Eksik")</strong></div>
+                <div><span>@L("Vergi / kimlik no","Tax / identity number")</span><strong>@DonorProfileRules.MaskIdentity(donor.IdentityNumber)</strong></div>
+                <div><span>@L("Kaynak","Source")</span><strong>@(donor.MemberId.HasValue ? L("Üye sicili","Member registry") : L("Üye dışı","Non-member"))</strong></div>
+                <div><span>@L("Kaydeden","Recorded by")</span><strong>@(donor.RegisteredByName ?? L("Bilinmiyor","Unknown"))</strong></div>
+                <div><span>@L("Aydınlatma kaydı","Privacy notice")</span><strong>@(donor.PrivacyNoticeProvidedAtUtc is { } noticeDate ? UiFormat.Date(noticeDate) : L("Eksik","Missing"))</strong></div>
             </div>
-            <DonationHistoryGrid Title="Bağış Hareketleri" Items="@_donations.Where(d => d.DonorId == donor.Id)" />
+            <DonationHistoryGrid Title="@L("Bağış Hareketleri","Donation transactions")" Items="@_donations.Where(d => d.DonorId == donor.Id)" />
         }
     </UiDialog>
 }
@@ -99,6 +104,16 @@ else
 }
 
 @code {
+    private string _donorLanguage="tr";
+    private bool _interactive;
+    protected override void OnAfterRender(bool firstRender){if(firstRender){_interactive=true;StateHasChanged();}}
+    private bool English=>_donorLanguage=="en";
+    private string L(string tr,string en)=>English?en:tr;
+    private static readonly UiSelect.SelectItem[] DonorLanguages=[new("tr","Türkçe"),new("en","English")];
+    private static readonly string[] DonorColumnEnglish=["Donor","Type / tier","Source","Country","Receipt details","Total donation","Count","Last donation","Preferred campaign","Actions"];
+    private static readonly UiGridSchema<Donor> EnglishDonorSchema=new(GridSchemas.Donors.RowKey,GridSchemas.Donors.Columns.Select((column,index)=>column with{Label=DonorColumnEnglish[index]}).ToList());
+    private UiGridSchema<Donor> DonorSchema=>English?EnglishDonorSchema:GridSchemas.Donors;
+
     [Parameter] public string Slug { get; set; } = "members-dues";
     [Parameter] public CurrencyCode Currency { get; set; } = CurrencyCode.TRY;
     [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
@@ -106,15 +121,15 @@ else
     private List<Member> _members = [];
     private List<Donor> _donors = [];
     private List<Donation> _donations = [];
-    private Donor? _selectedDonor;
+    private Donor? _selectedDonor,_relationshipDonor;
     private bool _newDonorOpen;
     private Donor? _editDonor;
     private void OpenNewDonor() { _editDonor = null; _newDonorOpen = true; }
-    private void OpenEditDonor(Donor donor) { _editDonor = donor; _newDonorOpen = true; }
+    private async Task OpenEditDonor(Donor donor) { try{_error="";_editDonor=await MemberService.GetDonorAsync(donor.Id);_newDonorOpen=true;}catch(Exception ex){_error=ex.Message;} }
     private void CloseDonor() { _newDonorOpen = false; _editDonor = null; }
     private async Task DonorSavedAsync()
     {
-        _message = _editDonor is null ? "Bağışçı kaydedildi." : "Bağışçı bilgileri güncellendi.";
+        _message = _editDonor is null ? L("Bağışçı kaydedildi.","Donor saved.") : L("Bağışçı bilgileri güncellendi.","Donor details updated.");
         CloseDonor();
         _query = "";
         await ReloadAsync();

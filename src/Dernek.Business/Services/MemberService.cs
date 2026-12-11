@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Dernek.Business.Dtos;
 using Dernek.Common.Enums;
 using Dernek.Common.Logic;
@@ -12,7 +14,9 @@ public interface IMemberService
 {
     Task<List<Member>> ListAsync(CancellationToken ct = default);
     Task<List<Donor>> ListDonorsAsync(CancellationToken ct = default);
-    Task SaveDonorProfileAsync(Guid? donorId, DonorProfileDto dto, CancellationToken ct = default);
+    Task<Guid> SaveDonorProfileAsync(Guid? donorId, DonorProfileDto dto, CancellationToken ct = default, Guid? expectedRevision = null, Guid? commandId = null);
+    Task<Donor> GetDonorAsync(Guid donorId, CancellationToken ct = default);
+    Task<List<DonorSummaryRow>> SearchDonorsAsync(string? search, string? type, int offset, int limit, CancellationToken ct = default);
     Task<List<Branch>> ListBranchesAsync(CancellationToken ct = default);
     Task AddBranchAsync(NewBranchDto dto, CancellationToken ct = default);
     Task<DuesComplianceSummary> ComplianceAsync(CancellationToken ct = default);
@@ -24,6 +28,8 @@ public interface IMemberService
     Task CollectDuesAsync(Guid memberId, CancellationToken ct = default);
     Task UpdateProfileAsync(Guid memberId, string phone, string email, string city, string district, string address, string profession, bool kvkk, bool digital, CancellationToken ct = default);
 }
+
+public sealed record DonorSummaryRow(Guid Id, string Code, string Name, string Type, bool MemberLinked, string? Country, string Tier, int DonationCount, Guid Revision);
 
 public sealed class MemberService : IMemberService
 {
@@ -41,22 +47,72 @@ public sealed class MemberService : IMemberService
         return await db.Members.AsNoTracking().Where(m => m.TenantId == tenantId && m.MembershipStatus == MembershipStatus.Active).OrderByDescending(m => m.JoinedDate).ToListAsync(ct);
     }
 
-    public async Task<List<Donor>> ListDonorsAsync(CancellationToken ct = default)
+    private async Task<(Guid Tenant, Guid Actor)> DonorScopeAsync(bool write, CancellationToken ct)
     {
-        await PermissionPolicy.EnsureConfiguredAsync(_db,_tenant.TenantId,_user.UserId,PermissionArea.Membership,ct);
-        var db = _db;
-        var tenantId = _tenant.TenantId ?? throw new InvalidOperationException("Dernek seçilmelidir.");
-        return await db.Donors.AsNoTracking().Where(d => d.TenantId == tenantId).OrderByDescending(d => d.TotalDonatedTry).ToListAsync(ct);
+        var tenantId = _tenant.TenantId ?? throw new UnauthorizedAccessException();
+        var actor = _user.UserId ?? throw new UnauthorizedAccessException();
+        if (!await _db.Tenants.AnyAsync(t => t.Id == tenantId && t.Status == TenantStatus.Active, ct))
+            throw new UnauthorizedAccessException();
+        try { await PermissionPolicy.EnsureAsync(_db, tenantId, actor, PermissionArea.Membership, ct); }
+        catch (UnauthorizedAccessException) when (!write)
+        {
+            try { await PermissionPolicy.EnsureAsync(_db, tenantId, actor, PermissionArea.Finance, ct); }
+            catch (UnauthorizedAccessException) { await PermissionPolicy.EnsureAsync(_db, tenantId, actor, PermissionArea.Privacy, ct); }
+        }
+        return (tenantId, actor);
     }
 
-    public async Task SaveDonorProfileAsync(Guid? donorId, DonorProfileDto dto, CancellationToken ct = default)
+    public async Task<List<Donor>> ListDonorsAsync(CancellationToken ct = default)
     {
-        await PermissionPolicy.EnsureConfiguredAsync(_db,_tenant.TenantId,_user.UserId,PermissionArea.Membership,ct);
-        var tenantId = _tenant.TenantId ?? throw new InvalidOperationException("Dernek seçilmelidir.");
+        var (tenantId, _) = await DonorScopeAsync(false, ct);
+        return await _db.Donors.AsNoTracking().Where(d => d.TenantId == tenantId).OrderByDescending(d => d.TotalDonatedTry).ToListAsync(ct);
+    }
+
+    public async Task<List<DonorSummaryRow>> SearchDonorsAsync(string? search, string? type, int offset, int limit, CancellationToken ct=default)
+    {
+        var (tenantId, _) = await DonorScopeAsync(false, ct);
+        if (offset < 0 || limit is < 1 or > 100 || search?.Length > 200 || type?.Length > 64)
+            throw new InvalidOperationException("Geçerli arama ve sayfalama parametreleri giriniz.");
+        var query = _db.Donors.AsNoTracking().Where(d => d.TenantId == tenantId);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term=search.Trim().ToUpper();
+            query=query.Where(d=>d.Name.ToUpper().Contains(term)||d.Code.ToUpper().Contains(term));
+        }
+        if(!string.IsNullOrWhiteSpace(type))query=query.Where(d=>d.Type==type);
+        return await query.OrderBy(d=>d.Name).ThenBy(d=>d.Id).Skip(offset).Take(limit)
+            .Select(d=>new DonorSummaryRow(d.Id,d.Code,d.Name,d.Type,d.MemberId.HasValue,d.Country,d.Tier,d.DonationCount,d.Revision)).ToListAsync(ct);
+    }
+
+    public async Task<Donor> GetDonorAsync(Guid donorId, CancellationToken ct=default)
+    {
+        var (tenantId, actor) = await DonorScopeAsync(true, ct);
+        await PermissionPolicy.EnsureAsync(_db,tenantId,actor,PermissionArea.Privacy,ct);
+        return await _db.Donors.AsNoTracking().SingleOrDefaultAsync(d => d.TenantId==tenantId && d.Id==donorId,ct)
+            ?? throw new KeyNotFoundException();
+    }
+
+    public async Task<Guid> SaveDonorProfileAsync(Guid? donorId, DonorProfileDto dto, CancellationToken ct = default, Guid? expectedRevision = null, Guid? commandId = null)
+    {
+        var (tenantId, actor) = await DonorScopeAsync(true, ct);
+        await PermissionPolicy.EnsureAsync(_db,tenantId,actor,PermissionArea.Privacy,ct);
+        var hash=commandId.HasValue?Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(dto))):null;
+        if(commandId==Guid.Empty)throw new InvalidOperationException("İşlem referansı geçersiz.");
+        if(donorId is null && commandId is { } command)
+        {
+            var prior=await _db.Donors.AsNoTracking().SingleOrDefaultAsync(d=>d.TenantId==tenantId&&d.Id==command,ct);
+            if(prior is not null)
+            {
+                if(prior.RegisteredByUserId!=actor||prior.CreationHash!=hash)throw new InvalidOperationException("İşlem referansı başka bir kayıt için kullanılmış.");
+                return prior.Id;
+            }
+        }
         var existing = donorId.HasValue
             ? await _db.Donors.FirstOrDefaultAsync(d => d.TenantId == tenantId && d.Id == donorId, ct)
-                ?? throw new InvalidOperationException("Bağışçı kaydı bulunamadı.")
+                ?? throw new KeyNotFoundException("Bağışçı kaydı bulunamadı.")
             : null;
+        if(existing is not null && expectedRevision.HasValue && existing.Revision!=expectedRevision)
+            throw new InvalidOperationException("Bağışçı kaydı değişmiş. Listeyi yenileyiniz.");
         if (existing?.MemberId is { } existingMemberId && existingMemberId != dto.MemberId)
             throw new InvalidOperationException("Bağışçının mevcut üye bağlantısı değiştirilemez.");
 
@@ -68,7 +124,7 @@ public sealed class MemberService : IMemberService
             throw new InvalidOperationException("Bu üye zaten bağışçı sicilinde kayıtlıdır. Mevcut kaydı düzenleyiniz.");
 
         // A linked member's name and legal type always come from the authoritative membership record.
-        var name = (member?.FullName ?? dto.Name).Trim();
+        var name = (member?.FullName ?? dto.Name ?? "").Trim();
         var type = member is not null ? DonorProfileRules.TypeOf(member) : dto.Type;
         if (name.Length < 2 || name.Length > 256 || Donor.IsLegacyPlaceholder(name)) throw new InvalidOperationException("Geçerli bir kişi veya kurum adı giriniz.");
         if (type is not (DonorProfileRules.Individual or DonorProfileRules.Organization or DonorProfileRules.InternationalFund))
@@ -130,7 +186,7 @@ public sealed class MemberService : IMemberService
         if (anyConsent && (consentReference is null || consentMethod is not ("Yazılı" or "Elektronik" or "Sözlü")))
             throw new InvalidOperationException("İsteğe bağlı iletişim onayı için ayrı referans ve yöntem giriniz.");
 
-        var donor = existing ?? new Donor { TenantId = tenantId, Code = await CodeHelper.NextAsync(_db.Donors, "BGC", 300, ct),
+        var donor = existing ?? new Donor { Id=commandId??Guid.NewGuid(), CreationHash=hash, TenantId = tenantId, Code = $"BGC-{Guid.NewGuid():N}",
             LastDonationDate = DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc), RegisteredByUserId = _user.UserId, RegisteredByName = _user.UserName };
         // Validate every field before mutating the tracked entity.
         var city = Optional(dto.City, 128, "İl");
@@ -159,9 +215,12 @@ public sealed class MemberService : IMemberService
         donor.EmailCommunicationConsent = dto.EmailCommunicationConsent;
         donor.SmsCommunicationConsent = dto.SmsCommunicationConsent;
 
+        donor.Revision=Guid.NewGuid();
         if (existing is null) _db.Donors.Add(donor);
         AuditHelper.Append(_db, _tenant, _user, $"Bağışçı sicili {(existing is null ? "oluşturuldu" : "güncellendi")}: {donor.Code}", "Bağışçılar");
-        await _db.SaveChangesAsync(ct);
+        try { await _db.SaveChangesAsync(ct); }
+        catch (DbUpdateException) { _db.ChangeTracker.Clear(); throw; }
+        return donor.Id;
     }
 
     public async Task<List<Branch>> ListBranchesAsync(CancellationToken ct = default)

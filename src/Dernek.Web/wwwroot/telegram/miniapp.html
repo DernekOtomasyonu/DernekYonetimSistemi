@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Video Gönder</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
 :root{color-scheme:light dark;--bg:var(--tg-theme-bg-color,#f5f7fb);--surface:var(--tg-theme-secondary-bg-color,#fff);--text:var(--tg-theme-text-color,#202734);--hint:var(--tg-theme-hint-color,#687384);--accent:var(--tg-theme-button-color,#176ccd);--accent-text:var(--tg-theme-button-text-color,#fff)}
 *{box-sizing:border-box}body{margin:0;padding:24px 16px 40px;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif}main{max-width:520px;margin:auto}h1{font-size:1.8rem;letter-spacing:-.04em;margin:12px 0 8px}p{line-height:1.55;color:var(--hint);margin:0 0 20px}.card{background:var(--surface);border-radius:18px;padding:20px;margin:16px 0;border:1px solid color-mix(in srgb,var(--hint) 16%,transparent)}label{display:block;font-weight:600;margin:15px 0 8px}.file{display:block;width:100%;padding:14px;border:1px dashed var(--hint);border-radius:12px;background:transparent;color:var(--text)}input[type=text]{width:100%;font:inherit;padding:12px;border:1px solid var(--hint);border-radius:10px;background:var(--bg);color:var(--text)}button{width:100%;border:0;border-radius:12px;background:var(--accent);color:var(--accent-text);font:inherit;font-weight:650;padding:15px;margin-top:18px}button:disabled{opacity:.5}progress{width:100%;margin:15px 0 0}#status{margin-top:12px;overflow-wrap:anywhere}small{color:var(--hint);display:block;margin-top:8px;line-height:1.5}.icon{font-size:2.2rem}.preview{width:100%;max-height:240px;border-radius:12px;margin-top:12px;background:#000}
@@ -12,10 +12,28 @@
 <body><main><div class="icon">▣</div><h1>Video gönder</h1><p>Saha veya faaliyet videonuzu derneğin CRM sistemine doğrudan iletin.</p>
 <div class="card"><form id="upload"><label for="file">Video dosyası</label><input id="file" class="file" type="file" accept="video/mp4,video/webm,.mp4,.webm" required><small>MP4 veya WebM · En fazla 50 MB</small><video id="preview" class="preview" controls playsinline hidden></video>
 <label for="description">Kısa açıklama</label><input id="description" type="text" maxlength="1000" placeholder="Örn. Saha faaliyeti videosu"><small>Yüklediğiniz video, Telegram kullanıcı kimliğiniz ve açıklamanız ilgili derneğe iletilir. Kişisel verilerin işlendiğine ilişkin dernek aydınlatmasını dikkate alınız.</small>
-<button id="submit" type="submit">CRM'e gönder</button><progress id="progress" value="0" max="100" hidden></progress><p id="status" role="status" aria-live="polite"></p></form></div></main>
+<button id="submit" type="submit">CRM'e gönder</button><progress id="progress" value="0" max="100" hidden></progress><p id="status" role="status" aria-live="polite"></p></form></div>
+<section class="card"><h2>Saha erişimi</h2><form id="field-claim"><label for="claim-code">Tek kullanımlık personel daveti</label>
+<input id="claim-code" type="password" autocomplete="off" maxlength="48" required><button type="submit">Daveti kullan</button>
+<p id="claim-result" role="status"></p></form></section>
+<section class="card"><h2>Saha görevlerim</h2><button type="button" id="load-tasks">Görevleri yenile</button>
+<p id="task-status" role="status" aria-live="polite"></p><div id="field-tasks"></div><div id="field-issues"></div>
+<label for="field-scan">QR veya barkod değeri</label><input id="field-scan" inputmode="numeric" maxlength="30">
+<button type="button" id="resolve-label">Etiketi sorgula</button><button type="button" id="camera-label" hidden>Kamerayla QR okut</button>
+<p id="scan-result" role="status"></p></section></main>
 <script>
 const tg=window.Telegram?.WebApp;tg?.ready();tg?.expand();
 const file=document.getElementById('file'), preview=document.getElementById('preview'),status=document.getElementById('status'),submit=document.getElementById('submit'),progress=document.getElementById('progress');
+document.querySelector('#field-claim').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const input=document.querySelector('#claim-code'), result=document.querySelector('#claim-result');
+    if(!tg?.initData){result.textContent='Telegram oturumu gerekli.';return;}
+    try {
+        const response=await fetch(location.pathname.replace(/\/$/,'')+'/field/claim',{method:'POST',headers:{'Content-Type':'application/json','X-Telegram-Init-Data':tg.initData},body:JSON.stringify({code:input.value.trim()})});
+        result.textContent=response.ok?'Saha kimliğiniz doğrulandı.':'Davet doğrulanamadı.';
+        if(response.ok)input.value='';
+    } catch {result.textContent='Bağlantı kurulamadı.';}
+});
 let previewUrl;
 if(!tg?.initData){submit.disabled=true;status.textContent='Bu ekranı Telegram botunuzun Mini App menüsünden açınız.';}
 file.addEventListener('change',()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);const f=file.files[0];preview.hidden=!f;if(f){previewUrl=URL.createObjectURL(f);preview.src=previewUrl;}});
@@ -28,4 +46,4 @@ xhr.upload.onprogress=e=>{if(e.lengthComputable)progress.value=e.loaded/e.total*
 xhr.onload=()=>{let r={};try{r=JSON.parse(xhr.responseText);}catch{}if(xhr.status===200){status.textContent='Video CRM sistemine kaydedildi.';progress.value=100;file.value='';preview.hidden=true;preview.removeAttribute('src');if(previewUrl)URL.revokeObjectURL(previewUrl);previewUrl=null;tg.HapticFeedback?.notificationOccurred('success');}else status.textContent=r.error||'Yükleme başarısız. Telegram uygulamasını yeniden açıp deneyin.';submit.disabled=false;};
 xhr.onerror=()=>{status.textContent='Bağlantı hatası. Tekrar deneyiniz.';submit.disabled=false;};xhr.send(f);
 });
-</script></body></html>
+</script><script src="/telegram/field.js" defer></script></body></html>

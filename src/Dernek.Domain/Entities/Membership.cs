@@ -57,6 +57,8 @@ public class Member : TenantEntity
 
 public class Donor : TenantEntity
 {
+    public Guid Revision { get; set; } = Guid.NewGuid();
+    public string? CreationHash { get; set; }
     /// <summary>Bağışçı ile aynı dernekteki üye sicili arasındaki doğrulanmış bağlantı.</summary>
     public Guid? MemberId { get; set; }
     public string Name { get; set; } = "";

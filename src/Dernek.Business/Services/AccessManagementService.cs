@@ -34,7 +34,7 @@ public sealed class AccessManagementService(DernekDbContext db,ITenantContext te
         var id=tenant.TenantId??throw new InvalidOperationException("Dernek seçilmelidir.");var actor=user.UserId??throw new UnauthorizedAccessException();
         await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.AccessManagement,ct);return(id,actor);
     }
-    public sealed record AccessRow(Guid UserId,string Name,bool Finance,bool Accounting,bool Compliance,bool Privacy,bool Archive,bool Membership,bool AccessManagement,bool Customized);
+    public sealed record AccessRow(Guid UserId,string Name,bool Finance,bool Accounting,bool Compliance,bool Privacy,bool Archive,bool Membership,bool AccessManagement,bool Customized, Guid? AnimalReviewMandateId = null, Guid? RegistryRegionId = null);
     public async Task<TenantAccessProfile?> MyProfileAsync(CancellationToken ct=default)
     {
         if(!tenant.TenantId.HasValue||!user.UserId.HasValue)return null;
@@ -45,7 +45,7 @@ public sealed class AccessManagementService(DernekDbContext db,ITenantContext te
         var(id,_)=await AuthorizeAsync(ct);
         var accounts=await db.Users.AsNoTracking().Where(x=>x.TenantId==id&&x.IsActive&&x.Role==UserRole.TenantAdmin).OrderBy(x=>x.FullName).ToListAsync(ct);
         var profiles=await db.TenantAccessProfiles.AsNoTracking().Where(x=>x.TenantId==id).ToDictionaryAsync(x=>x.UserId,ct);
-        return accounts.Select(a=>{var p=profiles.GetValueOrDefault(a.Id);return new AccessRow(a.Id,a.FullName,p?.Finance??true,p?.Accounting??true,p?.Compliance??true,p?.Privacy??true,p?.Archive??true,p?.Membership??true,p?.AccessManagement??true,p!=null);}).ToList();
+        return accounts.Select(a=>{var p=profiles.GetValueOrDefault(a.Id);return new AccessRow(a.Id,a.FullName,p?.Finance??true,p?.Accounting??true,p?.Compliance??true,p?.Privacy??true,p?.Archive??true,p?.Membership??true,p?.AccessManagement??true,p!=null,p?.AnimalReviewMandateId,p?.RegistryRegionId);}).ToList();
     }
     public async Task CreateManagerAsync(string name,string email,string password,AccessRow permissions,CancellationToken ct=default)
     {
@@ -55,9 +55,10 @@ public sealed class AccessManagementService(DernekDbContext db,ITenantContext te
             password.Length is <12 or >128||!password.Any(char.IsLetter)||!password.Any(char.IsDigit))
             throw new InvalidOperationException("Geçerli ad, e-posta ve en az 12 karakterli harf/rakam içeren parola zorunludur.");
         if(await db.Users.AnyAsync(x=>x.TenantId==id&&x.Email==email,ct))throw new InvalidOperationException("Bu e-posta kayıtlı.");
+        await ValidateMandateAsync(id, permissions.AnimalReviewMandateId, permissions.RegistryRegionId, ct);
         var login=new AppUser{TenantId=id,Code=$"USR-{Guid.NewGuid():N}",FullName=name,Email=email,Role=UserRole.TenantAdmin,IsActive=true,PasswordHash=PasswordHasher.Hash(password)};
         db.Users.Add(login);
-        db.TenantAccessProfiles.Add(new TenantAccessProfile{TenantId=id,UserId=login.Id,Code=$"ACL-{Guid.NewGuid():N}",Finance=permissions.Finance,Accounting=permissions.Accounting,Compliance=permissions.Compliance,Privacy=permissions.Privacy,Archive=permissions.Archive,Membership=permissions.Membership,AccessManagement=permissions.AccessManagement,ChangedByUserId=actor});
+        db.TenantAccessProfiles.Add(new TenantAccessProfile{TenantId=id,UserId=login.Id,Code=$"ACL-{Guid.NewGuid():N}",RegistryRegionId=permissions.RegistryRegionId,AnimalReviewMandateId=permissions.AnimalReviewMandateId,Finance=permissions.Finance,Accounting=permissions.Accounting,Compliance=permissions.Compliance,Privacy=permissions.Privacy,Archive=permissions.Archive,Membership=permissions.Membership,AccessManagement=permissions.AccessManagement,ChangedByUserId=actor});
         AuditHelper.Append(db,tenant,user,$"{login.Id} yönetici hesabı ve yetki profili oluşturuldu","Yetki Yönetimi");await db.SaveChangesAsync(ct);
     }
     public async Task SaveAsync(AccessRow row,CancellationToken ct=default)
@@ -65,10 +66,25 @@ public sealed class AccessManagementService(DernekDbContext db,ITenantContext te
         var(id,actor)=await AuthorizeAsync(ct);
         if(row.UserId==actor)throw new InvalidOperationException("Kendi yetkilerinizi değiştiremezsiniz.");
         if(!await db.Users.AnyAsync(x=>x.TenantId==id&&x.Id==row.UserId&&x.IsActive&&x.Role==UserRole.TenantAdmin,ct))throw new InvalidOperationException("Yönetici hesabı bulunamadı.");
+        await ValidateMandateAsync(id, row.AnimalReviewMandateId, row.RegistryRegionId, ct);
         var profile=await db.TenantAccessProfiles.SingleOrDefaultAsync(x=>x.TenantId==id&&x.UserId==row.UserId,ct);
         if(profile==null){profile=new TenantAccessProfile{TenantId=id,UserId=row.UserId,Code=$"ACL-{Guid.NewGuid():N}"};db.TenantAccessProfiles.Add(profile);}
+        profile.RegistryRegionId=row.RegistryRegionId;
+        profile.AnimalReviewMandateId=row.AnimalReviewMandateId;
         profile.Finance=row.Finance;profile.Accounting=row.Accounting;profile.Compliance=row.Compliance;profile.Privacy=row.Privacy;profile.Archive=row.Archive;profile.Membership=row.Membership;profile.AccessManagement=row.AccessManagement;profile.ChangedByUserId=actor;
         AuditHelper.Append(db,tenant,user,$"{row.UserId} yetki profili güncellendi","Yetki Yönetimi");await db.SaveChangesAsync(ct);
+    }
+    public async Task<List<OperationRegion>> RegistryRegionsAsync(CancellationToken ct = default)
+    {
+        var (id, _) = await AuthorizeAsync(ct);
+        return await db.OperationRegions.AsNoTracking().Where(x => x.TenantId == id).OrderBy(x => x.NormalizedPath).ToListAsync(ct);
+    }
+    private async Task ValidateMandateAsync(Guid tenantId, Guid? evidence, Guid? region, CancellationToken ct)
+    {
+        if (region.HasValue && !await db.OperationRegions.AnyAsync(x => x.TenantId == tenantId && x.Id == region, ct))
+            throw new InvalidOperationException("Yetki bölgesi bulunamadı.");
+        if (evidence.HasValue && !await db.EvidenceDocuments.AnyAsync(x => x.TenantId == tenantId && x.Id == evidence, ct))
+            throw new InvalidOperationException("Yetkilendirme belgesi bulunamadı.");
     }
     public async Task<List<AuditLogEntry>> ListAuditAsync(CancellationToken ct=default)
     {

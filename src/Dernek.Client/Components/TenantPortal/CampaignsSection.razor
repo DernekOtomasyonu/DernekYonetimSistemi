@@ -2,12 +2,18 @@
 @inject TenantContextInitializer TenantInit
 @inject IMemberService MemberService
 @inject ComplianceService Compliance
+@inject CampaignOperationService Operations
 
-<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Kampanya ve Kitlesel Fonlama" Subtitle="Sabit & esnek bağış seçenekli kitlesel fonlama kampanyaları." />
+<PageHeader Eyebrow="@L("Kurban, Bağış & Yardım","Sacrifice, donations and aid")" Title="@L("Kampanya ve Kitlesel Fonlama","Campaigns and crowdfunding")" Subtitle="@L("Sabit & esnek bağış seçenekli kitlesel fonlama kampanyaları.","Crowdfunding campaigns with fixed and flexible contributions.")" />
 <UiAlert Text="@_error" IsError="true" />
+<UiSelect Label="Dil / Language" Items="@LanguageItems" @bind-Value="_language" Disabled="@(!_interactive)" />
 <UiAlert Text="@_message" />
+@if (_loaded)
+{
+    <CampaignOperationsSection English="@English" @key="_operationRefresh" Changed="ReloadAsync" PermitRequested="OpenOperationPermitAsync" />
+}
 <div class="kpi-grid">
-    @foreach (var c in _campaigns)
+    @foreach (var c in _campaigns.Where(c => !_operationIds.Contains(c.Id)))
     {
         var pct = ErpLogic.CampaignProgress(c.RaisedTry, c.TargetTry);
         <UiCard Title="@c.Title" Icon="campaign">
@@ -26,12 +32,12 @@
                 <StatusBadge Text="@(c.RequiresCollectionPermit == true ? "İzne tabi" : c.RequiresCollectionPermit == false ? "İzin değerlendirmesi kayıtlı" : "İzin durumu incelenmedi")" />
                 <span style="flex:1"></span>
                 <UiButton Variant="Text" Small="true" Icon="history" OnClick="() => OpenHistory(c)">Bağış Geçmişi</UiButton>
-                    @if (!c.ClosedAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick='() => OpenPermitAsync(c, false)'>İzin Bilgileri</UiButton><UiButton Variant="Text" Small="true" OnClick='() => OpenPermitAsync(c, true)'>Kapat</UiButton><UiButton Variant="Primary" Small="true" Icon="volunteer_activism" OnClick="() => _selected = c">Destek Ol</UiButton> }
+                    @if (!c.ClosedAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick='() => OpenPermitAsync(c, false)'>İzin Bilgileri</UiButton>@if (!_operationIds.Contains(c.Id)) { <UiButton Variant="Text" Small="true" OnClick='() => OpenPermitAsync(c, true)'>Kapat</UiButton><UiButton Variant="Primary" Small="true" Icon="volunteer_activism" OnClick="() => _selected = c">Destek Ol</UiButton> } }
             </div>
         </UiCard>
     }
 </div>
-@if (_campaigns.Count == 0) { <UiCard><div class="ui-empty">Kampanya yok</div></UiCard> }
+@if (_campaigns.Count == 0 && _operationIds.Count == 0) { <UiCard><div class="ui-empty">Kampanya yok</div></UiCard> }
 
 <ContributeDialog RequireDonor="true" Donors="@_donors" Visible="_selected is not null" Title="@($"Destek Ol: {_selected?.Title}")" Subtitle="@(_selected?.FixedPackageLabel ?? "Açık tutarlı bağış yapabilirsiniz.")" OnClose="() => _selected = null" OnConfirm="args => ConfirmAsync(args)" />
 
@@ -42,33 +48,43 @@
     }
 </UiDialog>
 
-<RecordFormDialog Visible="@(_permitCampaign is not null)" Title="@(_closing ? "Kampanya Sonuç ve Kapanış Kaydı" : "Yardım Toplama İzin Değerlendirmesi")" Icon="description" SaveLabel="Kaydet" Error="@_error" OnClose="() => _permitCampaign = null" OnSave="SavePermitAsync">
+<RecordFormDialog English="@English" Visible="@(_permitCampaign is not null)" Title="@(_closing ? L("Kampanya Sonuç ve Kapanış Kaydı","Campaign closure record") : L("Yardım Toplama İzin Değerlendirmesi","Collection permit assessment"))" Icon="description" SaveLabel="@L("Kaydet","Save")" Error="@_error" OnClose="() => _permitCampaign = null" OnSave="SavePermitAsync">
     <RecordFormSection Title="@(_permitCampaign?.Title ?? "")" Icon="campaign">
-        @if (!_closing) { <UiSwitch Label="Yardım toplama iznine tabi" @bind-Value="_required" />
-            @if (_required) { <UiTextField Label="İzin numarası" @bind-Value="_permitNo" Required="true" /><UiTextField Label="Başlangıç" Type="date" @bind-Value="_permitStart" /><UiTextField Label="Bitiş" Type="date" @bind-Value="_permitEnd" /> }
+        @if (!_closing) { <UiSwitch Label="@L("Yardım toplama iznine tabi","Collection permit required")" @bind-Value="_required" />
+            @if (_required) { <UiTextField Label="@L("İzin numarası","Permit number")" @bind-Value="_permitNo" Required="true" /><UiTextField Label="@L("Başlangıç","Start")" Type="date" @bind-Value="_permitStart" /><UiTextField Label="@L("Bitiş","End")" Type="date" @bind-Value="_permitEnd" /> }
         }
-        <UiSelect Label="@(_closing ? "Arşivdeki sonuç hesabı/belge" : "Arşivdeki izin veya değerlendirme belgesi")" Items="@EvidenceItems" @bind-Value="_permitEvidence" Required="true" />
-        <small>İzin gerekliliği yetkili kişi tarafından belirlenir; uygulama resmî izin oluşturmaz.</small>
+        <UiSelect Label="@(_closing ? L("Arşivdeki sonuç hesabı/belge","Archived closing evidence") : L("Arşivdeki izin veya değerlendirme belgesi","Archived permit or assessment evidence"))" Items="@EvidenceItems" @bind-Value="_permitEvidence" Required="true" />
+        <small>@L("İzin gerekliliği yetkili kişi tarafından belirlenir; uygulama resmî izin oluşturmaz.","An authorized person determines permit requirements; the application does not issue official permits.")</small>
     </RecordFormSection>
 </RecordFormDialog>
 @code {
+    private string _language="tr";
+    private bool _interactive;
+    protected override void OnAfterRender(bool firstRender){if(firstRender){_interactive=true;StateHasChanged();}}
+    private bool English=>_language=="en";
+    private static readonly UiSelect.SelectItem[] LanguageItems=[new("tr","Türkçe"),new("en","English")];
+    private string L(string tr,string en)=>English?en:tr;
+    private int _operationRefresh;
     private Campaign? _permitCampaign;
     private List<ComplianceService.EvidenceInfo> _files = [];
     private bool _required, _closing;
     private string _permitNo = "", _permitStart = "", _permitEnd = "", _permitEvidence = "";
-    private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_files.Select(f => new UiSelect.SelectItem(f.Id.ToString(), f.Title)));
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", L("Belge seçiniz","Select evidence")) }.Concat(_files.Select(f => new UiSelect.SelectItem(f.Id.ToString(), f.Title)));
+    private async Task OpenOperationPermitAsync(Guid id) { if (_campaigns.FirstOrDefault(c => c.Id == id) is { } campaign) await OpenPermitAsync(campaign, false); }
     private async Task OpenPermitAsync(Campaign c, bool closing) { try { _files = await Compliance.ListEvidenceAsync(); _permitCampaign = c; _closing = closing; _required = c.RequiresCollectionPermit ?? false; _permitNo = c.PermitNumber ?? ""; _permitStart = c.PermitStartUtc?.ToString("yyyy-MM-dd") ?? ""; _permitEnd = c.PermitEndUtc?.ToString("yyyy-MM-dd") ?? ""; _permitEvidence = ""; _error = ""; } catch (Exception ex) { _error = ex.Message; } }
-    private async Task SavePermitAsync() { if (_permitCampaign is null) return; try { if (_closing) await FinanceService.CloseCampaignAsync(_permitCampaign.Id, Guid.Parse(_permitEvidence)); else await FinanceService.SetCampaignPermitAsync(_permitCampaign.Id, _required, _permitNo, _required ? DateTime.Parse(_permitStart) : null, _required ? DateTime.Parse(_permitEnd) : null, Guid.Parse(_permitEvidence)); _permitCampaign = null; _message = "Kampanya belge kaydı güncellendi."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SavePermitAsync() { if (_permitCampaign is null) return; try { if (_closing) await FinanceService.CloseCampaignAsync(_permitCampaign.Id, Guid.Parse(_permitEvidence)); else await FinanceService.SetCampaignPermitAsync(_permitCampaign.Id, _required, _permitNo, _required ? DateTime.Parse(_permitStart) : null, _required ? DateTime.Parse(_permitEnd) : null, Guid.Parse(_permitEvidence)); _permitCampaign = null; _operationRefresh++; _message = "Kampanya belge kaydı güncellendi."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
 
+    private bool _loaded;
     private List<Campaign> _campaigns = [];
+    private HashSet<Guid> _operationIds = [];
     private Campaign? _selected, _history;
     private List<Donation> _donations = [];
     private void OpenHistory(Campaign item) => _history = item;
     private string _error = "", _message = "";
     private List<Donor> _donors = [];
 
-    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
-    private async Task ReloadAsync() { _error = ""; try { _campaigns = await FinanceService.ListCampaignsAsync(); _donors = await MemberService.ListDonorsAsync(); _donations = await FinanceService.ListDonationsAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); _loaded = true; }
+    private async Task ReloadAsync() { _error = ""; try { _operationIds = (await Operations.ListAsync()).Select(x => x.CampaignId).ToHashSet(); _campaigns = await FinanceService.ListCampaignsAsync(); _donors = await MemberService.ListDonorsAsync(); _donations = await FinanceService.ListDonationsAsync(); } catch (Exception ex) { _error = ex.Message; } }
     private async Task ConfirmAsync(ContributeDialog.ContributionInput args)
     {
         if (_selected is null) return;

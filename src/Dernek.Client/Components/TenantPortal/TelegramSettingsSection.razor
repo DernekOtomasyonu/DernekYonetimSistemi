@@ -19,13 +19,76 @@
         <small>Mini App yolu: /telegram/@Tenant.TenantSlug</small>
         <div class="row mt"><UiButton Variant="Primary" Icon="save" OnClick="SaveAsync" Disabled="@_busy">Kaydet ve Botu Doğrula</UiButton><UiButton Variant="Outlined" Icon="link" OnClick="ConnectAsync" Disabled="@(_busy||_settings?.HasToken!=true||string.IsNullOrEmpty(_settings.MiniAppUrl))">Telegram Menüsünü Bağla</UiButton></div>
     </div>
+    @if (_settings?.HasToken == true)
+    {
+        <UiButton Disabled="@_busy" OnClick="CheckConnection">Telegram bağlantısını kontrol et</UiButton>
+    }
+    @if (_connection is {} live)
+    {
+        <p role="status">@(live.HasAddress ? "Mini App adresi kayıtlı." : "Mini App HTTPS adresi gerekli.")
+            @(live.MenuMatches ? "Telegram menüsü kayıtlı adresi açıyor." : "Telegram menüsü kayıtlı adresle eşleşmiyor.")
+            @(live.CanReceiveUpdates ? "Webhook adresi ve yerel yapılandırma eşleşiyor." : "Saha bağlantısının yapılandırılması gerekiyor.")
+            Telegram kuyruğunda @live.PendingUpdates güncelleme var.</p>
+    }
     <UiSettingsRow Title="Menü durumu" Description="@(_settings?.MenuConfiguredAtUtc.HasValue==true?"Telegram Bot API tarafından yapılandırıldı":"Henüz bağlanmadı")" Icon="smartphone" Tone="purple" />
     <UiSettingsRow Title="Gelen videolar" Description="Video ve gönderen CRM kayıtları" Icon="video_library" Tone="blue" Href="/association/modules/telegram-videos" />
 </UiSettingsGroup>
+<UiSettingsGroup Title="Saha görev bildirimleri">
+    <p>@(_connected.HasValue ? "Webhook yapılandırıldı." : "Saha bildirimleri kapalı.")</p>
+    <UiButton Disabled="@_busy" OnClick="ChangeWebhook">@(_connected.HasValue ? "Saha bağlantısını kapat" : "Webhook bağla ve saha bildirimlerini aç")</UiButton>
+    @foreach (var delivery in _deliveries)
+    {
+        <p>@delivery.CreatedAtUtc.ToLocalTime().ToString("g") · @DeliveryText(delivery.State) · @delivery.Attempts deneme
+        @if (delivery.State is "Unknown" or "Failed") { <UiButton OnClick="() => Retry(delivery.Id)" Disabled="@_busy">Tekrar gönder</UiButton> }<UiButton OnClick="()=>ShowAttempts(delivery.Id)" Disabled="@_busy">Denemeler</UiButton>
+        @if (delivery.State is "Failed" or "Pending") { <UiButton OnClick="()=>Run(()=>Service.SuppressAsync(delivery.Id))" Disabled="@_busy">Gönderimi durdur</UiButton> }</p>
+    }
+    @foreach (var attempt in _attempts) { <p>@attempt.CreatedAtUtc.ToLocalTime().ToString("g") · @DeliveryText(attempt.State)</p> }
+</UiSettingsGroup>
+<UiSettingsGroup Title="Bildirim şablonları">
+    <label>Olay <select @bind="_kind"><option value="FieldTaskAssigned">Görev ataması</option><option value="FieldTaskReviewed">Görev incelemesi</option><option value="FieldTaskReminder">Görev hatırlatması</option></select></label>
+    <label>Dil <select @bind="_locale"><option value="tr">Türkçe</option><option value="en">English</option></select></label>
+    <UiTextField Label="Bildirim metni" @bind-Value="_body" />
+    <UiButton Disabled="@_busy" OnClick="Draft">Taslak kaydet</UiButton>
+    @foreach (var row in _templates)
+    {
+        <p>@row.Locale · @(row.Kind == OperationEventKind.FieldTaskAssigned ? "Görev ataması" : row.Kind == OperationEventKind.FieldTaskReminder ? "Görev hatırlatması" : "Görev incelemesi") · v@row.Version · @row.Body
+        @if (row.Active) { <span>Yayında</span> }
+        else if (row.ApprovedAtUtc == null) { <UiButton Disabled="@_busy" OnClick="()=>Run(()=>Service.ApproveTemplateAsync(row.Id,row.Revision))">Onayla</UiButton> }</p>
+    }
+</UiSettingsGroup>
 @code{
+    private TelegramService.ConnectionStatus? _connection;
+    private async Task CheckConnection()
+    {
+        if (_busy) return;
+        _busy = true; _error = ""; _connection = null;
+        try { _connection = await Service.CheckConnectionAsync(); }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _busy = false; }
+    }
+    private List<TelegramFieldTemplate> _templates=[];
+    private List<FieldDeliveryAttempt> _attempts=[];
+    private OperationEventKind _kind=OperationEventKind.FieldTaskAssigned;
+    private string _locale="tr", _body="";
+    private Task Draft()=>Run(async()=>{await Service.DraftTemplateAsync(new(Guid.NewGuid(),_kind,_locale,_body));_body="";});
+    private Task ShowAttempts(Guid id)=>Run(async()=>{_attempts=await Service.AttemptsAsync(id);});
+    private async Task Run(Func<Task> command)
+    {
+        if (_busy) return;
+        _busy=true; _error="";
+        try { await command(); await ReloadAsync(); }
+        catch(Exception ex) { _error=ex.Message; }
+        finally { _busy=false; }
+    }
+    private DateTime? _connected;
+    private List<FieldDeliveryRow> _deliveries=[];
+    private static string DeliveryText(string state) => state switch { "Rejected"=>"Telegram reddetti", "Suppressed"=>"Durduruldu", "Sent"=>"Telegram aldı", "Sending"=>"Gönderiliyor",
+        "Unknown"=>"Teslim belirsiz", "Failed"=>"Başarısız", "Superseded"=>"Görev değişti", _=>"Bekliyor" };
+    private async Task ChangeWebhook(){if(_busy)return;_busy=true;try{await Service.ConfigureFieldWebhookAsync(!_connected.HasValue);await ReloadAsync();}catch(Exception ex){_error=ex.Message;}finally{_busy=false;}}
+    private async Task Retry(Guid id){if(_busy)return;_busy=true;try{await Service.RetryFieldDeliveryAsync(id);await ReloadAsync();}catch(Exception ex){_error=ex.Message;}finally{_busy=false;}}
     private TelegramService.SettingsView? _settings;private string _token="",_url="",_menu="Video Gönder",_error="",_message="";private bool _enabled=true,_busy;
     protected override async Task OnInitializedAsync(){await TenantInit.ApplyAsync();await ReloadAsync();}
-    private async Task ReloadAsync(){try{_settings=await Service.GetSettingsAsync();_url=_settings.MiniAppUrl;_menu=_settings.MenuText;_enabled=_settings.HasToken?_settings.Enabled:true;}catch(Exception ex){_error=ex.Message;}}
+    private async Task ReloadAsync(){_connection=null;try{_settings=await Service.GetSettingsAsync();_templates=await Service.TemplatesAsync();_connected=await Service.FieldWebhookDateAsync();_deliveries=await Service.FieldDeliveriesAsync();_url=_settings.MiniAppUrl;_menu=_settings.MenuText;_enabled=_settings.HasToken?_settings.Enabled:true;}catch(Exception ex){_error=ex.Message;}}
     private async Task SaveAsync(){if(_busy)return;_busy=true;_error="";try{await Service.SaveSettingsAsync(_token,_url,_menu,_enabled);_message="Telegram ayarları kaydedildi.";await ReloadAsync();}catch(Exception ex){_error=ex.Message;}finally{_token="";_busy=false;}}
     private async Task ConnectAsync(){if(_busy)return;_busy=true;_error="";try{await Service.ConnectMenuAsync();_message="Telegram Mini App menüsü bağlandı.";await ReloadAsync();}catch(Exception ex){_error=ex.Message;}finally{_busy=false;}}
 }

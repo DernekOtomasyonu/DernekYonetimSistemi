@@ -44,7 +44,6 @@ src/
                                   (PortalShell, PublicHeader), Admin/TenantPortal/Member
                                   portalları, Pages (Landing + login + portal rotaları)
   Dernek.Persistence.PostgreSql/  Npgsql provider + kendi migration seti + design-time factory
-  Dernek.Persistence.SqlServer/   SqlServer provider + kendi migration seti + design-time factory
   Dernek.Web/                     Host: Program.cs (cookie auth endpoint'leri, tenant middleware),
                                   App/Routes, appsettings
 tests/Dernek.Tests/               ErpLogic + tenant izolasyonu + servis akış testleri (32 test)
@@ -62,31 +61,30 @@ Katman yönü: `Common ← Domain ← Data ← Business ← Client`, `Web` hepsi
 - Auth sorguları bilinçli olarak `IgnoreQueryFilters()` kullanır (henüz kiracı seçilmeden login).
 - Admin'in "küresel hareketler"i ayrı tablo değildir; tüm kiracıların nakit defterinden türetilir.
 
-## Veritabanı: PostgreSQL (varsayılan) ↔ SQL Server geçişi
+## Veritabanı: PostgreSQL
 
-Model provider-bağımsızdır: enumların İngilizce adları string olarak saklanır, `decimal(18,2)`,
-jsonb/array gibi provider-özel tip yoktur. Her provider'ın **kendi migration assembly'si** vardır.
+Uygulama yalnız PostgreSQL kullanır. Tek veritabanında tenant satır izolasyonu korunur.
+EF Core enumları İngilizce string olarak, parasal değerleri `decimal(18,2)` olarak saklar.
 
-Varsayılan PostgreSQL (`src/Dernek.Web/appsettings.json`):
+`src/Dernek.Web/appsettings.json`:
 
 ```json
-"Database": { "Provider": "PostgreSql", "AutoMigrate": true, "Seed": true },
+"Database": { "AutoMigrate": true, "Seed": true },
 "ConnectionStrings": {
-  "PostgreSql": "Host=localhost;Port=5432;Database=dernek;Username=postgres",
-  "SqlServer":  "Server=localhost,1433;Database=dernek;User Id=sa;Password=...;TrustServerCertificate=True"
+  "PostgreSql": "Host=localhost;Port=5432;Database=dernek;Username=postgres"
 }
 ```
 
-SQL Server'a geçiş:
+Canlı bağlantı bilgileri ortam değişkeni `ConnectionStrings__PostgreSql` ile yapılandırılabilir.
+Migration uygulamak veya üretmek için:
 
-1. `Database:Provider` değerini `SqlServer` yapın ve `ConnectionStrings:SqlServer`'ı düzenleyin.
-2. Uygulamayı başlatın (AutoMigrate bu provider'ın migration'larını uygular) veya:
-   `dotnet ef database update --project src/Dernek.Persistence.SqlServer --startup-project src/Dernek.Persistence.SqlServer --context DernekDbContext`
-3. Yeni migration eklerken ilgili provider projesinde üretin:
-   `dotnet ef migrations add <Ad> --project src/Dernek.Persistence.PostgreSql --startup-project src/Dernek.Persistence.PostgreSql --context DernekDbContext`
-   (SqlServer için proje adını değiştirin.)
+```bash
+dotnet ef database update --project src/Dernek.Persistence.PostgreSql --startup-project src/Dernek.Persistence.PostgreSql --context DernekDbContext
+dotnet ef migrations add <Ad> --project src/Dernek.Persistence.PostgreSql --startup-project src/Dernek.Persistence.PostgreSql --context DernekDbContext
+```
 
-İki provider için de `InitialCreate` ve `EnglishEnumValues` migration’ları vardır. `EnglishEnumValues`, eski Türkçe enum metinlerini İngilizce karşılıklarına dönüştürür; Türkçe arayüz etiketleri `DisplayNames` içinde korunur.
+`InitialCreate` ve `EnglishEnumValues` migration'ları mevcut PostgreSQL geçmişinde korunur.
+Gerçek PostgreSQL kabul testi için yalnız yeni ve boş, adı `dernek_codex_test_` ile başlayan test veritabanını `DERNEK_TEST_POSTGRESQL` ortam değişkeninde belirtin.
 
 ## Çalıştırma
 

@@ -1,0 +1,324 @@
+@inject CampaignOperationService Operations
+@inject CampaignCatalogService Catalog
+@inject CampaignEvidenceReviewService EvidenceReviews
+@inject TenantContextInitializer TenantInit
+@inject ComplianceService Compliance
+@using System.Globalization
+
+<UiAlert Text="@_message" />
+<UiAlert Text="@_error" IsError="true" />
+<UiGrid English="@English" TItem="CampaignEvidenceReview" Schema="@EvidenceReviewSchema" Title="@L("Kampanya Belge İncelemeleri","Campaign evidence reviews")" Icon="verified" Items="@_evidenceReviews">
+    <ToolbarActions><UiButton Icon="add" Variant="Primary" OnClick="()=>OpenEvidenceReview(null)">@L("Yeni Belge Kaydı","New evidence record")</UiButton></ToolbarActions>
+    <RowTemplate Context="row"><td>@OperationName(row.OperationId)</td><td>@row.Reference</td><td>@EvidenceReviewLabel(row.Status)</td><td>@if(row.Status==CampaignEvidenceReviewStatus.Pending){<UiButton Variant="Text" Small="true" OnClick="()=>OpenEvidenceReview(row)">@L("İncele","Review")</UiButton>}</td></RowTemplate>
+</UiGrid>
+<CampaignAnimalRegistry @ref="_animalRegistry" English="@English" />
+<RecordFormDialog English="@English" Visible="@_evidenceReviewOpen" Title="@L("Arşiv Belgesi İncelemesi","Archived evidence review")" Error="@_error" Saving="@_busy" OnClose="CloseEvidenceReview" OnSave="SaveEvidenceReview">
+    <RecordFormSection Title="@L("İdari kayıt; fiziksel işlem izni değildir","Administrative record; not physical authorization")">
+        @if(_reviewTarget is null){
+            <UiSelect Label="@L("Kampanya","Campaign")" Items="@OperationItems" @bind-Value="_reviewOperation" Required="true" />
+            <UiTextField Label="@L("Arşiv referansı","Archive reference")" @bind-Value="_reviewReference" Required="true" />
+        }
+        <UiSelect Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_reviewDocument" Required="true" />
+        @if(_reviewTarget is not null){<UiSwitch Label="@L("Belge incelemesi kabul edildi","Document review accepted")" @bind-Value="_reviewAccepted" />}
+    </RecordFormSection>
+</RecordFormDialog>
+<UiGrid English="@English" TItem="CampaignOperationRow" Schema="@Schema" Title="@L("Kampanya Yönetimi","Campaign management")" Icon="campaign" Items="@_rows">
+    <ToolbarActions><UiButton Icon="add" Variant="Primary" OnClick="New">@L("Yeni Kampanya","New campaign")</UiButton></ToolbarActions>
+    <RowTemplate Context="row">
+        <td>@row.Title</td><td>@KindLabel(row.AidKind)</td><td>@row.Country @row.Region</td>
+        <td>@DateText(row.StartUtc) – @DateText(row.EndUtc)</td>
+        <td>@Money(row.TargetTry,CurrencyCode.TRY)</td><td>@StatusLabel(row.Status)</td>
+        <td>
+            @if (row.AidKind == CampaignAidKind.Qurbani && row.Status == CampaignOperationStatus.Active)
+            {
+                <UiButton Small="true" Variant="Text" OnClick="() => _animalRegistry!.OpenAsync(new RegistryCampaign(row.Id, row.Title, row.RegionId))">@L("Hayvan sicili","Animal registry")</UiButton>
+            }
+            @if(row.Status == CampaignOperationStatus.Draft)
+            {
+                <UiButton Small="true" Variant="Text" OnClick="() => Edit(row)">@L("Düzenle","Edit")</UiButton>
+                <UiButton Small="true" Variant="Text" OnClick="() => PermitRequested.InvokeAsync(row.CampaignId)">@L("İzin Bilgileri","Permit details")</UiButton>
+                <UiButton Small="true" Variant="Text" OnClick="() => ReviewAsync(row, false)">@L("Onayla","Approve")</UiButton>
+            }
+            @if(row.Status == CampaignOperationStatus.Active)
+            { <UiButton Small="true" Variant="Text" OnClick="() => ReviewAsync(row, true)">@L("Kapat","Close")</UiButton> }
+        </td>
+    </RowTemplate>
+</UiGrid>
+<RecordFormDialog English="@English" Visible="@_editing" Title="@(_selected is null ? L("Yeni Kampanya","New campaign") : L("Kampanyayı Düzenle","Edit campaign"))" Error="@_error" Saving="@_busy" OnClose="Dismiss" OnSave="SaveAsync">
+    <RecordFormSection Title="@L("Kampanya Bilgileri","Campaign details")">
+        <UiSelect Label="@L("Organizasyon dönemi","Organization season")" Items="@SeasonItems" @bind-Value="_seasonId" />
+        <UiTextField Label="@L("Kampanya adı","Campaign name")" @bind-Value="_title" Required="true" />
+        <UiSelect Label="@L("Yardım türü","Aid type")" Items="@Kinds" @bind-Value="_kind" />
+        <UiSelect Label="@L("Bölge sicili","Region registry")" Items="@RegionItems" @bind-Value="_regionId" />
+        @if (string.IsNullOrEmpty(_regionId))
+        {
+            <UiTextField Label="@L("Ülke (serbest)","Country (free text)")" @bind-Value="_country" />
+            <UiTextField Label="@L("Bölge (serbest)","Region (free text)")" @bind-Value="_region" />
+        }
+        <UiTextField Label="@L("Başlangıç (UTC)","Start (UTC)")" Type="date" @bind-Value="_start" Required="true" />
+        <UiTextField Label="@L("Bitiş (UTC)","End (UTC)")" Type="date" @bind-Value="_end" Required="true" />
+        <UiTextField Label="@L("Hedef (TRY)","Target (TRY)")" Type="number" @bind-Value="_target" Required="true" />
+        <UiTextField Label="@L("Kapasite (isteğe bağlı)","Capacity (optional)")" Type="number" @bind-Value="_capacity" />
+    </RecordFormSection>
+</RecordFormDialog>
+<RecordFormDialog English="@English" Visible="@_reviewing" Title="@(_closing ? L("Kampanyayı Kapat","Close campaign") : L("Kampanya Onayı","Campaign approval"))" Saving="@_busy" Error="@_error" OnClose="Dismiss" OnSave="SubmitReviewAsync">
+    <RecordFormSection Title="@(_selected?.Title ?? "")">
+        <UiSelect Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
+        @if(_closing){<UiTextField Label="@L("Kapanış gerekçesi","Closure reason")" @bind-Value="_reason" Required="true" />}
+        else { <p>@L("Önce kampanya satırındaki İzin Bilgileri işleminden izin değerlendirmesini kaydedin. Onay farklı bir yönetici tarafından verilmelidir.","First record the permit assessment using the campaign permit details action. A different administrator must approve.")</p> }
+    </RecordFormSection>
+</RecordFormDialog>
+<div class="mt">
+    <UiGrid English="@English" TItem="OperationRegion" Title="@L("Ülke ve Bölge Sicili","Country and region registry")" Icon="public" Items="@_catalog.Regions" Schema="@RegionSchema">
+        <ToolbarActions><UiButton Variant="Primary" Icon="add" OnClick="OpenRegion">@L("Yeni Bölge","New region")</UiButton></ToolbarActions>
+        <RowTemplate Context="row"><td>@row.CountryCode</td><td>@row.Name</td><td>@RegionName(row.ParentId)</td><td>@row.TimeZoneId</td></RowTemplate>
+    </UiGrid>
+</div>
+<RecordFormDialog English="@English" Visible="@_regionEditing" Title="@L("Yeni Bölge","New region")" Saving="@_busy" Error="@_error" OnClose="CloseRegion" OnSave="SaveRegionAsync">
+    <RecordFormSection Title="@L("Bölge bilgileri","Region details")">
+        <UiTextField Label="@L("ISO ülke kodu (TR, DE, GB)","ISO country code (TR, DE, GB)")" @bind-Value="_regionCountry" Required="true" />
+        <UiTextField Label="@L("Bölge adı","Region name")" @bind-Value="_regionName" Required="true" />
+        <UiSelect Label="@L("Üst bölge (isteğe bağlı)","Parent region (optional)")" Items="@ParentRegionItems" @bind-Value="_regionParent" />
+        <UiTextField Label="@L("IANA saat dilimi (Europe/Istanbul)","IANA time zone (Europe/Istanbul)")" @bind-Value="_regionZone" Required="true" />
+    </RecordFormSection>
+</RecordFormDialog>
+<div class="mt">
+    <UiGrid English="@English" TItem="OperationSite" Title="@L("Saha Konumları","Field sites")" Icon="location_on" Items="@_catalog.Sites" Schema="@SiteSchema">
+        <ToolbarActions><UiButton Variant="Primary" Icon="add" OnClick="OpenSite">@L("Yeni Saha","New site")</UiButton></ToolbarActions>
+        <RowTemplate Context="row">
+            <td>@row.Name</td><td>@RegionName(row.RegionId)</td><td>@BranchName(row.BranchId)</td><td>@row.TimeZoneId</td>
+            <td><UiSwitch Label="@L("Aktif","Active")" HideLabel="true" Value="@row.Active" Disabled="@_busy" ValueChanged="v=>SiteStatus(row,v)" /></td>
+        </RowTemplate>
+    </UiGrid>
+</div>
+<RecordFormDialog English="@English" Visible="@_siteEditing" Title="@L("Yeni Saha","New site")" Saving="@_busy" Error="@_error" OnClose="CloseSite" OnSave="SaveSiteAsync">
+    <RecordFormSection Title="@L("Saha bilgileri","Site details")">
+        <UiSelect Label="@L("Saha bölgesi","Site region")" Items="@RegionItems" Required="true" @bind-Value="_siteRegion" />
+        <UiSelect Label="@L("ERP şubesi (isteğe bağlı)","ERP branch (optional)")" Items="@BranchItems" @bind-Value="_siteBranch" />
+        <UiTextField Label="@L("Saha adı","Site name")" @bind-Value="_siteName" Required="true" />
+        <UiTextField Label="@L("Saat dilimi (boşsa bölgeden alınır)","Time zone (inherits region if empty)")" @bind-Value="_siteZone" />
+    </RecordFormSection>
+</RecordFormDialog>
+<div class="mt">
+    <UiGrid English="@English" TItem="CampaignSeason" Title="@L("Organizasyon Dönemleri","Organization seasons")" Icon="date_range" Items="@_catalog.Seasons" Schema="@SeasonSchema">
+        <ToolbarActions><UiButton Variant="Primary" Icon="add" OnClick='()=>OpenCatalog("season")'>@L("Yeni Dönem","New season")</UiButton></ToolbarActions>
+        <RowTemplate Context="row"><td>@row.Name</td><td>@DateText(row.StartUtc) – @DateText(row.EndUtc)</td><td>@SeasonLabel(row.Status)</td><td>
+            @if(row.Status==CampaignSeasonStatus.Draft){<UiButton Small="true" Variant="Text" OnClick="()=>EditSeason(row)">@L("Düzenle","Edit")</UiButton><UiButton Small="true" Variant="Text" Disabled="@_busy" OnClick="()=>SeasonAction(row,false)">@L("Onayla","Approve")</UiButton>}
+            @if(row.Status==CampaignSeasonStatus.Active){<UiButton Small="true" Variant="Text" Disabled="@_busy" OnClick="()=>SeasonAction(row,true)">@L("Kapat","Close")</UiButton>}
+        </td></RowTemplate>
+    </UiGrid>
+</div>
+<div class="mt">
+    <UiGrid English="@English" TItem="CampaignSpeciesRule" Title="@L("Belgeli İdari Kural Sürümleri","Documented administrative rule versions")" Icon="verified" Items="@_catalog.Rules" Schema="@RuleSchema">
+        <ToolbarActions><UiButton Variant="Primary" Icon="add" OnClick="OpenRuleAsync">@L("Yeni Kural Sürümü","New rule version")</UiButton></ToolbarActions>
+        <RowTemplate Context="row">
+            <td>@SpeciesLabel(row.Species)</td><td>@row.Version</td><td>@row.CapacityUnitsPerRecord</td><td>@RuleStatus(row.Status)</td>
+            <td>@if(row.Status==SpeciesRuleStatus.Draft){<UiButton Variant="Text" Small="true" OnClick="()=>OpenRuleReviewAsync(row)">@L("Onayla","Approve")</UiButton>}
+                @if(row.Status==SpeciesRuleStatus.Approved){<UiButton Variant="Text" Small="true" OnClick="()=>RetireRule(row)">@L("Arşive Al","Retire")</UiButton>}</td>
+        </RowTemplate>
+    </UiGrid>
+</div>
+<RecordFormDialog English="@English" Visible="@(_ruleMode!="")" Title="@(_ruleMode=="new"?L("Yeni Kural Sürümü","New rule version"):L("Kural İncelemesi","Rule review"))" Error="@_error" Saving="@_busy" OnClose="CloseRule" OnSave="SaveRuleAsync">
+    <RecordFormSection Title="@L("Belgeli idari kapasite","Documented administrative capacity")">
+        @if(_ruleMode=="new")
+        {
+            <UiSelect Label="@L("Sicil kategorisi","Registry category")" Items="@SpeciesItems" @bind-Value="_species" />
+            <UiTextField Label="@L("Belgedeki birim kapasitesi","Units recorded in evidence")" Type="number" @bind-Value="_ruleCapacity" Required="true" />
+        }
+        <UiSelect Label="@L("Uzman/kurum veya inceleme belgesi","Expert/organization or review evidence")" Items="@EvidenceItems" @bind-Value="_ruleEvidence" Required="true" />
+        <p>@L("Kapasite değeri yetkili belgede yer alan idari kayıt değeridir. Yazılım fiziki uygunluk veya işlem yöntemi belirlemez.","Capacity is the administrative value documented by the responsible authority. The software does not determine physical suitability or procedure.")</p>
+    </RecordFormSection>
+</RecordFormDialog>
+<div class="mt">
+    <UiGrid English="@English" TItem="CampaignProduct" Title="@L("Bağış Ürünleri","Donation products")" Icon="inventory_2" Items="@_catalog.Products" Schema="@ProductSchema">
+        <ToolbarActions><UiButton Variant="Primary" Icon="add" OnClick='()=>OpenCatalog("product")'>@L("Yeni Ürün","New product")</UiButton></ToolbarActions>
+        <RowTemplate Context="row"><td>@row.Title</td><td>@OperationName(row.OperationId)</td><td>@ProductLabel(row.Kind)</td><td>@(row.CapacityUnits?.ToString()??"—")</td><td>@RuleName(row.SpeciesRuleId)</td><td><UiSwitch Label="@L("Aktif","Active")" HideLabel="true" Value="@row.Enabled" Disabled="@_busy" ValueChanged="v=>ProductAction(row,v)" /> <UiButton Small="true" Variant="Text" OnClick="()=>EditProduct(row)">@L("Düzenle","Edit")</UiButton></td></RowTemplate>
+    </UiGrid>
+</div>
+<div class="mt">
+    <UiGrid English="@English" TItem="CampaignPrice" Title="@L("Fiyat Sürümleri","Price versions")" Icon="payments" Items="@_catalog.Prices" Schema="@PriceSchema">
+        <ToolbarActions><UiButton Variant="Primary" Icon="add" OnClick='()=>OpenCatalog("price")'>@L("Yeni Fiyat","New price")</UiButton></ToolbarActions>
+        <RowTemplate Context="row"><td>@ProductName(row.ProductId)</td><td>@Money(row.Amount,row.Currency)</td><td>@DateText(row.StartUtc) – @DateText(row.EndUtc)</td><td>@PriceLabel(row.Status)</td><td>
+        @if(row.Status==CampaignPriceStatus.Draft){<UiButton Small="true" Variant="Text" OnClick="()=>EditPrice(row)">@L("Düzenle","Edit")</UiButton><UiButton Small="true" Variant="Text" Disabled="@_busy" OnClick="()=>OpenPriceReviewAsync(row,false)">@L("Yayınla","Publish")</UiButton>}
+        @if(row.Status==CampaignPriceStatus.Published){<UiButton Small="true" Variant="Text" OnClick="()=>OpenPriceReviewAsync(row,true)">@L("Arşive Al","Retire")</UiButton>}
+        </td></RowTemplate>
+    </UiGrid>
+</div>
+<RecordFormDialog English="@English" Visible="@(_priceReview is not null)" Title="@(_retirePrice?L("Fiyatı Arşive Al","Retire price"):L("Fiyat Onayı","Price approval"))" Saving="@_busy" Error="@_error" OnClose="ClosePriceReview" OnSave="SubmitPriceReviewAsync">
+    <RecordFormSection Title="@L("Arşiv dayanağı","Archived evidence")"><UiSelect Label="@L("Onay belgesi","Review evidence")" Items="@EvidenceItems" @bind-Value="_priceEvidence" Required="@(_retirePrice||_priceReview?.SpeciesRuleId.HasValue==true)" /></RecordFormSection>
+</RecordFormDialog>
+<RecordFormDialog English="@English" Visible="@(_catalogMode!="")" Title="@CatalogTitle" Saving="@_busy" Error="@_error" OnClose="CloseCatalog" OnSave="SaveCatalogAsync">
+    <RecordFormSection Title="@CatalogTitle" Icon="edit">
+        @if(_catalogMode=="season"){
+            <UiTextField Label="@L("Dönem adı","Season name")" @bind-Value="_catalogName" Required="true" />
+        }else if(_catalogMode=="product"){
+            <UiSelect Label="@L("Kampanya","Campaign")" Items="@OperationItems" @bind-Value="_catalogParent" Disabled="@_editCatalogId.HasValue" />
+            <UiTextField Label="@L("Ürün adı","Product name")" @bind-Value="_catalogName" Required="true" />
+            <UiSelect Label="@L("Finansman modeli","Funding model")" Items="@ProductKinds" @bind-Value="_catalogKind" />
+            <UiTextField Label="@L("Ürün kapasitesi (isteğe bağlı)","Product capacity (optional)")" Type="number" @bind-Value="_catalogCapacity" />
+            @if(_rows.Any(x=>x.Id.ToString()==_catalogParent&&x.AidKind==CampaignAidKind.Qurbani)){<UiSelect Label="@L("Onaylı kural sürümü","Approved rule version")" Items="@RuleItems" @bind-Value="_catalogRule" />}
+        }else{
+            <UiSelect Label="@L("Ürün","Product")" Items="@ProductItems" @bind-Value="_catalogParent" Disabled="@_editCatalogId.HasValue" />
+            <UiSelect Label="@L("Para birimi","Currency")" Items="EnumSelect.Of<CurrencyCode>()" @bind-Value="_catalogKind" />
+            <UiTextField Label="@L("Tutar","Amount")" Type="number" @bind-Value="_catalogAmount" Required="true" />
+        }
+        @if(_catalogMode!="product"){
+            <UiTextField Label="@L("Başlangıç (UTC)","Start (UTC)")" Type="date" @bind-Value="_catalogStart" Required="true" />
+            <UiTextField Label="@L("Bitiş (UTC)","End (UTC)")" Type="date" @bind-Value="_catalogEnd" Required="true" />
+        }
+    </RecordFormSection>
+</RecordFormDialog>
+@code {
+    [Parameter] public bool English { get; set; }
+    private string L(string tr,string en)=>English?en:tr;
+    private string DateText(DateTime value)=>English?value.ToString("d",CultureInfo.GetCultureInfo("en-GB")):UiFormat.Date(value);
+    private string Money(decimal value,CurrencyCode currency)=>English?$"{value.ToString("N2",CultureInfo.GetCultureInfo("en-GB"))} {currency}":UiFormat.Money(value,currency);
+
+    private bool? _schemaEnglish;
+    private UiGridSchema<CampaignOperationRow> Schema = default!;
+    private UiGridSchema<CampaignSeason> SeasonSchema = default!;
+    private UiGridSchema<CampaignProduct> ProductSchema = default!;
+    private UiGridSchema<CampaignPrice> PriceSchema = default!;
+    private UiGridSchema<OperationSite> SiteSchema = default!;
+    private UiGridSchema<OperationRegion> RegionSchema = default!;
+    protected override void OnInitialized()=>RefreshSchemas();
+    protected override void OnParametersSet()=>RefreshSchemas();
+    private void RefreshSchemas()
+    {
+        if(_schemaEnglish==English)return;
+        if(_schemaEnglish.HasValue)_message=_error="";
+        _schemaEnglish=English;
+        Schema=BuildSchema();
+        SeasonSchema=BuildSeasonSchema();
+        ProductSchema=BuildProductSchema();
+        PriceSchema=BuildPriceSchema();
+        SiteSchema=BuildSiteSchema();
+        RegionSchema=BuildRegionSchema();
+    }
+    private List<CampaignEvidenceReview> _evidenceReviews=[];
+    private CampaignEvidenceReview? _reviewTarget;
+    private bool _evidenceReviewOpen,_reviewAccepted;
+    private Guid _reviewCommand;
+    private string _reviewOperation="",_reviewReference="",_reviewDocument="";
+    private string EvidenceReviewLabel(CampaignEvidenceReviewStatus status)=>status switch{CampaignEvidenceReviewStatus.Reviewed=>L("İncelendi","Reviewed"),CampaignEvidenceReviewStatus.Rejected=>L("Reddedildi","Rejected"),_=>L("Bekliyor","Pending")};
+    private CampaignAnimalRegistry? _animalRegistry;
+    private UiGridSchema<CampaignEvidenceReview> EvidenceReviewSchema=>new(x=>x.Id,[new(L("Kampanya","Campaign"),x=>OperationName(x.OperationId),x=>OperationName(x.OperationId)),new(L("Referans","Reference"),x=>x.Reference,x=>x.Reference),new(L("Durum","Status"),x=>EvidenceReviewLabel(x.Status),x=>EvidenceReviewLabel(x.Status)),new(L("İşlem","Action"),null,null,Action:true)]);
+    private async Task OpenEvidenceReview(CampaignEvidenceReview? target){if(_busy)return;try{_files=await Compliance.ListEvidenceAsync();_reviewTarget=target;_reviewCommand=Guid.NewGuid();_reviewOperation=_reviewReference=_reviewDocument=_error="";_reviewAccepted=false;_evidenceReviewOpen=true;}catch(Exception){_error=L("Belge arşivi açılamadı.","Could not load evidence.");}}
+    private void CloseEvidenceReview(){if(!_busy)_evidenceReviewOpen=false;}
+    private Task SaveEvidenceReview()=>CatalogAction(async()=>{if(!Guid.TryParse(_reviewDocument,out var evidence))throw new InvalidOperationException(L("Belge seçiniz.","Select evidence."));
+        if(_reviewTarget is {} target)await EvidenceReviews.ReviewAsync(target.Id,new(target.Revision,evidence,_reviewAccepted));
+        else{if(!Guid.TryParse(_reviewOperation,out var operation))throw new InvalidOperationException(L("Kampanya seçiniz.","Select campaign."));await EvidenceReviews.CreateAsync(new(_reviewCommand,operation,evidence,_reviewReference));}
+        _evidenceReviewOpen=false;});
+    private string _ruleMode="",_species=nameof(CampaignSpeciesKind.SmallLivestock),_ruleCapacity="",_ruleEvidence="",_catalogRule="",_priceEvidence="";
+    private Guid _ruleCommand;
+    private CampaignSpeciesRule? _ruleReview;
+    private CampaignPrice? _priceReview;
+    private bool _retirePrice;
+    private string SpeciesLabel(CampaignSpeciesKind kind)=>kind==CampaignSpeciesKind.SmallLivestock?L("Küçükbaş sicili","Small livestock registry"):L("Büyükbaş sicili","Large livestock registry");
+    private string RuleStatus(SpeciesRuleStatus status)=>status switch{SpeciesRuleStatus.Approved=>L("Onaylı","Approved"),SpeciesRuleStatus.Retired=>L("Arşiv","Retired"),_=>L("Taslak","Draft")};
+    private string RuleName(Guid? id)=>_catalog.Rules.FirstOrDefault(x=>x.Id==id) is {} rule?$"{SpeciesLabel(rule.Species)} v{rule.Version}":"—";
+    private IEnumerable<UiSelect.SelectItem> SpeciesItems=>Enum.GetValues<CampaignSpeciesKind>().Select(x=>new UiSelect.SelectItem(x.ToString(),SpeciesLabel(x)));
+    private IEnumerable<UiSelect.SelectItem> RuleItems=>new[]{new UiSelect.SelectItem("",L("Taslak — kural seçilmedi","Draft — no rule selected"))}.Concat(_catalog.Rules.Where(x=>x.Status==SpeciesRuleStatus.Approved).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),RuleName(x.Id))));
+    private UiGridSchema<CampaignSpeciesRule> RuleSchema=>new(x=>x.Id,[new(L("Kategori","Category"),x=>SpeciesLabel(x.Species),x=>SpeciesLabel(x.Species)),new(L("Sürüm","Version"),x=>x.Version,x=>x.Version),new(L("Birim","Units"),x=>x.CapacityUnitsPerRecord,x=>x.CapacityUnitsPerRecord),new(L("Durum","Status"),x=>RuleStatus(x.Status),x=>RuleStatus(x.Status)),new(L("İşlem","Action"),null,null,Action:true)]);
+    private async Task OpenRuleAsync(){if(_busy)return;try{_files=await Compliance.ListEvidenceAsync();_ruleCommand=Guid.NewGuid();_ruleCapacity=_ruleEvidence=_error="";_ruleMode="new";_species=nameof(CampaignSpeciesKind.SmallLivestock);}catch(Exception){_error=L("Belge arşivi açılamadı.","Could not load evidence.");}}
+    private async Task OpenRuleReviewAsync(CampaignSpeciesRule row){if(_busy)return;try{_files=await Compliance.ListEvidenceAsync();_ruleReview=row;_ruleEvidence=_error="";_ruleMode="review";}catch(Exception){_error=L("Belge arşivi açılamadı.","Could not load evidence.");}}
+    private void CloseRule(){if(!_busy)_ruleMode="";}
+    private Task SaveRuleAsync()=>CatalogAction(async()=>{if(!Guid.TryParse(_ruleEvidence,out var evidence))throw new InvalidOperationException(L("Belge seçiniz.","Select evidence."));
+        if(_ruleMode=="new")await Catalog.CreateRuleAsync(new(_ruleCommand,Enum.Parse<CampaignSpeciesKind>(_species),int.Parse(_ruleCapacity),evidence));
+        else if(_ruleReview is {} rule)await Catalog.ReviewRuleAsync(rule.Id,new(rule.Revision,evidence));_ruleMode="";});
+    private Task RetireRule(CampaignSpeciesRule row)=>CatalogAction(()=>Catalog.RetireRuleAsync(row.Id,row.Revision));
+    private async Task OpenPriceReviewAsync(CampaignPrice row,bool retire){if(_busy)return;try{_files=await Compliance.ListEvidenceAsync();_priceReview=row;_retirePrice=retire;_priceEvidence=_error="";}catch(Exception){_error=L("Belge arşivi açılamadı.","Could not load evidence.");}}
+    private void ClosePriceReview(){if(!_busy)_priceReview=null;}
+    private Task SubmitPriceReviewAsync()=>CatalogAction(async()=>{if(_priceReview is not {} row)return;Guid? evidence=Guid.TryParse(_priceEvidence,out var id)?id:null;
+        if(_retirePrice){if(!evidence.HasValue)throw new InvalidOperationException(L("Belge seçiniz.","Select evidence."));await Catalog.RetirePriceAsync(row.Id,new(row.Revision,evidence.Value));}
+        else await Catalog.PublishPriceAsync(row.Id,row.Revision,evidenceId:evidence);_priceReview=null;});
+    private string _catalogMode="",_catalogName="",_catalogParent="",_catalogKind="",_catalogAmount="",_catalogStart="",_catalogEnd="",_catalogCapacity="";
+    private Guid _catalogCommand;
+    private Guid? _editCatalogId,_editCatalogRevision;
+    private string CatalogTitle=>_editCatalogId.HasValue?L("Kaydı Düzenle","Edit record"):_catalogMode switch{"season"=>L("Yeni Dönem","New season"),"product"=>L("Yeni Bağış Ürünü","New donation product"),_=>L("Yeni Fiyat Sürümü","New price version")};
+    private string SeasonLabel(CampaignSeasonStatus value)=>value switch{CampaignSeasonStatus.Draft=>L("Taslak","Draft"),CampaignSeasonStatus.Active=>L("Onaylı","Approved"),_=>L("Kapalı","Closed")};
+    private string ProductLabel(CampaignProductKind value)=>value switch{CampaignProductKind.FixedContribution=>L("Sabit katkı","Fixed contribution"),CampaignProductKind.FullProject=>L("Tam proje","Full project"),_=>L("Serbest katkı","Flexible contribution")};
+    private string PriceLabel(CampaignPriceStatus value)=>value switch{CampaignPriceStatus.Draft=>L("Taslak","Draft"),CampaignPriceStatus.Published=>L("Yayınlandı","Published"),_=>L("Arşiv","Archived")};
+    private string OperationName(Guid id)=>_rows.FirstOrDefault(x=>x.Id==id)?.Title??L("Kampanya","Campaign");
+    private string ProductName(Guid id)=>_catalog.Products.FirstOrDefault(x=>x.Id==id)?.Title??L("Ürün","Product");
+    private IEnumerable<UiSelect.SelectItem> OperationItems=>_rows.Where(x=>x.Status!=CampaignOperationStatus.Closed).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title));
+    private IEnumerable<UiSelect.SelectItem> ProductItems=>_catalog.Products.Where(x=>x.Enabled&&_rows.Any(r=>r.Id==x.OperationId&&r.Status!=CampaignOperationStatus.Closed)).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title));
+    private IEnumerable<UiSelect.SelectItem> ProductKinds=>Enum.GetValues<CampaignProductKind>().Select(x=>new UiSelect.SelectItem(x.ToString(),ProductLabel(x)));
+    private UiGridSchema<CampaignSeason> BuildSeasonSchema()=>new(x=>x.Id,[new(L("Dönem","Season"),x=>x.Name,x=>x.Name),new(L("Tarihler","Dates"),x=>x.StartUtc,x=>$"{x.StartUtc:yyyy-MM-dd} – {x.EndUtc:yyyy-MM-dd}"),new(L("Durum","Status"),x=>SeasonLabel(x.Status),x=>SeasonLabel(x.Status)),new(L("İşlem","Action"),null,null,Action:true)]);
+    private UiGridSchema<CampaignProduct> BuildProductSchema()=>new(x=>x.Id,[new(L("Ürün","Product"),x=>x.Title,x=>x.Title),new(L("Kampanya","Campaign"),x=>OperationName(x.OperationId),x=>OperationName(x.OperationId)),new(L("Model","Model"),x=>ProductLabel(x.Kind),x=>ProductLabel(x.Kind)),new(L("Kapasite","Capacity"),x=>x.CapacityUnits,x=>x.CapacityUnits),new(L("Kural","Rule"),x=>RuleName(x.SpeciesRuleId),x=>RuleName(x.SpeciesRuleId)),new(L("Aktif","Active"),x=>x.Enabled,x=>x.Enabled)]);
+    private UiGridSchema<CampaignPrice> BuildPriceSchema()=>new(x=>x.Id,[new(L("Ürün","Product"),x=>ProductName(x.ProductId),x=>ProductName(x.ProductId)),new(L("Tutar","Amount"),x=>x.Amount,x=>Money(x.Amount,x.Currency)),new(L("Dönem","Season"),x=>x.StartUtc,x=>$"{x.StartUtc:yyyy-MM-dd} – {x.EndUtc:yyyy-MM-dd}"),new(L("Durum","Status"),x=>PriceLabel(x.Status),x=>PriceLabel(x.Status)),new(L("İşlem","Action"),null,null,Action:true)]);
+    private void OpenCatalog(string mode){if(_busy)return;_catalogMode=mode;_editCatalogId=_editCatalogRevision=null;_catalogCommand=Guid.NewGuid();_error=_catalogName="";_catalogAmount=_catalogCapacity=_catalogRule="";_catalogParent=(mode=="product"?OperationItems:ProductItems).FirstOrDefault()?.Value??"";_catalogKind=mode=="product"?nameof(CampaignProductKind.FixedContribution):nameof(CurrencyCode.TRY);_catalogStart=DateTime.UtcNow.ToString("yyyy-MM-dd");_catalogEnd=DateTime.UtcNow.AddMonths(1).ToString("yyyy-MM-dd");}
+    private void EditSeason(CampaignSeason row){OpenCatalog("season");_editCatalogId=row.Id;_editCatalogRevision=row.Revision;_catalogName=row.Name;_catalogStart=row.StartUtc.ToString("yyyy-MM-dd");_catalogEnd=row.EndUtc.ToString("yyyy-MM-dd");}
+    private void EditProduct(CampaignProduct row){OpenCatalog("product");_editCatalogId=row.Id;_editCatalogRevision=row.Revision;_catalogName=row.Title;_catalogParent=row.OperationId.ToString();_catalogKind=row.Kind.ToString();_catalogCapacity=row.CapacityUnits?.ToString()??"";_catalogRule=row.SpeciesRuleId?.ToString()??"";}
+    private void EditPrice(CampaignPrice row){OpenCatalog("price");_editCatalogId=row.Id;_editCatalogRevision=row.Revision;_catalogParent=row.ProductId.ToString();_catalogKind=row.Currency.ToString();_catalogAmount=row.Amount.ToString(CultureInfo.InvariantCulture);_catalogStart=row.StartUtc.ToString("yyyy-MM-dd");_catalogEnd=row.EndUtc.ToString("yyyy-MM-dd");}
+    private void CloseCatalog(){if(!_busy){_catalogMode="";_error="";}}
+    private DateTime CatalogDate(string input)=>RecordFormValues.OptionalDate(input,L("Tarih","Date"))??throw new InvalidOperationException(L("Tarih zorunludur.","Date is required."));
+    private Task SaveCatalogAsync()=>CatalogAction(async()=>{
+        if(_catalogMode=="season"){var input=new SeasonInput(_catalogCommand,_catalogName,CatalogDate(_catalogStart),CatalogDate(_catalogEnd));if(_editCatalogId is {} id)await Catalog.UpdateSeasonAsync(id,_editCatalogRevision!.Value,input);else await Catalog.CreateSeasonAsync(input);}
+        else if(_catalogMode=="product"){var input=new ProductInput(_catalogCommand,Guid.Parse(_catalogParent),_catalogName,EnumSelect.Parse<CampaignProductKind>(_catalogKind),string.IsNullOrWhiteSpace(_catalogCapacity)?null:int.Parse(_catalogCapacity),Guid.TryParse(_catalogRule,out var rule)?rule:null);if(_editCatalogId is {} id)await Catalog.UpdateProductAsync(id,_editCatalogRevision!.Value,input);else await Catalog.CreateProductAsync(input);}
+        else if(_catalogMode=="price"){var input=new PriceInput(_catalogCommand,Guid.Parse(_catalogParent),EnumSelect.Parse<CurrencyCode>(_catalogKind),RecordFormValues.Money(_catalogAmount,L("Fiyat","Price")),CatalogDate(_catalogStart),CatalogDate(_catalogEnd));if(_editCatalogId is {} id)await Catalog.UpdatePriceAsync(id,_editCatalogRevision!.Value,input);else await Catalog.CreatePriceAsync(input);}
+        _catalogMode="";
+    });
+    private Task SeasonAction(CampaignSeason row,bool close)=>CatalogAction(()=>Catalog.SetSeasonStatusAsync(row.Id,row.Revision,close));
+    private Task ProductAction(CampaignProduct row,bool enabled)=>CatalogAction(()=>Catalog.SetProductEnabledAsync(row.Id,row.Revision,enabled));
+    private async Task CatalogAction(Func<Task> action){if(_busy)return;_busy=true;_error="";try{await action();await ReloadAsync();_message=L("Kayıt güncellendi.","Record updated.");}catch(InvalidOperationException ex){_error=English? "The record was rejected. Check the input, permissions and current status.":ex.Message;}catch(Exception){_error=L("İşlem tamamlanamadı. Bilgileri ve yetkinizi kontrol ediniz.","Could not complete the action. Check your information and permissions.");}finally{_busy=false;}}
+    [Parameter] public EventCallback Changed {get;set;}
+    [Parameter] public EventCallback<Guid> PermitRequested {get;set;}
+    private List<CampaignOperationRow> _rows = [];
+    private CampaignCatalogData _catalog = new([],[],[],[],[],[],[]);
+    private bool _siteEditing;
+    private Guid _siteCommand;
+    private string _siteRegion="",_siteBranch="",_siteName="",_siteZone="";
+    private string BranchName(Guid? id)=>_catalog.Branches.FirstOrDefault(x=>x.Id==id)?.Name??"—";
+    private IEnumerable<UiSelect.SelectItem> BranchItems=>new[]{new UiSelect.SelectItem("",L("Şube seçilmedi","No branch selected"))}.Concat(_catalog.Branches.Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Name)));
+    private UiGridSchema<OperationSite> BuildSiteSchema()=>new(x=>x.Id,[new(L("Saha","Site"),x=>x.Name,x=>x.Name),new(L("Bölge","Region"),x=>RegionName(x.RegionId),x=>RegionName(x.RegionId)),new(L("Şube","Branch"),x=>BranchName(x.BranchId),x=>BranchName(x.BranchId)),new(L("Saat dilimi","Time zone"),x=>x.TimeZoneId,x=>x.TimeZoneId),new(L("Aktif","Active"),x=>x.Active,x=>x.Active)]);
+    private void OpenSite(){if(_busy)return;_siteCommand=Guid.NewGuid();_siteRegion=_siteBranch=_siteName=_siteZone=_error="";_siteEditing=true;}
+    private void CloseSite(){if(!_busy){_siteEditing=false;_error="";}}
+    private Task SaveSiteAsync()=>CatalogAction(async()=>{if(!Guid.TryParse(_siteRegion,out var region))throw new InvalidOperationException(L("Saha bölgesi zorunludur.","Site region is required."));await Catalog.CreateSiteAsync(new(_siteCommand,region,Guid.TryParse(_siteBranch,out var branch)?branch:null,_siteName,_siteZone));_siteEditing=false;});
+    private Task SiteStatus(OperationSite row,bool active)=>CatalogAction(()=>Catalog.SetSiteStatusAsync(row.Id,new(row.Revision,active)));
+    private bool _regionEditing;
+    private string _regionId="", _regionCountry="", _regionName="", _regionParent="", _regionZone="UTC";
+    private Guid _regionCommand;
+    private string RegionName(Guid? id)=>_catalog.Regions.FirstOrDefault(x=>x.Id==id)?.Name??"—";
+    private IEnumerable<UiSelect.SelectItem> RegionItems=>new[]{new UiSelect.SelectItem("",L("Bölge seçilmedi","No region selected"))}.Concat(_catalog.Regions.Select(x=>new UiSelect.SelectItem(x.Id.ToString(),$"{x.CountryCode} / {RegionName(x.ParentId)} / {x.Name}")));
+    private IEnumerable<UiSelect.SelectItem> ParentRegionItems=>new[]{new UiSelect.SelectItem("",L("Yok","None"))}.Concat(_catalog.Regions.Where(x=>x.CountryCode==_regionCountry.Trim().ToUpperInvariant()).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Name)));
+    private UiGridSchema<OperationRegion> BuildRegionSchema()=>new(x=>x.Id,[new(L("Ülke","Country"),x=>x.CountryCode,x=>x.CountryCode),new(L("Bölge","Region"),x=>x.Name,x=>x.Name),new(L("Üst bölge","Parent region"),x=>RegionName(x.ParentId),x=>RegionName(x.ParentId)),new(L("Saat dilimi","Time zone"),x=>x.TimeZoneId,x=>x.TimeZoneId)]);
+    private void OpenRegion(){if(_busy)return;_regionCommand=Guid.NewGuid();_regionCountry=_regionName=_regionParent=_error="";_regionZone="UTC";_regionEditing=true;}
+    private void CloseRegion(){if(!_busy){_regionEditing=false;_error="";}}
+    private Task SaveRegionAsync()=>CatalogAction(async()=>{await Catalog.CreateRegionAsync(new(_regionCommand,_regionCountry,_regionName,Guid.TryParse(_regionParent,out var parent)?parent:null,_regionZone));_regionEditing=false;});
+    private string _seasonId="";
+    private IEnumerable<UiSelect.SelectItem> SeasonItems=>new[]{new UiSelect.SelectItem("",L("Dönem seçilmedi","No season selected"))}.Concat(_catalog.Seasons.Where(x=>x.Status!=CampaignSeasonStatus.Closed).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Name)));
+    private List<ComplianceService.EvidenceInfo> _files = [];
+    private CampaignOperationRow? _selected;
+    private bool _editing,_reviewing,_closing,_busy;
+    private string _title="",_kind="Other",_country="",_region="",_start="",_end="",_target="",_capacity="",_evidence="",_reason="",_error="",_message="";
+    private Guid _command;
+    private string KindLabel(CampaignAidKind k) => k switch { CampaignAidKind.Qurbani=>L("Kurban","Sacrifice donation"), CampaignAidKind.WaterWell=>L("Su kuyusu","Water well"), _=>L("Diğer yardım","Other aid") };
+    private string StatusLabel(CampaignOperationStatus s) => s switch { CampaignOperationStatus.Draft=>L("Taslak","Draft"), CampaignOperationStatus.Active=>L("Onaylı","Approved"), _=>L("Kapalı","Closed") };
+    private IEnumerable<UiSelect.SelectItem> Kinds => Enum.GetValues<CampaignAidKind>().Select(k=>new UiSelect.SelectItem(k.ToString(),KindLabel(k)));
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[]{new UiSelect.SelectItem("",L("Belge seçiniz","Select evidence"))}.Concat(_files.Select(f=>new UiSelect.SelectItem(f.Id.ToString(),f.Title)));
+    private UiGridSchema<CampaignOperationRow> BuildSchema()=> new(x=>x.Id,[
+        new(L("Kampanya","Campaign"),x=>x.Title,x=>x.Title),new(L("Tür","Type"),x=>KindLabel(x.AidKind),x=>KindLabel(x.AidKind)),
+        new(L("Konum","Location"),x=>x.Country,x=>$"{x.Country} {x.Region}"),new(L("Dönem","Season"),x=>x.StartUtc,x=>$"{x.StartUtc:yyyy-MM-dd} – {x.EndUtc:yyyy-MM-dd}"),
+        new(L("Hedef","Target"),x=>x.TargetTry,x=>x.TargetTry,true),new(L("Durum","Status"),x=>StatusLabel(x.Status),x=>StatusLabel(x.Status)),new(L("İşlem","Action"),null,null,Action:true)]);
+    protected override async Task OnInitializedAsync(){await TenantInit.ApplyAsync();try{await ReloadAsync();}catch(Exception){_error=L("Kampanya kayıtları yüklenemedi.","Could not load campaigns.");}}
+    private async Task ReloadAsync(){_rows=await Operations.ListAsync();_catalog=await Catalog.ListAsync();_evidenceReviews=await EvidenceReviews.ListAsync();}
+    private void Dismiss(){_editing=_reviewing=false;_error="";}
+    private void New(){_selected=null;_seasonId=_regionId="";_command=Guid.NewGuid();_title=_country=_region=_target=_capacity=_error="";_kind="Other";_start=DateTime.UtcNow.ToString("yyyy-MM-dd");_end=DateTime.UtcNow.AddMonths(1).ToString("yyyy-MM-dd");_editing=true;}
+    private void Edit(CampaignOperationRow row){New();_selected=row;_seasonId=row.SeasonId?.ToString()??"";_regionId=row.RegionId?.ToString()??"";_title=row.Title;_kind=row.AidKind.ToString();_country=row.Country??"";_region=row.Region??"";_start=row.StartUtc.ToString("yyyy-MM-dd");_end=row.EndUtc.ToString("yyyy-MM-dd");_target=row.TargetTry.ToString(CultureInfo.InvariantCulture);_capacity=row.CapacityUnits?.ToString()??"";}
+    private async Task ReviewAsync(CampaignOperationRow row,bool close){try{_files=await Compliance.ListEvidenceAsync();_selected=row;_closing=close;_evidence=_reason=_error="";_reviewing=true;}catch(Exception){_error=L("Belge arşivi açılamadı.","Could not open the evidence archive.");}}
+    private async Task SaveAsync(){
+        if(_busy)return;_busy=true;_error="";
+        try{
+            var input=new CampaignOperationInput(_command,null,_title,Enum.Parse<CampaignAidKind>(_kind),DateTime.SpecifyKind(DateTime.ParseExact(_start,"yyyy-MM-dd",CultureInfo.InvariantCulture),DateTimeKind.Utc),DateTime.SpecifyKind(DateTime.ParseExact(_end,"yyyy-MM-dd",CultureInfo.InvariantCulture),DateTimeKind.Utc),_country,_region,decimal.Parse(_target,CultureInfo.InvariantCulture),string.IsNullOrWhiteSpace(_capacity)?null:int.Parse(_capacity),Guid.TryParse(_seasonId,out var season)?season:null,Guid.TryParse(_regionId,out var region)?region:null);
+            if(_selected is null)await Operations.CreateAsync(input);else await Operations.UpdateAsync(_selected.Id,_selected.Revision,input);
+            Dismiss();_message=L("Kampanya kaydedildi.","Campaign saved.");await ReloadAsync();await Changed.InvokeAsync();
+        }catch(InvalidOperationException ex){_error=English? "The record was rejected. Check the input, permissions and current status.":ex.Message;}catch(Exception){_error=L("Kampanya kaydedilemedi. Bilgileri kontrol ediniz.","Could not save the campaign. Check the information.");}finally{_busy=false;}
+    }
+    private async Task SubmitReviewAsync(){
+        if(_busy||_selected is null)return;_busy=true;_error="";
+        try{var review=new CampaignOperationReview(_selected.Revision,Guid.Parse(_evidence),_reason);if(_closing)await Operations.CloseAsync(_selected.Id,review);else await Operations.ApproveAsync(_selected.Id,review);
+            Dismiss();_message=L("Kampanya durumu güncellendi.","Campaign status updated.");await ReloadAsync();await Changed.InvokeAsync();
+        }catch(InvalidOperationException ex){_error=English? "The record was rejected. Check the input, permissions and current status.":ex.Message;}catch(Exception){_error=L("İşlem tamamlanamadı. Belge ve yetkinizi kontrol ediniz.","Could not complete the action. Check evidence and permissions.");}finally{_busy=false;}
+    }
+}

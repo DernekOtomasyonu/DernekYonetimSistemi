@@ -10,14 +10,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dernek.Business.Services;
 
-public sealed class TelegramService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user, IDataProtectionProvider protection)
+public sealed partial class TelegramService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user, IDataProtectionProvider protection)
 {
     public const int MaxVideoBytes = 50 * 1024 * 1024;
     private readonly IDataProtector _protector = protection.CreateProtector("Dernek.Telegram.BotToken.v1");
     private static readonly HttpClient TelegramHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
     public sealed record SettingsView(bool HasToken, string Username, string MiniAppUrl, string MenuText, bool Enabled, DateTime? VerifiedAtUtc, DateTime? MenuConfiguredAtUtc);
     public sealed record VideoInfo(Guid Id, Guid CrmContactId, string SenderName,string? SenderUsername,string FileName,long Size,string Description,TelegramVideoStatus Status,DateTime CreatedAtUtc);
-    public sealed record TelegramIdentity(long Id,string Name,string? Username);
+    public sealed record TelegramIdentity(long Id,string Name,string? Username,string Locale="tr");
     private async Task<Guid> AdminAsync(CancellationToken ct)
     {
         var id=tenant.TenantId??throw new InvalidOperationException("Dernek seçilmelidir.");
@@ -86,6 +86,7 @@ public sealed class TelegramService(DernekDbContext db, ITenantContext tenant, I
             var username=result.GetProperty("username").GetString()??"";
             if(await db.TelegramSettings.AnyAsync(x=>x.BotId==botId&&x.TenantId!=id,ct))throw new InvalidOperationException("Bu bot başka bir derneğe bağlı.");
             if(s==null){s=new TelegramSettings{TenantId=id,Code=$"TG-{Guid.NewGuid():N}"};db.TelegramSettings.Add(s);}
+            if (s.BotId != botId) { s.WebhookSecretHash = null; s.FieldNotificationsSinceUtc = null; }
             s.ProtectedBotToken=_protector.Protect(token);s.BotId=botId;s.BotUsername=username;s.VerifiedAtUtc=DateTime.UtcNow;s.MenuConfiguredAtUtc=null;
         }
         if(s!.MiniAppUrl!=appUrl||s.MenuText!=menuText)s.MenuConfiguredAtUtc=null;
@@ -124,7 +125,8 @@ public sealed class TelegramService(DernekDbContext db, ITenantContext tenant, I
             var name=string.Join(" ",new[]{"first_name","last_name"}.Select(x=>root.TryGetProperty(x,out var v)?v.GetString():"").Where(x=>!string.IsNullOrWhiteSpace(x)));
             if(name.Length==0)name="Telegram kullanıcısı";
             var username=root.TryGetProperty("username",out var u)?u.GetString():null;
-            return new(uid,name[..Math.Min(name.Length,150)],username is null?null:username[..Math.Min(username.Length,64)]);
+            return new(uid,name[..Math.Min(name.Length,150)],username is null?null:username[..Math.Min(username.Length,64)],
+                root.TryGetProperty("language_code",out var language) && language.GetString()?.StartsWith("en",StringComparison.OrdinalIgnoreCase)==true?"en":"tr");
         }
         catch(Exception e) when(e is FormatException or JsonException or KeyNotFoundException or ArgumentException or InvalidOperationException){throw new UnauthorizedAccessException("Telegram oturumu doğrulanamadı.");}
     }

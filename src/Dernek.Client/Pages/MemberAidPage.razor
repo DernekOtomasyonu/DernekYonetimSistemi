@@ -1,0 +1,62 @@
+@page "/member/aid"
+@attribute [ExcludeFromInteractiveRouting]
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject DonorActivityService Activity
+@inject Microsoft.AspNetCore.Http.IHttpContextAccessor Context
+<main class="page-content">
+    <PageHeader Title="Bağış ve hisse kayıtlarım" Subtitle="Kampanya siparişleriniz, hisse durumlarınız ve yayımlanan belgeleriniz." />
+    @if (_data == null)
+    {
+        @if (AccessResult == "invalid")
+        {
+            <UiAlert IsError="true" Text="Dernek kodu ve erişim kodu doğrulanamadı. Kodun süresi dolmuş veya daha önce kullanılmış olabilir." />
+        }
+        <form method="post" action="/api/v1/donor/access/verify" class="ui-card record-form-section">
+            <input type="hidden" name="@_tokens?.FormFieldName" value="@_tokens?.RequestToken" />
+            <label>Dernek kodu <input name="slug" required /></label>
+            <label>Tek kullanımlık erişim kodu <input name="code" type="password" autocomplete="one-time-code" required maxlength="48" /></label>
+            <button class="ui-btn ui-btn--primary" type="submit">Kayıtlarımı aç</button>
+            <a href="/member/login">Üye hesabıyla giriş</a>
+        </form>
+    }
+    else
+    {
+        @foreach (var order in _data.Orders)
+        {
+            <UiCard Title="@order.Campaign"><p>@order.Code · @UiFormat.Money(order.Total,order.Currency) · @DisplayNames.Of(order.Status)</p>
+                <ul>@foreach (var share in _data.Shares.Where(x=>x.Order==order.Code))
+                { <li>Hisse @share.Unit · @DisplayNames.Of(share.Status)
+                    @foreach (var proof in share.Media) { <a href="@($"/api/v1/donor/me/proofs/{proof}")">Yayımlanan belge</a> }
+                </li> }</ul>
+            </UiCard>
+        }
+        @foreach (var water in _data.Water)
+        {
+            <UiCard Title="@water.Project"><p>@water.OrderCode · @string.Join(" · ", water.ApprovedStages)</p>
+                @foreach (var proof in water.Media) { <a href="@($"/api/v1/donor/me/proofs/{proof}")">Onaylı proje belgesi</a> }
+            </UiCard>
+        }
+        @if (_data.Orders.Count==0) { <p>Kampanya siparişi bulunamadı.</p> }
+        @if (_hasSession)
+        {
+            <form method="post" action="/api/v1/donor/access/logout"><input type="hidden" name="@_tokens?.FormFieldName" value="@_tokens?.RequestToken" /><button type="submit">Bağışçı oturumunu kapat</button></form>
+        }
+    }
+</main>
+@code {
+    [SupplyParameterFromQuery(Name = "access")] public string? AccessResult { get; set; }
+    private Microsoft.AspNetCore.Antiforgery.AntiforgeryTokenSet? _tokens;
+    private DonorActivity? _data;
+    private bool _hasSession;
+    protected override async Task OnInitializedAsync()
+    {
+        var http=Context.HttpContext;
+        if(http==null)return;
+        if (!http.Response.HasStarted) http.Response.Headers.CacheControl="no-store";
+        _tokens = Antiforgery.GetAndStoreTokens(http);
+        var session=http.Request.Cookies["__Host-DernekDonor"];
+        _hasSession=session!=null;
+        try { _data=await Activity.ReadAsync(http.User,session); }
+        catch(UnauthorizedAccessException) { _data=null; }
+    }
+}

@@ -98,6 +98,8 @@ public enum CashflowCategory
     CashAid = 3,
     /// <summary>Operasyon Gideri.</summary>
     OperatingExpense = 4,
+    /// <summary>Bağış iadesi.</summary>
+    DonationRefund = 5,
 }
 public enum FlowDirection
 {
@@ -112,6 +114,7 @@ public enum MovementStatus
     Approved = 0,
     /// <summary>Beklemede.</summary>
     Pending = 1,
+    Cancelled = 2,
 }
 
 public enum ProjectKind
@@ -175,6 +178,7 @@ public enum DonationStatus
     Approved = 0,
     /// <summary>Mutabakat Bekliyor.</summary>
     PendingReconciliation = 1,
+    Cancelled = 2,
 }
 
 public enum QurbaniPeriod

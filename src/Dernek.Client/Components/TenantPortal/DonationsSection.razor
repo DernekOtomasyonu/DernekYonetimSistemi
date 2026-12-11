@@ -5,6 +5,7 @@
     <Actions><UiButton Variant="Primary" Icon="volunteer_activism" OnClick='() => (Actions?.OpenQuickAction("donation") ?? Task.CompletedTask)'>Yeni Bağış</UiButton></Actions>
 </PageHeader>
 <UiAlert Text="@_error" IsError="true" />
+@if(_loaded){<CampaignOrdersSection Changed="ReloadAsync" />}
 <DonationHistoryGrid Items="@_items" />
 <p><a href="/association/modules/official-receipts">Resmî alındı belgesi ilişkilendirme ve tahsilat yetkileri</a></p>
 @code {
@@ -12,6 +13,8 @@
     [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
     private List<Donation> _items = [];
     private string _error = "";
+    private bool _loaded;
 
-    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); _error = ""; try { _items = await FinanceService.ListDonationsAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); _loaded=true; }
+    private async Task ReloadAsync() { _error = ""; try { _items = await FinanceService.ListDonationsAsync(); } catch (Exception ex) { _error = ex.Message; } }
 }

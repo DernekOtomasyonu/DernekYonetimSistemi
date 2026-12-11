@@ -1,29 +1,27 @@
-@* Dijital uye karti: QR benzeri desen kod'dan deterministik uretilir. Uye portali + uye detayi ortak kullanir. *@
+@using QRCoder
 <div class="qr-card">
-    <div class="row">
-        <div style="flex:1;min-width:10rem">
-            <div class="small" style="opacity:.85">DİJİTAL ÜYE KARTI</div>
-            <div style="font-size:1.25rem;font-weight:500;margin:.3rem 0">@Member.FullName</div>
-            <div class="small" style="opacity:.9">@Member.Code · @DisplayNames.Of(Member.MemberType)</div>
-            <div class="small" style="opacity:.9">@Member.Branch</div>
+    <div class="qr-card-heading"><UiIcon Name="badge" /><span>DİJİTAL ÜYE KARTI</span></div>
+    <div class="qr-card-body">
+        <div class="qr-card-identity">
+            <div class="qr-card-name">@Member.FullName</div>
+            <span>@Member.Code · @DisplayNames.Of(Member.MemberType)</span>
+            <span>@Member.Branch</span>
             <div class="mt"><StatusBadge Text="@DisplayNames.Of(Member.DuesStatus)" /></div>
         </div>
-        <div class="qr-grid" aria-label="Üye QR kodu">
-            @foreach (var on in Cells) { <i class="@(on ? "on" : "")"></i> }
-        </div>
+        <div class="qr-card-code"><img src="@CodeImage" alt="Üye referans karekodu" /><small>Üye referansı</small></div>
     </div>
+    <div class="qr-card-foot">Dernek Otomasyonu <span>Üye kimliği</span></div>
 </div>
 
 @code {
     [Parameter] public Member Member { get; set; } = new();
-
-    private IReadOnlyList<bool> Cells
+    private string CodeImage = "";
+    protected override void OnParametersSet()
     {
-        get
-        {
-            var seed = (Member.Code + Member.FullName).Sum(c => (int)c);
-            var rnd = new Random(seed * 31 + 7);
-            return Enumerable.Range(0, 81).Select(_ => rnd.Next(2) == 0).ToList();
-        }
+        // QR yalnız rastgele üye referansı içerir; kimlik doğrulama veya yetki belgesi değildir.
+        using var generator = new QRCodeGenerator();
+        using var data = generator.CreateQrCode($"member:{Member.Id:N}", QRCodeGenerator.ECCLevel.M);
+        using var qr = new PngByteQRCode(data);
+        CodeImage = $"data:image/png;base64,{Convert.ToBase64String(qr.GetGraphic(6))}";
     }
 }
