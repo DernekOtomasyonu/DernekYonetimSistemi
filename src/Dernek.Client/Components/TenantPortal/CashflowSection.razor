@@ -52,14 +52,18 @@
 <RecordFormDialog Visible="@(_approval is not null)" Title="Ödeme Mutabakatı" Icon="account_balance" Class="payment-review-dialog" SaveLabel="Ödemeyi Onayla" FooterNote="Yalnızca gerçekleşen ödemeleri onaylayın." Error="@_error" OnClose="() => _approval = null" OnSave="ConfirmAsync">
     @if (_approval is { } pending)
     {
-        <div class="payment-review-summary">
-            <div class="payment-review-summary-icon"><UiIcon Name="receipt_long" /></div>
+        <div class="payment-review-summary" aria-label="Ödeme işlem özeti">
             <div class="payment-review-summary-details">
-                <span class="payment-review-kicker">Ödeme kaydı · @pending.Code</span>
+                <div class="payment-review-meta">
+                    <span class="payment-review-reference"><UiIcon Name="receipt_long" /> @pending.Code</span>
+                    <StatusBadge Text="@DisplayNames.Of(pending.Status)" />
+                </div>
                 <strong>@pending.Description</strong>
-                <StatusBadge Text="@DisplayNames.Of(pending.Status)" />
             </div>
-            <div class="payment-review-amount"><span>İşlem tutarı</span><strong>@UiFormat.Money(pending.Amount, pending.Currency)</strong></div>
+            <div class="payment-review-amount">
+                <span>Ödeme tutarı</span>
+                <strong>@UiFormat.Money(pending.Amount, pending.Currency)</strong>
+            </div>
         </div>
     }
     <RecordFormSection Title="Ödeme bilgileri" Icon="account_balance" Description="Ödemenin gerçekleştiği finans hesabını ve tarihi seçiniz.">

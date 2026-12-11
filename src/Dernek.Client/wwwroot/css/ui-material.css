@@ -847,21 +847,23 @@ html.ui-dark .record-form-dialog .ui-dialog-head{background:#1565c0}
 
 /* Payment review: clear hierarchy, compact two-column entry, actionable notices. */
 .record-form-dialog.payment-review-dialog{max-width:46rem}
-.payment-review-summary{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;padding:16px;border:1px solid var(--ui-border);border-radius:9px;background:var(--ui-surface2)}
-.payment-review-summary-icon{width:44px;height:44px;border-radius:9px;display:grid;place-items:center;background:var(--ui-primary-light);color:var(--ui-primary)}
-.payment-review-summary-details{display:grid;gap:3px;min-width:0;align-items:start}
-.payment-review-summary-details>strong{font-size:.98rem;line-height:1.35;overflow-wrap:anywhere}
-.payment-review-summary-details>.ui-chip{justify-self:start}
-.payment-review-kicker,.payment-review-amount>span{font-size:.74rem;color:var(--ui-text2);font-weight:500}
-.payment-review-amount{display:grid;gap:3px;text-align:right;white-space:nowrap}
-.payment-review-amount>strong{font-size:1.45rem;line-height:1.25;letter-spacing:-.035em;color:var(--ui-text)}
+.payment-review-summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:20px;padding:14px 18px;border:1px solid var(--ui-border);border-radius:8px;background:var(--ui-surface);box-shadow:var(--ui-shadow1)}
+.payment-review-summary-details{display:grid;gap:8px;min-width:0;align-items:start}
+.payment-review-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0}
+.payment-review-reference{display:inline-flex;align-items:center;gap:5px;color:var(--ui-text2);font-size:.75rem;font-weight:550;white-space:nowrap;font-variant-numeric:tabular-nums}
+.payment-review-reference>.material-symbols-outlined{font-size:1rem;color:var(--ui-primary)}
+.payment-review-meta>.ui-chip{font-size:.7rem;padding:2px 9px;line-height:1.45}
+.payment-review-summary-details>strong{font-size:.95rem;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.payment-review-amount{display:grid;gap:4px;border-left:1px solid var(--ui-divider);padding-left:20px;text-align:right;white-space:nowrap}
+.payment-review-amount>span{font-size:.72rem;color:var(--ui-text2);font-weight:500}
+.payment-review-amount>strong{font-size:1.35rem;font-weight:650;line-height:1.2;letter-spacing:-.02em;color:var(--ui-text);font-variant-numeric:tabular-nums}
 .payment-details-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 .form-inline-notice{display:flex;align-items:center;gap:12px;padding:11px 12px;border:1px solid var(--ui-border);background:var(--ui-primary-light);border-radius:7px;color:var(--ui-text);min-width:0}
 .form-inline-notice>.material-symbols-outlined{color:var(--ui-primary);flex:none}
 .form-inline-notice>div{display:grid;gap:3px;flex:1;min-width:0;font-size:.81rem;line-height:1.45}
 .form-inline-notice>div>span{color:var(--ui-text2);font-size:.76rem}
 .form-inline-notice>.ui-btn{flex:none;background:var(--ui-surface);white-space:nowrap}
-@media(max-width:40rem){.evidence-picker-row{grid-template-columns:minmax(0,1fr);gap:8px}.evidence-picker-row>.ui-btn{justify-self:start;min-height:36px}.payment-review-summary{grid-template-columns:auto minmax(0,1fr);padding:12px;gap:10px}.payment-review-amount{grid-column:2;text-align:left}.payment-review-amount>strong{font-size:1.25rem}.payment-details-grid{grid-template-columns:minmax(0,1fr)}.form-inline-notice{flex-wrap:wrap}.form-inline-notice>.ui-btn{margin-left:32px}.record-form-dialog .ui-dialog-body{padding:14px 12px}.record-form-dialog .ui-dialog-foot{padding:12px;gap:8px}.payment-review-dialog .ui-dialog-foot .ui-btn--primary{flex:1 1 auto}.payment-review-dialog .ui-dialog-foot .ui-btn:not(.ui-btn--primary){flex:0 0 auto}}
+@media(max-width:40rem){.evidence-picker-row{grid-template-columns:minmax(0,1fr);gap:8px}.evidence-picker-row>.ui-btn{justify-self:start;min-height:36px}.payment-review-summary{grid-template-columns:minmax(0,1fr) auto;padding:12px;gap:10px}.payment-review-summary-details{gap:6px}.payment-review-meta{gap:6px}.payment-review-summary-details>strong{font-size:.85rem}.payment-review-amount{padding-left:10px}.payment-review-amount>strong{font-size:1.13rem}.payment-details-grid{grid-template-columns:minmax(0,1fr)}.form-inline-notice{flex-wrap:wrap}.form-inline-notice>.ui-btn{margin-left:32px}.record-form-dialog .ui-dialog-body{padding:14px 12px}.record-form-dialog .ui-dialog-foot{padding:12px;gap:8px}.payment-review-dialog .ui-dialog-foot .ui-btn--primary{flex:1 1 auto}.payment-review-dialog .ui-dialog-foot .ui-btn:not(.ui-btn--primary){flex:0 0 auto}}
 
 /* Select controls retain native keyboard, touch and screen-reader behavior with an authored visual shell. */
 .ui-select-control{position:relative;min-width:0;width:100%}
@@ -890,3 +892,5 @@ html.ui-dark .record-form-dialog .ui-dialog-head{background:#1565c0}
   .ui-select-control:has(select:open) .ui-select-chevron>.material-symbols-outlined{transform:rotate(180deg)}
 }
 @media(prefers-reduced-motion:reduce){.ui-select-control select{transition:none}}
+
+@media(max-width:330px){.payment-review-summary{grid-template-columns:minmax(0,1fr)}.payment-review-amount{border-left:0;border-top:1px solid var(--ui-divider);padding:10px 0 0;text-align:left}}
