@@ -349,3 +349,10 @@ Saha görevlerinde belgeye dayalı karar geçmişi açılabilir. Gizlilik onayı
 - Ürün adı gerilemesi nedeniyle kalan eski demo giriş fallback'i kaldırıldı; güncel kaynak ve dokümanlarda eski marka bulunmuyor. Mevcut veritabanındaki kullanıcı kayıtları değiştirilmedi.
 - Solution derlemesi 0 hata, 28 uyarı. NuGet `--include-transitive --vulnerable` kontrolü web projesi için güvenlik açığı olan paket bildirmedi; test ve tasarım projesi derleme uyarıları takip listesinde kalmaktadır.
 - Faz 18 tam pilot kabulü henüz açık: gerçek cihaz çevrimdışı/medya devamı, kapsamlı yeni modül kabul matrisi, Telegram HTTPS ve sağlayıcı yapılandırmaları, pilot dernek gerçek teslim testi ve üretim yedekleme/geçiş onayı gereklidir.
+
+### Faz 18 · Güvenlik ve başlangıç hataları düzeltmesi
+
+- NuGet tasarım/test bağımlılıklarında uyarı oluşturan kriptografi ve SQLite native paketleri güncellendi; gereksiz Blazor paket referansı ve kullanılmayan seed yardımcı fonksiyonu kaldırıldı. Sekiz projenin transitif paket denetimi artık güvenlik açığı bildirmiyor.
+- Blazor oturum değişiminde eski tenant ve actor bağlamı geçersiz kılınıyor; çözülmekte olan eski oturum yeni bağlamı geri yükleyemiyor. Yeni regresyon testi oturum kapatıldıktan sonra önceki derneğin kayıtlarının okunamadığını doğruluyor. Tarayıcı para birimi seçimi ve yazdırma çağrılarında bağlantı/interop hataları yakalanıyor.
+- Production varsayılanında seed ve otomatik migration kapalı; demo seed açıkça istense dahi Production tarafından reddediliyor. Bağlantı veya migration eksikse başlangıç duruyor. Development varsayılan davranışı korunuyor. EF tasarım zamanı bağlantısı `ConnectionStrings__PostgreSql` ortam değişkenini de destekliyor.
+- İzole PostgreSQL ile üretim başlangıç provasında migration eksikliği ve demo seed reddedildi, migration tamamlandıktan sonra uygulama örnek hesap oluşturmadan HTTP isteği karşıladı. Debug ve Release çözüm derlemesi **0 hata, 0 uyarı**; PostgreSQL ve Chrome dahil **91/91 test başarılı, 0 atlanan**. Şema değişmedi; bu çalışma için oluşturulan geçici veritabanları kaldırıldı. Gerçek pilot/harici sağlayıcı doğrulaması ve production rollout açık kalıyor.

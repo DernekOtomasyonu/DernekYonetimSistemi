@@ -69,13 +69,13 @@ EF Core enumları İngilizce string olarak, parasal değerleri `decimal(18,2)` o
 `src/Dernek.Web/appsettings.json`:
 
 ```json
-"Database": { "AutoMigrate": true, "Seed": true },
+"Database": { "AutoMigrate": false, "Seed": false },
 "ConnectionStrings": {
   "PostgreSql": "Host=localhost;Port=5432;Database=dernek;Username=postgres"
 }
 ```
 
-Canlı bağlantı bilgileri ortam değişkeni `ConnectionStrings__PostgreSql` ile yapılandırılabilir.
+Development ortamında otomatik migration ve örnek veri varsayılan olarak açıktır. Production ortamında bunlar varsayılan olarak kapalıdır; demo veri yükleme kabul edilmez. Üretim uygulaması veritabanı bağlantısı veya migration zinciri eksikse başlamaz. Canlı bağlantı bilgileri ortam değişkeni `ConnectionStrings__PostgreSql` ile yapılandırılabilir; EF komutları da aynı ayarı okur (`DERNEK_PG_CONNECTION` önceliklidir).
 Migration uygulamak veya üretmek için:
 
 ```bash

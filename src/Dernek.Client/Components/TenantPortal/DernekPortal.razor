@@ -232,7 +232,9 @@
 
     private async Task SetCurrencyAsync(CurrencyCode currency)
     {
-        await JS.InvokeVoidAsync("dernekUi.setCurrency", currency.ToString());
+        try { await JS.InvokeVoidAsync("dernekUi.setCurrency", currency.ToString()); }
+        catch (JSException) { return; }
+        catch (InvalidOperationException) { return; }
         _currency = currency;
         await InvokeAsync(StateHasChanged);
     }

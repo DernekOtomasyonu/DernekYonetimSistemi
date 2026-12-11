@@ -39,7 +39,6 @@ public static class DernekDbSeeder
         decimal D(JsonElement e, string p) => e.TryGetProperty(p, out var v) ? v.GetDecimal() : 0;
         int I(JsonElement e, string p) => e.TryGetProperty(p, out var v) ? v.GetInt32() : 0;
         bool B(JsonElement e, string p) => e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.True;
-        bool? BN(JsonElement e, string p) => e.TryGetProperty(p, out var v) ? v.ValueKind == JsonValueKind.True ? true : v.ValueKind == JsonValueKind.False ? false : null : null;
         DateTime Dt(JsonElement e, string p) => DateTime.TryParse(S(e, p), out var d) ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : DateTime.UtcNow;
         DateTime? DtN(JsonElement e, string p) => string.IsNullOrWhiteSpace(S(e, p)) ? null : Dt(e, p);
         T En<T>(JsonElement e, string p) where T : struct, Enum => DisplayNames.Parse<T>(S(e, p));

@@ -77,15 +77,25 @@ builder.Services.AddHostedService<FieldNotificationWorker>();
 builder.Services.AddHostedService<FieldMediaWorker>();
 var app = builder.Build();
 
-// Otomatik migration + seed (dev kolayligi; production'da kapatilabilir)
+// Development may initialize a disposable database. Production must never seed demo accounts.
 try
 {
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
-    if (builder.Configuration.GetValue<bool>("Database:AutoMigrate", true))
+    var development = app.Environment.IsDevelopment();
+    var seed = builder.Configuration.GetValue<bool>("Database:Seed", development);
+    if (seed && !development)
+        throw new InvalidOperationException("Demo verisi yalnız Development ortamında yüklenebilir.");
+    if (builder.Configuration.GetValue<bool>("Database:AutoMigrate", development))
         await db.Database.MigrateAsync();
-    if (builder.Configuration.GetValue<bool>("Database:Seed", true))
-        await DernekDbSeeder.SeedIfEmptyAsync(db);
+    else if (!development)
+    {
+        if (!await db.Database.CanConnectAsync())
+            throw new InvalidOperationException("PostgreSQL veritabanına bağlanılamadı.");
+        if ((await db.Database.GetPendingMigrationsAsync()).Any())
+            throw new InvalidOperationException("PostgreSQL migration işlemleri tamamlanmadan uygulama başlatılamaz.");
+    }
+    if (seed) await DernekDbSeeder.SeedIfEmptyAsync(db);
     var bootstrapToken = builder.Configuration["Telegram:BootstrapToken"];
     if (!string.IsNullOrWhiteSpace(bootstrapToken))
     {
@@ -94,7 +104,7 @@ try
         catch (Exception) { app.Logger.LogWarning("Telegram ilk kurulum tamamlanamadı; bot ayarlarını kontrol ediniz."); }
     }
 }
-catch (Exception ex)
+catch (Exception ex) when (app.Environment.IsDevelopment())
 {
     app.Logger.LogWarning(ex, "Veritabani hazirligi atlandi (provider/baglanti kontrol edin).");
 }

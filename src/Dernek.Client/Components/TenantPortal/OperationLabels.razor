@@ -80,7 +80,9 @@
     }
     private Task Print() => Run(async () => {
         await Labels.PrintAsync(_label!.Id);
-        await JS.InvokeVoidAsync("print");
+        try { await JS.InvokeVoidAsync("print"); }
+        catch (JSException) { _error = L("Tarayıcı yazdırma işlemini başlatamadı.", "The browser could not start printing."); }
+        catch (InvalidOperationException) { _error = L("Yazdırma şu anda kullanılamıyor.", "Printing is currently unavailable."); }
     });
     private Task Resolve() => Run(async () => { _resolved = null; _resolved = await Labels.ResolveAsync(new(_scan.Trim())); });
     private Task Revoke() => Run(async () => {

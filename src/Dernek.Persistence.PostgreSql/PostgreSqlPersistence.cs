@@ -29,6 +29,7 @@ public sealed class DernekDbContextDesignTimeFactory : IDesignTimeDbContextFacto
     public DernekDbContext CreateDbContext(string[] args)
     {
         var conn = Environment.GetEnvironmentVariable("DERNEK_PG_CONNECTION")
+            ?? Environment.GetEnvironmentVariable("ConnectionStrings__PostgreSql")
             ?? "Host=localhost;Port=5432;Database=dernek;Username=postgres";
         var options = new DbContextOptionsBuilder<DernekDbContext>()
             .UseNpgsql(conn, npg => npg.MigrationsAssembly(PostgreSqlPersistence.MigrationsAssemblyName))

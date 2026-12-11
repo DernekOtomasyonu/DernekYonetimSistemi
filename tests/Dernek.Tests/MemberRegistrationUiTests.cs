@@ -799,7 +799,12 @@ public sealed class MemberRegistrationUiTests
             Arguments = args;
             return ValueTask.FromResult(default(TValue)!);
         }
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
+        {
+            Identifier = identifier;
+            Arguments = args;
+            return ValueTask.FromResult(default(TValue)!);
+        }
     }
 
     private sealed class TestNavigation : NavigationManager
@@ -808,9 +813,39 @@ public sealed class MemberRegistrationUiTests
         protected override void NavigateToCore(string uri, bool forceLoad) => throw new NotSupportedException();
     }
 
+    [Fact]
+    public async Task ChangedAuthenticationClearsStaleTenantAndActor()
+    {
+        using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var tenant = new TenantContext();
+        var actor = new CurrentUserContext();
+        await using var db = new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseSqlite(connection).Options, tenant);
+        await db.Database.EnsureCreatedAsync();
+        var organization = new Tenant { Code = "AUTH", Slug = "auth" };
+        var userId = Guid.NewGuid();
+        db.Add(organization);
+        db.Add(new Donor { TenantId = organization.Id, Code = "DONOR", Name = "Test donor" });
+        await db.SaveChangesAsync();
+        var auth = new TestAuth(organization.Id, userId);
+        using var initializer = new TenantContextInitializer(auth, tenant, actor, new AuthService(db), new TestNavigation());
+        Assert.NotNull(await initializer.ApplyAsync());
+        Assert.Equal(organization.Id, tenant.TenantId);
+        Assert.Equal(userId, actor.UserId);
+        Assert.Single(await db.Donors.ToListAsync());
+        auth.SignOut();
+        Assert.Equal(Guid.Empty, tenant.TenantId);
+        Assert.Null(actor.UserId);
+        Assert.Empty(await db.Donors.AsNoTracking().ToListAsync());
+        Assert.Null(await initializer.ApplyAsync());
+    }
+
     private sealed class TestAuth(Guid tenantId, Guid? userId = null) : AuthenticationStateProvider
     {
+        private bool _signedOut;
+        public void SignOut() { _signedOut = true; NotifyAuthenticationStateChanged(Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity())))); }
         public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
+            _signedOut ? Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity()))) :
             Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim(ClaimTypes.Name, "Test Admin"), new Claim(ClaimTypes.Role, AppRoles.TenantAdmin),
                  new Claim(AppClaims.TenantId, tenantId.ToString()), new Claim(ClaimTypes.NameIdentifier, userId?.ToString() ?? "")], "test"))));

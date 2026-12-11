@@ -13,18 +13,40 @@ public sealed record PortalUserInfo(string Name, string? Email, string Role, Gui
 /// Claim'lerden TenantContext + CurrentUserContext'i doldurur. Çözümleme sırası:
 /// impersonation claim &gt; tenant claim &gt; subdomain ({slug}.host). PortalShell ve sayfalar bunu çağırır (DRY).
 /// </summary>
-public sealed class TenantContextInitializer
+public sealed class TenantContextInitializer : IDisposable
 {
     private readonly AuthenticationStateProvider _authState;
     private readonly ITenantContext _tenant;
     private readonly ICurrentUserContext _currentUser;
     private readonly IAuthService _authService;
     private readonly NavigationManager _nav;
+    private readonly object _stateLock = new();
+    private int _stateVersion;
 
     public TenantContextInitializer(AuthenticationStateProvider authState, ITenantContext tenant, ICurrentUserContext currentUser, IAuthService authService, NavigationManager nav)
     {
         _authState = authState; _tenant = tenant; _currentUser = currentUser; _authService = authService; _nav = nav;
+        _authState.AuthenticationStateChanged += OnAuthenticationStateChanged;
     }
+
+    private void OnAuthenticationStateChanged(Task<AuthenticationState> _)
+    {
+        lock (_stateLock)
+        {
+            _stateVersion++;
+            ResetIdentity();
+        }
+    }
+
+    // Null tenant is reserved for intentional unscoped system queries. Until a new
+    // authenticated identity is resolved, an empty ID prevents stale or global access.
+    private void ResetIdentity()
+    {
+        _tenant.Set(Guid.Empty, null, null);
+        _currentUser.Set("Kullanıcı", null, null);
+    }
+
+    public void Dispose() => _authState.AuthenticationStateChanged -= OnAuthenticationStateChanged;
 
     public static string? SubdomainSlug(string? host)
     {
@@ -37,9 +59,15 @@ public sealed class TenantContextInitializer
 
     public async Task<PortalUserInfo?> ApplyAsync(CancellationToken ct = default)
     {
+        int version;
+        lock (_stateLock) version = _stateVersion;
         var state = await _authState.GetAuthenticationStateAsync();
         var user = state.User;
-        if (user.Identity?.IsAuthenticated != true) return null;
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            lock (_stateLock) { if (version == _stateVersion) ResetIdentity(); }
+            return null;
+        }
 
         var name = user.Identity.Name ?? user.FindFirstValue(ClaimTypes.Email) ?? "Kullanıcı";
         var email = user.FindFirstValue(ClaimTypes.Email);
@@ -64,8 +92,13 @@ public sealed class TenantContextInitializer
             }
         }
 
-        _tenant.Set(tenantId, slug, tenantName, isPlatform);
-        _currentUser.Set(name, email, userId);
+        lock (_stateLock)
+        {
+            if (version != _stateVersion) return null;
+            if (tenantId is null && !isPlatform) { ResetIdentity(); return null; }
+            _tenant.Set(tenantId, slug, tenantName, isPlatform);
+            _currentUser.Set(name, email, userId);
+        }
         Guid? memberId = Guid.TryParse(user.FindFirstValue(AppClaims.MemberId), out var mid) ? mid : null;
         return new PortalUserInfo(name, email, role, userId, tenantId, impRaw is not null, memberId);
     }
