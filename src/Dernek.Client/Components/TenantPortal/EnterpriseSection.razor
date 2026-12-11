@@ -12,7 +12,7 @@
     <div class="record-form-grid">
         <UiTextField Label="Başlangıç tarihi" Type="date" @bind-Value="_periodStart" />
         <UiTextField Label="Bitiş tarihi" Type="date" @bind-Value="_periodEnd" />
-        <UiSwitch Label="Eski doğrulanmamış kayıtları ayrıca göster" @bind-Value="_includeLegacy" />
+        <UiSwitch Label="Fiş bağlantısı olmayan kayıtları ayrıca göster" @bind-Value="_includeLegacy" />
     </div>
     <div class="kpi-grid">
         <KpiCard Title="Dönem Borç Toplamı" Icon="payments" Value="@UiFormat.MoneyTry(VerifiedLedger.Sum(x => x.DebitTry))" />
@@ -31,7 +31,7 @@
             <td>@DisplayNames.Of(l.FundType)</td>
             <td class="num">@UiFormat.MoneyTry(l.DebitTry)</td>
             <td class="num">@UiFormat.MoneyTry(l.CreditTry)</td>
-            <td><StatusBadge Text="@(l.CashflowEntryId.HasValue ? "Dahili fiş" : "Eski kayıt")" /></td>
+            <td><StatusBadge Text="@(l.CashflowEntryId.HasValue ? "Dahili fiş" : "Fiş bağlantısı yok")" /></td>
         </RowTemplate>
     </UiGrid>
 }

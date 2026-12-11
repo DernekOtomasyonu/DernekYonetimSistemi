@@ -12,7 +12,6 @@ public sealed record ReservationRow(Guid Id,string Product,int Units,DateTime Ex
 public sealed record ShareReservationData(Guid OrderRevision,CampaignOrderStatus OrderStatus,int? CampaignCapacity,List<ReservationRow> Reservations);
 public sealed record ShareRegistryRow(Guid Id,string Code,Guid OrderId,string OrderCode,string Product,int UnitNumber,CampaignShareStatus Status,bool ValidProxy,DateTime? ReservationExpiresUtc,bool ExpiredByClock);
 public sealed record ShareHistoryRow(Guid Id,DateTime OccurredAtUtc,CampaignShareStatus? PreviousStatus,CampaignShareStatus NewStatus,string Reason);
-public sealed record LegacyReviewSummary(int HistoricalRecords,int RecordsWithDonationIdentity,int UnresolvedRecords);
 
 public sealed class ShareReservationService(DernekDbContext db,ITenantContext tenant,ICurrentUserContext user)
 {
@@ -132,13 +131,5 @@ public sealed class ShareReservationService(DernekDbContext db,ITenantContext te
         var(id,_)=await ScopeAsync(ct);if(!await db.CampaignShares.AnyAsync(x=>x.TenantId==id&&x.Id==shareId,ct))throw new KeyNotFoundException();
         return await db.CampaignShareEvents.AsNoTracking().Where(x=>x.TenantId==id&&x.ShareId==shareId).OrderBy(x=>x.CreatedAtUtc)
             .Select(x=>new ShareHistoryRow(x.Id,x.CreatedAtUtc,x.PreviousStatus,x.NewStatus,x.Reason)).ToListAsync(ct);
-    }
-    public async Task<LegacyReviewSummary> LegacyAsync(CancellationToken ct=default)
-    {
-        var(id,_)=await ScopeAsync(ct);
-        var count=await db.QurbaniRecords.CountAsync(x=>x.TenantId==id,ct);
-        var known=await db.QurbaniRecords.CountAsync(x=>x.TenantId==id&&db.Donations.Any(d=>d.TenantId==id&&d.QurbaniRecordId==x.Id&&d.DonorId.HasValue),ct);
-        // No automatic linkage: even an existing ERP identity is not proof of a matching new share.
-        return new(count,known,count);
     }
 }

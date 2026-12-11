@@ -30,6 +30,5 @@ internal static class CampaignOrderEndpoints
         var shares=CampaignOperationEndpoints.MapTenantApi(app,"/api/v1/shares");
         shares.MapGet("",async(Guid? orderId,int? offset,int? limit,ShareReservationService service,CancellationToken ct)=>Results.Ok(await service.ListAsync(orderId,offset??0,limit??100,ct)));
         shares.MapGet("/{id:guid}/history",async(Guid id,ShareReservationService service,CancellationToken ct)=>Results.Ok(await service.HistoryAsync(id,ct)));
-        shares.MapGet("/legacy-review",async(ShareReservationService service,CancellationToken ct)=>Results.Ok(await service.LegacyAsync(ct)));
     }
 }

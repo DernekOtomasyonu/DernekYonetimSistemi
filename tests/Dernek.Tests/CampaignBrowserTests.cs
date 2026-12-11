@@ -1,3 +1,8 @@
+using Dernek.Common.Enums;
+using Dernek.Data.Persistence;
+using Dernek.Data.Tenancy;
+using Dernek.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
 
 namespace Dernek.Tests;
@@ -46,6 +51,50 @@ public sealed class CampaignBrowserTests
         // Grid overflow stays inside its own scroll container rather than widening the viewport.
         var dimensions = await page.EvaluateAsync<int[]>("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]");
         Assert.True(dimensions[0] <= dimensions[1] + 1, $"Horizontal page overflow: {dimensions[0]} > {dimensions[1]}");
+    }
+
+    [LocalBrowserFact]
+    public async Task OverviewDuesOpensPaymentFormAndPageTitlesAreVisible()
+    {
+        var url = new Uri(Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_URL")!);
+        Assert.True(url.IsLoopback && url.Scheme == "http");
+        var database = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_DB");
+        Assert.False(string.IsNullOrWhiteSpace(database));
+        var tenantContext = new TenantContext();
+        await using var db = new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseNpgsql(database!).Options, tenantContext);
+        Assert.StartsWith("dernek_codex_test_", db.Database.GetDbConnection().Database, StringComparison.OrdinalIgnoreCase);
+        var tenant = await db.Tenants.SingleAsync(x => x.Slug == "dernekotomasyonu");
+        var user = await db.Users.SingleAsync(x => x.TenantId == tenant.Id && x.Role == UserRole.TenantAdmin && x.Email == "kerem.basar@dernekotomasyonu.org.tr");
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var member = new Member { TenantId = tenant.Id, Code = $"DUE-{suffix}", FullName = $"Test aidat {suffix}", JoinedDate = DateTime.UtcNow, AnnualDuesAmount = 1200, Currency = CurrencyCode.TRY, DuesStatus = DuesStatus.Overdue, MembershipStatus = MembershipStatus.Active };
+        var account = new FinanceAccount { TenantId = tenant.Id, Code = $"ACC-{suffix}", Name = $"Test kasa {suffix}", Currency = CurrencyCode.TRY, Kind = FinanceAccountKind.Cash };
+        var evidence = new EvidenceDocument { TenantId = tenant.Id, Code = $"DOC-{suffix}", Title = $"Test ödeme belgesi {suffix}", UploadedByUserId = user.Id };
+        db.AddRange(member, account, evidence);
+        await db.SaveChangesAsync();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_EXECUTABLE") });
+        await using var context = await browser.NewContextAsync(new() { Locale = "tr-TR", ViewportSize = new() { Width = 1280, Height = 800 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(url, "/association/login").AbsoluteUri);
+        await Assertions.Expect(page).ToHaveTitleAsync("Dernek Yönetimi Girişi | DernekOtomasyonu");
+        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.WaitForURLAsync("**/association");
+        await Assertions.Expect(page).ToHaveTitleAsync("Genel Bakış | DernekOtomasyonu");
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Genel Bakış", Exact = true })).ToBeVisibleAsync();
+        var row = page.Locator(".listrow").Filter(new() { HasText = member.FullName });
+        await Assertions.Expect(row).ToBeVisibleAsync();
+        await row.GetByRole(AriaRole.Button, new() { Name = "Tahsil Et", Exact = true }).ClickAsync();
+        await page.WaitForURLAsync("**/dues-cashflow?payment=*");
+        await Assertions.Expect(page).ToHaveTitleAsync("Aidat & Nakit Akışı | DernekOtomasyonu");
+        await Assertions.Expect(page.GetByText("Ödeme Mutabakatı", new() { Exact = true })).ToBeVisibleAsync();
+        await page.GetByLabel("Finans hesabı", new() { Exact = true }).SelectOptionAsync(account.Id.ToString());
+        await page.GetByLabel("Arşivdeki ödeme belgesi", new() { Exact = true }).SelectOptionAsync(evidence.Id.ToString());
+        await page.GetByLabel("Dekont / işlem referansı", new() { Exact = true }).FillAsync($"TEST-{suffix}");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Doğrulanmış Ödemeyi Onayla", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByText("Ödeme mutabakatı kaydedildi.", new() { Exact = true })).ToBeVisibleAsync();
+        db.ChangeTracker.Clear();
+        Assert.Equal(DuesStatus.Paid, (await db.Members.SingleAsync(x => x.Id == member.Id)).DuesStatus);
+        Assert.Single(await db.CashflowEntries.Where(x => x.MemberId == member.Id && x.Category == CashflowCategory.DuesIncome && x.Status == MovementStatus.Approved).ToListAsync());
     }
 
     [LocalBrowserFact]

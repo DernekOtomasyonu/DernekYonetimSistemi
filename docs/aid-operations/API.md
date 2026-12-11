@@ -353,7 +353,7 @@ Taban `/api/v1/orders`; yönetici cookie, tenant/Finance scope, request-token ve
 - GET /api/v1/orders/{id}/reservations: order revision, tanımlı kampanya kapasitesi, geçmiş ve clock-expiry durumu.
 - POST /api/v1/orders/{id}/reservations: {commandId,revision,ttlMinutes} → 204. 5–1440 dakika, ürün ve kampanya kapasitesi, aktif fiyat snapshot, hazır birimler ve ortak concurrency. Süre gerçek kampanya/fiyat bitişine kadar kısaltılabilir.
 - POST /api/v1/orders/{id}/reservations/release veya /expire: {revision,reason} → 204; hesaplanan expiry olmadan expire reddedilir.
-- GET /api/v1/shares?orderId=&offset=&limit=: minimal tenant sicili, state, valid proxy ve reservation expiry/clock flag; GET /{id}/history: append-only durum olayları. GET /legacy-review: toplam/eski ERP donor bağlantısı bilinen/eşleştirmesi unresolved sayıları.
+- GET /api/v1/shares?orderId=&offset=&limit=: minimal tenant sicili, state, valid proxy ve reservation expiry/clock flag; GET /{id}/history: append-only durum olayları.
 - Bu faz rezervasyon ve sicil kaydıdır; kurban tahsilat/eligible aktivasyonu Faz 6'nın fiyat ve kural kapısı olmadan açık değildir.
 
 ### Faz 6 — Fiyat ve kural sürümleri

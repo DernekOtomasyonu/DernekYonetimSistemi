@@ -2,7 +2,6 @@
 @inject IFinanceService FinanceService
 @inject TenantContextInitializer TenantInit
 @inject CampaignAnimalService AnimalRegistry
-@inject ShareReservationService Reservations
 
 <PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Kurban Organizasyonu" Subtitle="Bayram/Yıl içi kurban dönemleri, Vacip/Adak/Akika ve video/görsel gönderimi.">
     <Actions><UiButton Variant="Primary" Icon="pets" OnClick='() => (Actions?.OpenQuickAction("kurban") ?? Task.CompletedTask)'>Yeni Kurban Kaydı</UiButton></Actions>
@@ -20,10 +19,6 @@
     }
 }
 <CampaignAnimalRegistry @ref="_registry" />
-@if(_legacy is {} legacy)
-{
-    <UiCard Title="Eski kayıt incelemesi" Icon="history"><p>@legacy.HistoricalRecords eski kayıt, @legacy.RecordsWithDonationIdentity bağışçı kimliği bağlantılı, @legacy.UnresolvedRecords yeni birim eşleştirmesi için inceleme bekliyor. Eski kayıtlar otomatik olarak yeni hisse veya tahsilat sayılmaz.</p></UiCard>
-}
 <div class="kpi-grid">
     <KpiCard Title="Toplam Hisse" Icon="pets" Value="@_records.Sum(r => r.Shares).ToString()" Subtitle="@($"{_records.Select(r => r.Country).Distinct().Count()} ülke")" />
     <KpiCard Title="Medya Gönderilen" Icon="send" Value="@_records.Count(r => r.MediaStatus == MediaStatus.Sent).ToString()" Subtitle="@($"Bekleyen: {_records.Count(r => r.MediaStatus != MediaStatus.Sent)}")" AccentClass="green" />
@@ -65,7 +60,6 @@
         catch (UnauthorizedAccessException) { _error = "Sicile erişim yetkiniz yok."; }
         catch (Exception) { _error = "Sicil kampanyaları yüklenemedi."; }
     }
-    private LegacyReviewSummary? _legacy;
     private List<QurbaniRecord> _records = [];
     private Dictionary<Guid, Donation> _donations = [];
     private Donation? _receipt;
@@ -81,7 +75,6 @@
         _error = "";
         try { _records = await AidService.ListQurbaniAsync(); _donations = (await FinanceService.ListDonationsAsync()).Where(d => d.QurbaniRecordId.HasValue).GroupBy(d => d.QurbaniRecordId!.Value).ToDictionary(g => g.Key, g => g.First()); }
         catch (Exception ex) { _error = ex.Message; }
-        try{_legacy=await Reservations.LegacyAsync();}catch(UnauthorizedAccessException){_legacy=null;}
     }
 
     private async Task SendMediaAsync(Guid id) { try { await AidService.SendQurbaniMediaAsync(id); await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }

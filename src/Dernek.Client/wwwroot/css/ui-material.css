@@ -234,7 +234,7 @@ html.ui-dark .ui-switch-track{background:#626c79}
 /* ---------- Page header / misc ---------- */
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;margin-bottom:1.25rem;flex-wrap:wrap}
 .page-head .eyebrow{color:var(--ui-primary);font-size:.8rem;font-weight:500;text-transform:uppercase;letter-spacing:.08em}
-.page-head h1{font-size:1.85rem;line-height:1.25;font-weight:750;margin:.25rem 0 .3rem}
+.page-head h1{color:var(--ui-text);visibility:visible;font-size:1.85rem;line-height:1.25;font-weight:750;margin:.25rem 0 .3rem}
 .page-head .sub{color:var(--ui-text2);max-width:44rem}
 .ui-alert{border-radius:var(--ui-control-radius);padding:.8rem 1rem;margin-bottom:1rem;font-size:.92rem;display:flex;gap:.6rem;align-items:flex-start}
 .ui-alert--err{background:#ffebee;color:#b71c1c}.ui-alert--ok{background:#e8f5e9;color:#2e7d32}

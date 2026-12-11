@@ -25,7 +25,7 @@ public interface IMemberService
     Task DecideApplicationAsync(Guid memberId, bool accept, string decisionNo, DateTime decisionDate, Guid documentId, string reason, CancellationToken ct = default);
     Task TerminateMembershipAsync(Guid memberId, DateTime ended, string reason, Guid documentId, CancellationToken ct = default);
     Task RecordMembershipNoticeAsync(Guid memberId, DateTime date, Guid documentId, CancellationToken ct = default);
-    Task CollectDuesAsync(Guid memberId, CancellationToken ct = default);
+    Task<Guid?> CollectDuesAsync(Guid memberId, CancellationToken ct = default);
     Task UpdateProfileAsync(Guid memberId, string phone, string email, string city, string district, string address, string profession, bool kvkk, bool digital, CancellationToken ct = default);
 }
 
@@ -389,25 +389,29 @@ public sealed class MemberService : IMemberService
         await _db.SaveChangesAsync(ct);
     }
 
-    public async Task CollectDuesAsync(Guid memberId, CancellationToken ct = default)
+    public async Task<Guid?> CollectDuesAsync(Guid memberId, CancellationToken ct = default)
     {
         await PermissionPolicy.EnsureConfiguredAsync(_db,_tenant.TenantId,_user.UserId,PermissionArea.Membership,ct);
         var db = _db;
         var tenantId = _tenant.TenantId ?? throw new InvalidOperationException("Dernek seçilmelidir.");
         var member = await db.Members.FirstOrDefaultAsync(m => m.Id == memberId && m.TenantId == tenantId, ct);
-        if (member is null || member.DuesStatus == DuesStatus.Paid) return;
+        if (member is null) throw new KeyNotFoundException("Üye bulunamadı.");
+        if (member.DuesStatus == DuesStatus.Paid) return null;
         if (member.MembershipStatus != MembershipStatus.Active) throw new InvalidOperationException("Üyelik aktif değil.");
         if (member.AnnualDuesAmount <= 0) throw new InvalidOperationException("Pozitif aidat tutarı bulunamadı.");
-        if (await db.CashflowEntries.AnyAsync(c => c.TenantId == tenantId && c.MemberId == memberId && c.Status == MovementStatus.Pending, ct)) return;
+        var pending = await db.CashflowEntries.AsNoTracking().Where(c => c.TenantId == tenantId && c.MemberId == memberId && c.Category == CashflowCategory.DuesIncome && c.Direction == FlowDirection.In && c.Status == MovementStatus.Pending).Select(c => (Guid?)c.Id).FirstOrDefaultAsync(ct);
+        if (pending.HasValue) return pending;
         var today = DateTime.UtcNow.Date;
-        db.CashflowEntries.Add(new CashflowEntry
+        var request = new CashflowEntry
         {
             Code = await CodeHelper.NextAsync(db.CashflowEntries, "NKT", 509, ct), Date = today,
             MemberId = memberId, Description = $"{member.FullName} Aidat Talebi", Category = CashflowCategory.DuesIncome, Direction = FlowDirection.In,
             Amount = member.AnnualDuesAmount, Currency = member.Currency, Branch = member.Branch, Status = MovementStatus.Pending
-        });
+        };
+        db.CashflowEntries.Add(request);
         AuditHelper.Append(db, _tenant, _user, $"{member.FullName} yıllık aidat talebi kaydedildi", "Üye & Aidat");
         await db.SaveChangesAsync(ct);
+        return request.Id;
     }
 
     public async Task UpdateProfileAsync(Guid memberId, string phone, string email, string city, string district, string address, string profession, bool kvkk, bool digital, CancellationToken ct = default)

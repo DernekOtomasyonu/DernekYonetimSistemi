@@ -2,6 +2,8 @@
 @attribute [Authorize(Roles = "TenantAdmin,PlatformAdmin")]
 @inject NavigationManager Nav
 
+<PageTitle>@($"{ModuleCatalog.ById(Slug).Label} | DernekOtomasyonu")</PageTitle>
+
 @if (SettingsCatalog.FromLegacyModule(Slug) is null)
 {
     <DernekPortal Slug="@Slug" />

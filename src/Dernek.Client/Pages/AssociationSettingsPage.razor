@@ -2,6 +2,7 @@
 @page "/association/settings/{Section}"
 @attribute [Authorize(Roles = "TenantAdmin,PlatformAdmin")]
 
+<PageTitle>@($"{SettingsCatalog.Find(Section)?.Title ?? "Ayarlar"} | DernekOtomasyonu")</PageTitle>
 <DernekPortal Slug="settings" SettingsPage="@(Section ?? "")" />
 
 @code {

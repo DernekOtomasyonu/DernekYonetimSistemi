@@ -1,5 +1,6 @@
 @using Microsoft.Extensions.Logging
 @inject IFinanceService FinanceService
+@inject NavigationManager Nav
 @inject IMemberService MemberService
 @inject IAidService AidService
 @inject IAutomationService AutomationService
@@ -69,7 +70,7 @@ else
                 <Avatar Name="@m.FullName" />
                 <div style="flex:1;min-width:0"><div style="font-weight:500">@m.FullName</div><div class="small muted">@m.Branch · @UiFormat.Money(m.AnnualDuesAmount, m.Currency)</div></div>
                 <StatusBadge Text="@DisplayNames.Of(m.DuesStatus)" />
-                <UiButton Variant="Tonal" Small="true" Disabled="@_busy" OnClick="() => CollectAsync(m.Id)">Tahsil Et</UiButton>
+                <UiButton Variant="Tonal" Small="true" Disabled="@_busy" OnClick="() => CollectAsync(m.Id)">@(_pendingCashflow.Any(c => c.MemberId == m.Id && c.Category == CashflowCategory.DuesIncome) ? "Tahsilatı Tamamla" : "Tahsil Et")</UiButton>
             </div>
         }
         @if (_overdue.Count == 0) { <div class="overview-empty"><UiIcon Name="check_circle" /> Geciken aidat yok</div> }
@@ -135,7 +136,21 @@ else
         finally { _loading = false; }
     }
 
-    private Task CollectAsync(Guid id) => ExecuteAsync(() => MemberService.CollectDuesAsync(id), "Aidat tahsil edildi.");
+    private async Task CollectAsync(Guid id)
+    {
+        if (_busy || _loading) return;
+        _busy = true;
+        _error = _message = "";
+        try
+        {
+            var requestId = await MemberService.CollectDuesAsync(id);
+            if (requestId is Guid paymentId)
+                Nav.NavigateTo($"{AppRoutes.AssociationModulePath("dues-cashflow")}?payment={paymentId:D}");
+            else { _message = "Bu üyenin aidatı zaten tahsil edilmiş."; await ReloadAsync(); }
+        }
+        catch (Exception ex) { Logger.LogError(ex, "Aidat talebi açılamadı."); _error = "Aidat talebi açılamadı. Üyelik ve aidat tutarını kontrol ediniz."; }
+        finally { _busy = false; }
+    }
     private Task ToggleAutomationAsync(Guid id) => ExecuteAsync(() => AutomationService.ToggleAsync(id));
     private Task RunAutomationAsync(Guid id) => ExecuteAsync(() => AutomationService.RunAsync(id), "Otomasyon çalıştırıldı.");
 

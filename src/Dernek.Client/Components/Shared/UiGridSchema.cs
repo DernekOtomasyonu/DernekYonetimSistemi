@@ -98,7 +98,7 @@ public static class GridSchemas
     public static UiGridSchema<LedgerEntry> Ledger { get; } = Entity(
         Col<LedgerEntry>("Fiş", x => x.VoucherNo), Col<LedgerEntry>("Tarih", x => x.Date, x => Date(x.Date)),
         Col<LedgerEntry>("Hesap", x => x.AccountCode, x => $"{x.AccountCode} · {x.AccountName}"), Col<LedgerEntry>("Fon", x => Label(x.FundType)),
-        Num<LedgerEntry>("Borç", x => x.DebitTry), Num<LedgerEntry>("Alacak", x => x.CreditTry), Col<LedgerEntry>("İnceleme", x => x.CashflowEntryId.HasValue ? "Dahili fiş" : "Eski kayıt"));
+        Num<LedgerEntry>("Borç", x => x.DebitTry), Num<LedgerEntry>("Alacak", x => x.CreditTry), Col<LedgerEntry>("İnceleme", x => x.CashflowEntryId.HasValue ? "Dahili fiş" : "Fiş bağlantısı yok"));
     public static UiGridSchema<CrmContact> Crm { get; } = Entity(
         Col<CrmContact>("Temas", x => x.ContactName), Col<CrmContact>("Kurum", x => x.Organization), Col<CrmContact>("Aşama", x => Label(x.Stage)),
         Col<CrmContact>("Sorumlu", x => x.Owner), Num<CrmContact>("Tahmini Değer", x => x.EstimatedValueTry),

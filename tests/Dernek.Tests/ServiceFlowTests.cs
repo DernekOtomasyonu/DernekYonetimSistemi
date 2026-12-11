@@ -470,10 +470,13 @@ public class ServiceFlowTests : IDisposable
         using var db = Create();
         var members = new MemberService(db, _tenant, _user);
         var member = await db.Members.AsNoTracking().SingleAsync();
-        await members.CollectDuesAsync(member.Id);
+        var requestId = await members.CollectDuesAsync(member.Id);
+        Assert.NotNull(requestId);
+        Assert.Equal(requestId, await members.CollectDuesAsync(member.Id));
 
         db.ChangeTracker.Clear();
         var request = await db.CashflowEntries.AsNoTracking().SingleAsync();
+        Assert.Equal(request.Id, requestId);
         Assert.Equal(MovementStatus.Pending, request.Status);
         Assert.Equal(DuesStatus.Overdue, (await db.Members.AsNoTracking().SingleAsync()).DuesStatus);
         var manager = new AppUser { TenantId = _t1.Id, Code = "USR-DUES", Role = UserRole.TenantAdmin, Email = "dues@test.org", FullName = "Manager" };
@@ -487,7 +490,7 @@ public class ServiceFlowTests : IDisposable
         Assert.True(updated.VotingEligible);
         Assert.Equal(1, await db.CashflowEntries.AsNoTracking().CountAsync(c => c.Category == CashflowCategory.DuesIncome && c.Amount == 2400));
         // Ikinci tahsilat odendi oldugu icin tekrar etmez
-        await members.CollectDuesAsync(member.Id);
+        Assert.Null(await members.CollectDuesAsync(member.Id));
         Assert.Equal(1, await db.CashflowEntries.AsNoTracking().CountAsync(c => c.Category == CashflowCategory.DuesIncome));
     }
 

@@ -1,4 +1,5 @@
 @inject IFinanceService FinanceService
+@inject NavigationManager Nav
 @inject TenantContextInitializer TenantInit
 @inject ComplianceService Compliance
 @inject IProjectService Projects
@@ -29,7 +30,7 @@
     @if (_receipt is { } donation) { <DonationHistoryGrid Items="@(new[] { donation })" /> }
 </UiDialog>
 
-<RecordFormDialog Visible="@_accountOpen" Title="Finans Hesapları" Icon="account_balance" SaveLabel="Yeni Hesap Kaydet" Error="@_error" OnClose="() => _accountOpen = false" OnSave="SaveAccountAsync">
+<RecordFormDialog Visible="@_accountOpen" Title="Finans Hesapları" Icon="account_balance" SaveLabel="Yeni Hesap Kaydet" Error="@_error" OnClose="CloseAccountAsync" OnSave="SaveAccountAsync">
     @foreach (var a in _accounts) { <div class="listrow"><span class="grow">@a.Name · @a.Currency</span><small>@AccountLabel(a.Kind)</small></div> }
     <RecordFormSection Title="Yeni hesap" Icon="add">
         <UiTextField Label="Hesap adı" @bind-Value="_accountName" Required="true" />
@@ -50,6 +51,20 @@
 </RecordFormDialog>
 <RecordFormDialog Visible="@(_approval is not null)" Title="Ödeme Mutabakatı" Icon="account_balance" SaveLabel="Doğrulanmış Ödemeyi Onayla" Error="@_error" OnClose="() => _approval = null" OnSave="ConfirmAsync">
     <RecordFormSection Title="Ödeme kanıtı" Icon="receipt_long" Description="Gerçek ödeme belgesini kontrol ettikten sonra hesap ve işlem referansını giriniz.">
+        @if (_approval is { } pending)
+        {
+            <div class="row"><b>@pending.Description</b><span>@UiFormat.Money(pending.Amount, pending.Currency)</span></div>
+        }
+        @if (!PaymentAccountItems.Any(x => !string.IsNullOrEmpty(x.Value)))
+        {
+            <p class="small" role="status">Bu para biriminde aktif finans hesabı yok. Önce bir kasa veya banka hesabı oluşturunuz.</p>
+            <UiButton Variant="Outlined" OnClick="OpenAccountForPaymentAsync">Finans Hesabı Oluştur</UiButton>
+        }
+        @if (_evidence.Count == 0)
+        {
+            <p class="small" role="status">Ödeme belgesi bulunmuyor. Önce gerçek ödeme belgesini Belge Arşivine ekleyiniz.</p>
+            <UiButton Variant="Outlined" Href="@AppRoutes.AssociationModulePath("document-archive")">Belge Arşivine Git</UiButton>
+        }
         <UiSelect Label="Finans hesabı" Items="@PaymentAccountItems" Required="true" @bind-Value="_account" />
         <UiSelect Label="Arşivdeki ödeme belgesi" Items="@EvidenceItems" Required="true" @bind-Value="_paymentEvidence" />
         @if (_approval?.DonationId.HasValue == true)
@@ -64,6 +79,7 @@
 </RecordFormDialog>
 @code {
     private bool _expenseOpen, _accountOpen;
+    private CashflowEntry? _resumeApproval;
     private List<FinanceAccount> _accounts = [];
     private List<ComplianceRecord> _notices = [];
     private string _sourceCountry = "", _foreignNotice = "", _paymentDate = DateTime.Today.ToString("yyyy-MM-dd");
@@ -74,6 +90,18 @@
     private static IEnumerable<UiSelect.SelectItem> AccountKindItems => Enum.GetValues<FinanceAccountKind>().Select(x => new UiSelect.SelectItem(x.ToString(), AccountLabel(x)));
     private IEnumerable<UiSelect.SelectItem> PaymentAccountItems => new[] { new UiSelect.SelectItem("", "Hesap seçiniz") }.Concat(_accounts.Where(a => a.Active && a.Currency == _approval?.Currency).Select(a => new UiSelect.SelectItem(a.Id.ToString(), a.Name)));
     private async Task OpenAccountAsync() { try { _accounts = await FinanceService.ListAccountsAsync(); _accountOpen = true; _error = ""; } catch (Exception ex) { _error = ex.Message; } }
+    private async Task OpenAccountForPaymentAsync()
+    {
+        _resumeApproval = _approval;
+        _accountCurrency = _approval?.Currency.ToString() ?? "TRY";
+        _approval = null;
+        await OpenAccountAsync();
+    }
+    private async Task CloseAccountAsync()
+    {
+        _accountOpen = false;
+        if (_resumeApproval is { } pending) { _resumeApproval = null; await OpenApprovalAsync(pending); }
+    }
     private async Task SaveAccountAsync() { try { await FinanceService.CreateAccountAsync(_accountName, Enum.Parse<FinanceAccountKind>(_accountKind), _institution, _identifier, EnumSelect.Parse<CurrencyCode>(_accountCurrency)); _accounts = await FinanceService.ListAccountsAsync(); _accountName = _institution = _identifier = _error = ""; _message = "Finans hesabı oluşturuldu."; } catch (Exception ex) { _error = ex.Message; } }
     private string _expenseDescription = "", _expenseAmount = "", _expenseCurrency = "TRY", _project = "", _expenseEvidence = "";
     private List<ProjectEvent> _projects = [];
@@ -102,9 +130,14 @@
     private async Task ConfirmAsync()
     {
         if (_approval is not { } entry) return;
-        try { decimal? amount = entry.Currency == CurrencyCode.TRY ? null : RecordFormValues.Money(_tryAmount, "TL karşılığı");
-            if (entry.DonationId is Guid id) await FinanceService.ConfirmDonationAsync(id, _account, _reference, amount, Guid.Parse(_paymentEvidence), _sourceCountry, Guid.TryParse(_foreignNotice, out var notice) ? notice : null, DateTime.Parse(_paymentDate));
-            else if (entry.MemberId.HasValue) await FinanceService.ConfirmDuesAsync(entry.Id, _account, _reference, amount, Guid.Parse(_paymentEvidence), DateTime.Parse(_paymentDate)); else if (entry.Direction == FlowDirection.Out) await FinanceService.ConfirmExpenseAsync(entry.Id, _account, _reference, amount, Guid.Parse(_paymentEvidence), DateTime.Parse(_paymentDate)); else await FinanceService.ConfirmOtherIncomeAsync(entry.Id, _account, _reference, amount, Guid.Parse(_paymentEvidence), DateTime.Parse(_paymentDate)); _approval = null; _message = "Ödeme mutabakatı kaydedildi."; await ReloadAsync(); }
+        try {
+            if (!Guid.TryParse(_account, out _) || !Guid.TryParse(_paymentEvidence, out var evidenceId))
+                throw new InvalidOperationException("Finans hesabı ve arşivdeki ödeme belgesi seçilmelidir.");
+            if (!DateTime.TryParse(_paymentDate, out var actualDate) || string.IsNullOrWhiteSpace(_reference))
+                throw new InvalidOperationException("Gerçek ödeme tarihi ve işlem referansı zorunludur.");
+            decimal? amount = entry.Currency == CurrencyCode.TRY ? null : RecordFormValues.Money(_tryAmount, "TL karşılığı");
+            if (entry.DonationId is Guid id) await FinanceService.ConfirmDonationAsync(id, _account, _reference, amount, evidenceId, _sourceCountry, Guid.TryParse(_foreignNotice, out var notice) ? notice : null, actualDate);
+            else if (entry.MemberId.HasValue) await FinanceService.ConfirmDuesAsync(entry.Id, _account, _reference, amount, evidenceId, actualDate); else if (entry.Direction == FlowDirection.Out) await FinanceService.ConfirmExpenseAsync(entry.Id, _account, _reference, amount, evidenceId, actualDate); else await FinanceService.ConfirmOtherIncomeAsync(entry.Id, _account, _reference, amount, evidenceId, actualDate); _approval = null; _message = "Ödeme mutabakatı kaydedildi."; await ReloadAsync(); }
         catch (Exception ex) { _error = ex.Message; }
     }
 
@@ -117,7 +150,18 @@
 
     private IEnumerable<CashflowEntry> Filtered => _entries.Where(e => ErpLogic.ContainsTr(e.Description, _query) || ErpLogic.ContainsTr(e.Branch, _query) || ErpLogic.ContainsTr(e.Code, _query));
 
-    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInit.ApplyAsync();
+        await ReloadAsync();
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(Nav.Uri).Query);
+        if (query.TryGetValue("payment", out var value) && Guid.TryParse(value.ToString(), out var paymentId))
+        {
+            var pending = _entries.SingleOrDefault(x => x.Id == paymentId && x.Status == MovementStatus.Pending && x.Category == CashflowCategory.DuesIncome);
+            if (pending is not null) await OpenApprovalAsync(pending);
+            else _error = "Bekleyen aidat kaydı bulunamadı veya ödeme zaten onaylandı.";
+        }
+    }
 
     private async Task ReloadAsync()
     {
