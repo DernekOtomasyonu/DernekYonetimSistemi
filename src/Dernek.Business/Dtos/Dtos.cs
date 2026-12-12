@@ -43,13 +43,13 @@ public sealed record DonorProfileDto(
 
 public sealed record NewBranchDto(string Name, string Country, string City, BranchType Type, string Manager, decimal MonthlyBudgetTry, BranchStatus Status);
 
-public sealed record NewDonationDto(string DonorName, string Campaign, decimal Amount, CurrencyCode Currency, DonationRestriction Restriction, FundingMode FundingMode, Guid? DonorId = null, Guid? CampaignId = null, DonationChannel Channel = DonationChannel.OnlinePos);
+public sealed record NewDonationDto(string DonorName, string Campaign, decimal Amount, CurrencyCode Currency, DonationRestriction Restriction, FundingMode FundingMode, Guid? DonorId = null, Guid? CampaignId = null, DonationChannel Channel = DonationChannel.OnlinePos, Guid? SustainableProgramId = null);
 
 public sealed record NewQurbaniDto(string DonorName, string DonorPhone, QurbaniPeriod Period, QurbaniType Type, string Country, string Region, int Shares, decimal AmountTry, Guid? DonorId = null, DonationChannel Channel = DonationChannel.OnlinePos);
 
 public sealed record NewCashAidDto(string BeneficiaryName, int HouseholdSize, CashAidProgram Program, string City, decimal AmountTry, string Country = "Türkiye", string Region = "", CashAidFrequency Frequency = CashAidFrequency.OneTime);
 
-public sealed record NewSocialAidDto(AidKind Kind, string Beneficiary, string Program, string Country, string Region, string Quantity, decimal AmountTry, DateTime DeliveryDate, string Caseworker, string ReceiptReference);
+public sealed record NewSocialAidDto(AidKind Kind, string Beneficiary, string Program, string Country, string Region, string Quantity, decimal AmountTry, DateTime DeliveryDate, Guid CaseworkerStaffId, string ReceiptReference);
 public sealed record NewInventoryDto(string Name, string Warehouse, InventoryCategory Category, int Quantity, string Unit, string LotCode, DateTime ExpiryDate);
 public sealed record NewSustainableProgramDto(string Title, SustainableModel Model, string Country, string Region, int BeneficiaryCount, decimal MonthlyCommitmentTry);
 public sealed record NewProjectEventDto(string Title, ProjectKind Kind, string Branch, string Country, string Region, string Lead, decimal BudgetTry, int Capacity, DateTime StartDate, DateTime EndDate, FundingModel FundingModel, string? FixedPackageLabel, decimal? FixedPackageTry);

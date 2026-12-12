@@ -1,0 +1,228 @@
+@inject AddressDirectoryService Directory
+<div class="address-picker">
+    @if (_openLevel is int level)
+    {
+        <AddressLevelSelect @key="level" Level="level" Label="@LevelLabel(level)" FocusSearch="_focusSearch" Options="@_openOptions" Value="@(level == -1 ? _code : Selected(level))"
+                            English="English" EmptyMessage="@EmptyAt(level)" Back="CloseLevel" ValueChanged="ApplyChoice" />
+    }
+    else
+    {
+        @if (Manage && _code.Length == 2)
+        {
+            <AddressDirectorySearch @key="_code" Country="@_code" Disabled="@_busy" OnSelect="OpenPlace" />
+        }
+    <div class="address-settings-group">
+        @for (var index = -1; index < Depth; index++)
+        {
+            var i = index;
+            var label = LevelLabel(i);
+            var ready = i < 0 || _code.Length == 2 && (i == 0 || _ids[i-1] != Guid.Empty);
+            var value = i < 0 ? (_code.Length == 2 ? CountryDirectory.Label(_code,English) : Country) : _names[i];
+            <button type="button" class="address-settings-row" @ref="_triggers[i+1]" disabled="@(!ready || Disabled || _busy || !RendererInfo.IsInteractive)"
+                    @onclick="e => OpenLevel(i,e.Detail == 0)" aria-label="@($"{label} · {value}")">
+                <AddressLocationIcon Level="i" Code="@_code" /><span>@label</span>
+                <small>@(string.IsNullOrWhiteSpace(value) ? T("Seçin","Select") : value)</small><UiIcon Name="chevron_right" />
+            </button>
+        }
+    </div>
+    @if (AddressChanged.HasDelegate)
+    {
+        <UiTextField Label="@T("Açık adres / daire ve diğer bilgiler","Address details / apartment")" Value="@_detail" ValueChanged="UpdateDetail" Disabled="@(Disabled || _busy || !RendererInfo.IsInteractive)" />
+    }
+    @if (Manage && _code.Length == 2 && _ids.Contains(Guid.Empty))
+    {
+        var depth = Array.IndexOf(_ids, Guid.Empty);
+        <form class="address-add-form" @onsubmit="Add" @onsubmit:preventDefault>
+            <div class="address-add-heading">
+                <label for="@_addId">@AddLabels[depth]</label>
+                <small>@string.Join(" › ", new[] { CountryDirectory.Label(_code,English) }.Concat(_names.Take(depth)))</small>
+            </div>
+            <div class="address-add-controls">
+                <input id="@_addId" autocomplete="off" maxlength="256" placeholder="@AddHints[depth]"
+                       @bind="_newName" @bind:event="oninput" disabled="@(_busy || !RendererInfo.IsInteractive)" />
+                <button type="submit" class="ui-btn ui-btn--primary" disabled="@(_busy || !RendererInfo.IsInteractive || string.IsNullOrWhiteSpace(_newName))"><UiIcon Name="add" />@T("Sicile ekle","Add to directory")</button>
+            </div>
+        </form>
+    }
+    }
+    <UiAlert Text="@_error" IsError="true" />
+</div>
+
+@code {
+    [Parameter] public string Country { get; set; } = "";
+    [Parameter] public EventCallback<string> CountryChanged { get; set; }
+    [Parameter] public string City { get; set; } = "";
+    [Parameter] public EventCallback<string> CityChanged { get; set; }
+    [Parameter] public string District { get; set; } = "";
+    [Parameter] public EventCallback<string> DistrictChanged { get; set; }
+    [Parameter] public string Address { get; set; } = "";
+    [Parameter] public EventCallback<string> AddressChanged { get; set; }
+    [Parameter] public bool CountryAsCode { get; set; }
+    [Parameter] public string? CountryLabel { get; set; }
+    [Parameter] public int Depth { get; set; } = 5;
+    [Parameter] public bool Manage { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool English { get; set; }
+    private string T(string tr,string en) => English ? en : tr;
+    private string[] Labels => English ? ["Province / city","District","Neighborhood / village","Street","Door number"] : ["İl / Şehir","İlçe","Mahalle / Köy","Cadde / Sokak","Kapı numarası"];
+    private static readonly string[] Prefix = ["Ülke: ","Mahalle: ","Cadde/Sokak: ","Kapı No: "];
+    private readonly string _addId = $"address-add-{Guid.NewGuid():N}";
+    private string[] AddLabels => English ? ["New city","New district","New neighborhood / village","New street","New door number"]
+        : ["Yeni il / şehir","Yeni ilçe","Yeni mahalle / köy","Yeni cadde / sokak","Yeni kapı numarası"];
+    private string[] AddHints => English ? ["City name","District name","Neighborhood or village name","Street name","e.g. 12A"]
+        : ["İl veya şehir adı","İlçe adı","Mahalle veya köy adı","Cadde veya sokak adı","Örn. 12A"];
+    private string _code = "", _detail = "", _error = "", _newName = "";
+    private Guid[] _ids = new Guid[5];
+    private string[] _names = ["","","","",""];
+    private List<AddressOption>[] _lists = [[],[],[],[],[]];
+    private (string?,string?,string?,string?)? _last;
+    private bool _busy, _publishing, _pendingParameters;
+    private int? _openLevel, _restoreFocus;
+    private readonly ElementReference[] _triggers = new ElementReference[6];
+    private IReadOnlyList<UiSelect.SelectItem> _openOptions = [];
+    private string LevelLabel(int i) => i == -1 ? CountryLabel ?? T("Ülke","Country") : Labels[i];
+    private string EmptyAt(int i) => i > 0 && Directory.IsSourceGap(_code,i+1,_ids[i-1])
+        ? T("MAKS bu mahalle için yol verisi sağlayamadı.","Street data unavailable from MAKS.") : T("Sicilde bu düzeyde kayıt bulunmuyor.","No entries at this level.");
+    private bool _focusSearch;
+    private void OpenLevel(int i, bool keyboard)
+    {
+        if (_busy || Disabled) return;
+        _focusSearch = keyboard;
+        _openOptions = i == -1 ? CountryDirectory.Codes.Select(c => new UiSelect.SelectItem(c,CountryDirectory.Label(c,English)))
+            .OrderBy(r => r.Text,StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo(English ? "en-US" : "tr-TR"),true)).ToArray()
+            : _lists[i].Select(o => new UiSelect.SelectItem(o.Id.ToString(),o.Name)).ToArray();
+        _openLevel = i;
+    }
+    private void CloseLevel() { _restoreFocus = _openLevel; _openLevel = null; }
+    private async Task ApplyChoice(string value)
+    {
+        if (_openLevel is not int i || _busy || Disabled) return;
+        CloseLevel();
+        if (value == (i == -1 ? _code : Selected(i))) return;
+        if (i == -1) await CountrySelected(value);
+        else await Choose(_code,i,i == 0 ? Guid.Empty : _ids[i-1],value);
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_restoreFocus is int i && !_busy && _openLevel == null)
+        {
+            _restoreFocus = null;
+            await _triggers[i+1].FocusAsync(preventScroll:true);
+        }
+    }
+    private string Selected(int i) => _ids[i] != Guid.Empty ? _ids[i].ToString() : _names[i].Length > 0 ? "legacy" : "";
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = (Country,City,District,Address);
+        if (_publishing || _last == key) return;
+        if (_busy) { _pendingParameters = true; return; }
+        _pendingParameters = false;
+        _openLevel = null;
+        _last = key;
+        _busy = true;
+        try
+        {
+            Clear(0);
+            var parts = (Address ?? "").Split('\n').ToList();
+            string Extract(string prefix)
+            {
+                if (parts.Count == 0 || !parts[0].StartsWith(prefix,StringComparison.Ordinal)) return "";
+                var value = parts[0][prefix.Length..]; parts.RemoveAt(0); return value;
+            }
+            var country = CountryChanged.HasDelegate || !string.IsNullOrEmpty(Country) ? Country ?? "" : Extract(Prefix[0]);
+            _code = CountryDirectory.CodeFor(country) ?? (country.Length > 0 ? "legacy" : CountryChanged.HasDelegate ? "" : "TR");
+            _names[0] = !CityChanged.HasDelegate && AddressChanged.HasDelegate ? Extract("İl: ") : City ?? "";
+            _names[1] = !DistrictChanged.HasDelegate && AddressChanged.HasDelegate ? Extract("İlçe: ") : District ?? "";
+            for (int i=2; i<5; i++) _names[i] = Extract(Prefix[i-1]);
+            _detail = string.Join("\n",parts);
+            for (var i=0; _code.Length == 2 && i<Depth; i++)
+            {
+                await Load(i);
+                var matches = _lists[i].Where(x => string.Equals(x.Name,_names[i],StringComparison.CurrentCultureIgnoreCase)).Take(2).ToList();
+                if (matches.Count != 1) break;
+                _ids[i] = matches[0].Id;
+            }
+        }
+        catch { _error = T("Adres sicili yüklenemedi.","Unable to load address directory."); _last = null; }
+        finally { _busy = false; }
+        if (_pendingParameters) await OnParametersSetAsync();
+    }
+    private Task OpenPlace(AddressMatch place) => Transition(async () =>
+    {
+        Clear(0);
+        for (int i = 0; i < place.Path.Length; i++)
+        {
+            await Load(i);
+            var item = _lists[i].Single(o => o.Id == place.Path[i]);
+            _ids[i] = item.Id;
+            _names[i] = item.Name;
+        }
+        await Load(place.Path.Length);
+        _newName = "";
+    });
+    private async Task Load(int i) => _lists[i] = await Directory.ChildrenAsync(_code, i+1, i==0 ? Guid.Empty : _ids[i-1]);
+    private void Clear(int start)
+    {
+        for (int i=start; i<5; i++) { _ids[i]=Guid.Empty; _names[i]=""; _lists[i]=[]; }
+    }
+    private Task CountrySelected(string value) => Transition(async () =>
+    {
+        _code=value; Clear(0); _newName = "";
+        if (_code.Length==2 && Depth>0) await Load(0);
+        await Publish(countryChanged: true);
+    });
+    private Task Choose(string country,int i,Guid parent,string value) => Transition(async () =>
+    {
+        if (country != _code || (i > 0 && (_ids[i-1] == Guid.Empty || _ids[i-1] != parent))) return;
+        var row = _lists[i].FirstOrDefault(o => o.Id.ToString()==value);
+        if (value.Length != 0 && row == null) return;
+        Clear(i+1); _ids[i]=row?.Id ?? Guid.Empty; _names[i]=row?.Name ?? ""; _newName="";
+        if(row != null && i+1<Depth) await Load(i+1);
+        await Publish();
+    });
+    private async Task Publish(bool countryChanged = false)
+    {
+        _publishing = true;
+        try
+        {
+            if (countryChanged && CountryChanged.HasDelegate)
+                await CountryChanged.InvokeAsync(_code.Length == 2 ? (CountryAsCode ? _code : CountryDirectory.Label(_code)) : "");
+            if (CityChanged.HasDelegate) await CityChanged.InvokeAsync(_names[0]);
+            if (DistrictChanged.HasDelegate) await DistrictChanged.InvokeAsync(_names[1]);
+            if (AddressChanged.HasDelegate) await AddressChanged.InvokeAsync(FormatAddress());
+        }
+        finally { _publishing = false; }
+    }
+    private string FormatAddress()
+    {
+        var lines = new List<string>();
+        if (!CityChanged.HasDelegate && _names[0].Length>0) lines.Add("İl: "+_names[0]);
+        if (!DistrictChanged.HasDelegate && _names[1].Length>0) lines.Add("İlçe: "+_names[1]);
+        for(int i=2;i<5;i++) if (_names[i].Length>0) lines.Add(Prefix[i-1]+_names[i]);
+        if (_detail.Length>0) lines.Add(_detail);
+        if ((lines.Count > 0 || _code != "TR") && !CountryChanged.HasDelegate && _code.Length == 2) lines.Insert(0, Prefix[0]+CountryDirectory.Label(_code));
+        return string.Join("\n",lines);
+    }
+    private async Task UpdateDetail(string value) { _detail=value; await AddressChanged.InvokeAsync(FormatAddress()); }
+    private Task Add() => Transition(async () =>
+    {
+        if (!Manage || string.IsNullOrWhiteSpace(_newName)) return;
+        var path=_ids.TakeWhile(id=>id!=Guid.Empty).ToArray();
+        await Directory.AddAsync(_code,path,_newName);
+        await Load(path.Length);
+        var added = _lists[path.Length].Single(row => row.Name == _newName.Trim());
+        _ids[path.Length] = added.Id; _names[path.Length] = added.Name;
+        if (path.Length + 1 < Depth) await Load(path.Length + 1);
+        _newName="";
+    });
+    private async Task Transition(Func<Task> action)
+    {
+        if (_busy || Disabled) return;
+        _busy=true; _error="";
+        try { await action(); if (!_pendingParameters) _last=(Country,City,District,Address); }
+        catch (InvalidOperationException e) { _error=e.Message; }
+        catch { _error=T("Adres işlemi tamamlanamadı.","Address update failed."); }
+        finally { _busy=false; }
+        if (_pendingParameters) await OnParametersSetAsync();
+    }
+}

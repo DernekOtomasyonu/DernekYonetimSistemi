@@ -1,11 +1,40 @@
+@inject CampaignAllocationService Allocations
 @inject ComplianceService Compliance
 @if (_animalCampaign == null && _error.Length > 0) { <UiAlert Text="@_error" IsError="true" /> }
 @if (_animalCampaign is {} campaign)
 {
     <RecordFormDialog English="@English" Visible="true" Title="@($"{campaign.Title} · {L("Hayvan sicili","Animal registry")}")"
-                      Error="@_error" Saving="@_busy" OnClose="CloseAnimalRegistry" OnSave="SaveAnimal">
-        <OperationLabels @key="campaign.Id.ToString()" OperationId="@campaign.Id" Animals="@_animals" Groups="@_groups" English="@English" />
-        <CampaignPlanSection EvidenceItems="@EvidenceItems" @key="campaign.Id" OperationId="@campaign.Id" English="@English" />
+                      SaveLabel="@L("Hayvanı kaydet","Save animal")" Error="@_error" Saving="@_busy" OnClose="CloseAnimalRegistry" OnSave="SaveAnimal">
+        <CampaignPlanSection EvidenceItems="@EvidenceItems" @key="campaign.Id" OperationId="@campaign.Id" Changed="ReloadShares" English="@English" />
+        <FieldTaskPanel @key="campaign" OperationId="@campaign.Id" />
+        <RecordFormSection Title="@L("Hissedar ve hayvan takibi","Shareholder and animal tracking")">
+            @if (!_canReadShares) { <p>@L("Hissedar listesini görüntüleme yetkiniz yok.","You do not have access to the shareholder list.")</p> }
+            else if (_shares.Count == 0) { <p>@L("Bu kampanyada hazırlanmış hisse yok.","No shares prepared for this campaign.")</p> }
+            else
+            {
+                <UiTextField Label="@L("Hissedar, vekâlet veren veya küpe ara","Search by donor, grantor or tag")" @bind-Value="_search" />
+                @foreach (var s in _shares.Where(Matches))
+                {
+                    <p><strong>@s.Donor</strong> · @Species(s.Species) · @s.Product<br />
+                    @if (s.Grantor != null) { <span>@L("Vekâlet veren","Grantor"): @s.Grantor · </span> }
+                    @(s.Animal == null ? L("Atama bekliyor","Awaiting allocation") : $"{s.Animal} · {L("Hisse","Share")} {s.Position}")
+                    · @(s.FieldApproved ? L("Saha görevi onaylandı","Field task approved") : L("Saha onayı bekliyor","Awaiting field approval"))
+                    @if (s.GroupName != null) { <span> · @s.GroupName</span> }
+                    · @s.PublishedMediaCount @L("yayımlanmış fotoğraf/video","published photos/videos")</p>
+                    @if (s.PublishedMediaCount > 0) { <UiButton Small="true" OnClick="() => _recipient = s">Video erişim daveti</UiButton> }
+                }
+            }
+            <OperationLabels @key="campaign.Id.ToString()" OperationId="@campaign.Id" Animals="@_animals" Groups="@_groups" Shares="@_shares" English="@English" />
+        </RecordFormSection>
+        <RecordFormSection Title="@L("Yeni hayvan kaydı","New animal record")">
+            <UiSelect Label="@L("Ürün","Product")" Items="@AnimalProducts" @bind-Value="_animalProduct" Required="true" />
+            <UiSelect Label="@L("Saha","Site")" Items="@AnimalSites" @bind-Value="_animalSite" Required="true" />
+            <UiTextField Label="@L("Kulak küpesi / etiket","Animal tag")" @bind-Value="_animalTag" Required="true" />
+            <UiEvidencePicker English="@English" Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_animalEvidence" Required="true" />
+        </RecordFormSection>
+
+        <details>
+        <summary>@L("Hayvanlar ve gruplar","Animals and groups") (@_animals.Count / @_groups.Count)</summary>
         <RecordFormSection Title="@L("Sicil kayıtları","Registry entries")">
             @if (_animals.Count == 0) { <p>@L("Kayıt yok.","No records.")</p> }
             else
@@ -74,15 +103,25 @@
                 <UiButton Small="true" OnClick="SaveRegistryChange">@L("Değişikliği kaydet","Save change")</UiButton>
                 <UiButton Small="true" OnClick='() => _changeMode = ""'>@L("Vazgeç","Discard")</UiButton>
             }
-            <UiSelect Label="@L("Ürün","Product")" Items="@AnimalProducts" @bind-Value="_animalProduct" Required="true" />
-            <UiSelect Label="@L("Saha","Site")" Items="@AnimalSites" @bind-Value="_animalSite" Required="true" />
-            <UiTextField Label="@L("Kulak küpesi / etiket","Animal tag")" @bind-Value="_animalTag" Required="true" />
-            <UiEvidencePicker English="@English" Label="@L("Arşiv belgesi","Archived evidence")" Items="@EvidenceItems" @bind-Value="_animalEvidence" Required="true" />
         </RecordFormSection>
+        </details>
     </RecordFormDialog>
 }
+@if (_recipient is {} recipient)
+{
+    <DonorRelationshipDialog @key="recipient.DonorId" DonorId="@recipient.DonorId" DonorName="@recipient.Donor" OnClose="() => _recipient = null" />
+}
 @code {
+    private ShareRosterRow? _recipient;
     [Parameter] public bool English { get; set; }
+    private bool _canReadShares;
+    private string _search = "";
+    private List<ShareRosterRow> _shares = [];
+    private bool Matches(ShareRosterRow row) => string.IsNullOrWhiteSpace(_search) ||
+        new[] {row.Donor, row.Grantor, row.Animal, row.GroupName, row.Code}.Any(v => v?.Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase) == true);
+    private async Task ReloadShares() { if (_canReadShares && _animalCampaign != null) { _shares = await Allocations.RosterAsync(_animalCampaign.Id); _groups = await AnimalRegistry.GroupsAsync(_animalCampaign.Id); } }
+    private string Species(CampaignSpeciesKind? kind) => kind switch {
+        CampaignSpeciesKind.SmallLivestock => L("Küçükbaş","Small livestock"), CampaignSpeciesKind.LargeLivestock => L("Büyükbaş","Large livestock"), _ => "—" };
     private RegistryOptions _catalog = new([], [], []);
     private List<ComplianceService.EvidenceInfo> _files = [];
     private bool _busy;
@@ -178,7 +217,7 @@
     private string _animalTag = "", _animalSite = "", _animalProduct = "", _animalEvidence = "";
     private IEnumerable<UiSelect.SelectItem> AnimalProducts => _catalog.Products
         .Where(x => x.Enabled && x.OperationId == _animalCampaign?.Id && _catalog.Rules.Any(r => r.Id == x.SpeciesRuleId && r.Status == SpeciesRuleStatus.Approved))
-        .Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title));
+        .Select(x => new UiSelect.SelectItem(x.Id.ToString(), $"{Species(_catalog.Rules.First(r => r.Id == x.SpeciesRuleId).Species)} · {x.Title}"));
     private IEnumerable<UiSelect.SelectItem> AnimalSites => _catalog.Sites
         .Where(x => x.Active && x.RegionId == _animalCampaign?.RegionId)
         .Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Name));
@@ -189,6 +228,8 @@
         _busy = true;
         try
         {
+            _search = "";
+            try { _shares = await Allocations.RosterAsync(campaign.Id); _canReadShares = true; } catch (UnauthorizedAccessException) { _shares = []; _canReadShares = false; }
             _catalog = await AnimalRegistry.OptionsAsync(campaign.Id);
             _animals = await AnimalRegistry.ListAsync(campaign.Id);
             try { _files = await Compliance.ListEvidenceAsync(); } catch (UnauthorizedAccessException) { _files = []; }

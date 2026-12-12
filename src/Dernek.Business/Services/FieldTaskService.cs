@@ -9,7 +9,9 @@ public sealed record FieldTaskInput(Guid CommandId, Guid OperationId, Guid PlanI
 public sealed record FieldTaskCommand(Guid CommandId, Guid Revision, FieldTaskState State, Guid? GrantId = null,
     Guid? EvidenceId = null, string Note = "", DateTime? ClientUtc = null, int? LatitudeE5 = null, int? LongitudeE5 = null);
 public sealed record TaskTarget(Guid PlanId, Guid AnimalId, string AnimalTag, Guid SiteId);
-public sealed record WorkerTask(Guid Id, string Title, string AnimalTag, DateTime DueUtc, FieldTaskState State, Guid Revision, bool AllowsLocation);
+public sealed record WorkerGroup(Guid Id, string Name);
+public sealed record WorkerShare(int Position, string Donor);
+public sealed record WorkerTask(Guid Id, string Title, string AnimalTag, DateTime DueUtc, FieldTaskState State, Guid Revision, bool AllowsLocation, WorkerGroup? Group = null, List<WorkerShare>? Shares = null);
 public sealed record FieldWorkIssue(Guid TaskId, string Title, string Issue);
 
 public sealed class FieldTaskService(DernekDbContext db, CampaignAnimalService registry, FieldStaffService staff)
@@ -75,11 +77,30 @@ public sealed class FieldTaskService(DernekDbContext db, CampaignAnimalService r
     {
         var grants = Verified(tenantId, signedId);
         if (!await grants.AnyAsync(ct)) throw new UnauthorizedAccessException();
+        var groups = registry.ActiveGroups(tenantId);
+        var waterStages = from stage in db.Set<WaterStage>()
+            join well in db.Set<WaterProject>() on new { stage.TenantId, stage.OperationId, Id = stage.WaterProjectId }
+                equals new { well.TenantId, well.OperationId, well.Id }
+            join project in db.ProjectEvents on new { well.TenantId, Id = well.ProjectEventId } equals new { project.TenantId, project.Id }
+            where stage.TenantId == tenantId
+            select new { stage.Id, stage.OperationId, WellId = well.Id, project.Title };
+        var roster = from item in db.Set<CampaignAllocationItem>()
+            join slot in db.Set<CampaignAnimalSlot>() on new { item.TenantId, Id = item.SlotId } equals new { slot.TenantId, Id = (Guid?)slot.Id }
+            join share in db.CampaignShares on new { item.TenantId, Id = item.ShareId } equals new { share.TenantId, share.Id }
+            where item.TenantId == tenantId && item.Committed
+            select new { item.PlanId, slot.AnimalId, slot.Number, share.Order.Donor.Name };
         return await db.Set<OperationFieldTask>().AsNoTracking().Where(t => t.TenantId == tenantId && grants.Any(g => g.Id == t.GrantId) && t.State != FieldTaskState.Cancelled)
             .OrderBy(t => t.DueUtc).Select(t => new WorkerTask(t.Id, t.Title,
                 t.AnimalId.HasValue ? db.CampaignAnimals.Where(a => a.TenantId == tenantId && a.Id == t.AnimalId).Select(a => a.Tag).First()
                     : db.Set<WaterStage>().Where(s => s.TenantId == tenantId && s.Id == t.WaterStageId).Select(s => s.Title).First(),
-                t.DueUtc, t.State, t.Revision, t.LocationBasisId.HasValue)).ToListAsync(ct);
+                t.DueUtc, t.State, t.Revision, t.LocationBasisId.HasValue,
+                t.WaterStageId.HasValue
+                    ? waterStages.Where(w => w.Id == t.WaterStageId && w.OperationId == t.OperationId)
+                        .Select(w => new WorkerGroup(w.WellId, w.Title)).FirstOrDefault()
+                    : groups.Where(g => g.OperationId == t.OperationId && g.AnimalId == t.AnimalId)
+                        .Select(g => new WorkerGroup(g.GroupId, g.Name)).FirstOrDefault(),
+                roster.Where(s => s.PlanId == t.PlanId && s.AnimalId == t.AnimalId).OrderBy(s => s.Number)
+                    .Select(s => new WorkerShare(s.Number, s.Name)).ToList())).ToListAsync(ct);
     }
 
     public async Task<LabelTarget> ResolveAssignedAsync(Guid tenantId, long signedId, LabelScan scan, CancellationToken ct)
@@ -91,6 +112,24 @@ public sealed class FieldTaskService(DernekDbContext db, CampaignAnimalService r
         var grants = Verified(tenantId, signedId);
         var assigned = db.Set<OperationFieldTask>().Where(t => t.TenantId == tenantId && t.OperationId == label.OperationId
             && t.State != FieldTaskState.Cancelled && grants.Any(g => g.Id == t.GrantId));
+        if (label.WaterProjectId.HasValue)
+        {
+            var title = await (from well in db.Set<WaterProject>() join p in db.ProjectEvents on new { well.TenantId, Id = well.ProjectEventId } equals new { p.TenantId, p.Id }
+                where well.TenantId == tenantId && well.Id == label.WaterProjectId && well.OperationId == label.OperationId &&
+                    db.Set<WaterStage>().Any(s => s.TenantId == tenantId && s.WaterProjectId == well.Id && assigned.Any(t => t.WaterStageId == s.Id))
+                select p.Title).SingleOrDefaultAsync(ct);
+            return new(label.OperationId, null, null, title ?? throw new KeyNotFoundException(), label.WaterProjectId);
+        }
+        if (label.ShareId.HasValue)
+        {
+            var match = await (from item in db.Set<CampaignAllocationItem>()
+                join slot in db.Set<CampaignAnimalSlot>() on new { item.TenantId, Id = item.SlotId } equals new { slot.TenantId, Id = (Guid?)slot.Id }
+                join share in db.CampaignShares on new { item.TenantId, Id = item.ShareId } equals new { share.TenantId, share.Id }
+                where item.TenantId == tenantId && item.OperationId == label.OperationId && item.ShareId == label.ShareId && item.Committed &&
+                    share.Status != CampaignShareStatus.Cancelled && assigned.Any(t => t.PlanId == item.PlanId && t.AnimalId == slot.AnimalId)
+                select new { share.Code, slot.AnimalId }).SingleOrDefaultAsync(ct) ?? throw new KeyNotFoundException();
+            return new(label.OperationId, match.AnimalId, null, match.Code, null, label.ShareId);
+        }
         string? name = label.AnimalId.HasValue
             ? await db.CampaignAnimals.Where(a => a.TenantId == tenantId && a.Id == label.AnimalId && !a.Unavailable && assigned.Any(t => t.AnimalId == a.Id)).Select(a => a.Tag).SingleOrDefaultAsync(ct)
             : await db.Set<CampaignAnimalGroup>().Where(g => g.TenantId == tenantId && g.Id == label.GroupId && !g.Cancelled &&

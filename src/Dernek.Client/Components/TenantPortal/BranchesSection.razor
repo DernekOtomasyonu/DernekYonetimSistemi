@@ -23,10 +23,9 @@
     <div class="form-row">
         <UiTextField Label="Şube Adı" Required="true" @bind-Value="_name" Disabled="@_saving" />
         <UiSelect Label="Şube Türü" Items="EnumSelect.Of<BranchType>()" @bind-Value="_type" Disabled="@_saving" />
-        <UiTextField Label="Ülke" Required="true" @bind-Value="_country" Disabled="@_saving" />
-        <UiTextField Label="Şehir" Required="true" @bind-Value="_city" Disabled="@_saving" />
+        <AddressPicker Depth="1" @bind-Country="_country" @bind-City="_city" Disabled="@_saving" />
         <UiTextField Label="Sorumlu" @bind-Value="_manager" Disabled="@_saving" />
-        <UiTextField Label="Aylık Bütçe (TL)" Type="number" @bind-Value="_budget" Disabled="@_saving" />
+        <UiAmountField Label="Aylık Bütçe (TL)" @bind-Value="_budget" Disabled="@_saving" />
         <UiSelect Label="Durum" Items="EnumSelect.Of<BranchStatus>()" @bind-Value="_status" Disabled="@_saving" />
     </div>
     <div class="ui-dialog-foot" style="border:0;padding:0">

@@ -95,6 +95,7 @@ try
         if ((await db.Database.GetPendingMigrationsAsync()).Any())
             throw new InvalidOperationException("PostgreSQL migration işlemleri tamamlanmadan uygulama başlatılamaz.");
     }
+    await AddressDirectorySeeder.ApplyAsync(db);
     if (seed) await DernekDbSeeder.SeedIfEmptyAsync(db);
     var bootstrapToken = builder.Configuration["Telegram:BootstrapToken"];
     if (!string.IsNullOrWhiteSpace(bootstrapToken))
@@ -133,6 +134,7 @@ app.Use(async (ctx, next) =>
 app.MapCampaignOperations();
 app.MapFieldOperations();
 app.MapDonorActivity();
+app.MapDonationForms();
 app.MapDonors();
 app.MapCampaignOrders();
 app.MapStaticAssets();
@@ -224,6 +226,7 @@ app.MapGet("/member/profile/images/{memberId:guid}/{kind}", async (Guid memberId
 async Task HandleLogin(HttpContext ctx, UserRole expected, string okPath, string failPath)
 {
     var form = ctx.Request.HasFormContentType ? await ctx.Request.ReadFormAsync() : null;
+    if (expected == UserRole.Member && form?["destination"].ToString() == "member-aid") okPath = failPath = "/member/aid";
     var email = form?["email"].ToString() ?? "";
     var password = form?["password"].ToString() ?? "";
     var auth = ctx.RequestServices.GetRequiredService<IAuthService>();

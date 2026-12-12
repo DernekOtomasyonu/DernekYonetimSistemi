@@ -156,6 +156,8 @@ public sealed class CampaignOrderService(DernekDbContext db,ITenantContext tenan
         var order=new CampaignOrder{Id=input.CommandId,TenantId=id,Code=$"ORD-{input.CommandId:N}",DonorId=input.DonorId,OperationId=operation.Id,
             WaterProjectId=waterId,Currency=input.Currency,TotalAmount=total,CreatedBy=actor,CreationHash=hash};
         db.CampaignOrders.Add(order);db.CampaignOrderLines.AddRange(rows);operation.Revision=Guid.NewGuid();
+        if (operation.AidKind == CampaignAidKind.Qurbani && ShareLifecycle.CanPrepare(rows))
+            ShareLifecycle.Prepare(db, order, rows, actor);
         await SaveAsync(order,actor,OperationEventKind.OrderCreated,"sipariş oluşturuldu",ct);return order.Id;
     }
 

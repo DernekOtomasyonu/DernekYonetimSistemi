@@ -2,80 +2,440 @@
 @inject IFinanceService FinanceService
 @inject TenantContextInitializer TenantInit
 @inject CampaignAnimalService AnimalRegistry
+@inject NavigationManager Navigation
 
-<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Kurban Organizasyonu" Subtitle="Bayram/Yıl içi kurban dönemleri, Vacip/Adak/Akika ve video/görsel gönderimi.">
-    <Actions><UiButton Variant="Primary" Icon="pets" OnClick='() => (Actions?.OpenQuickAction("kurban") ?? Task.CompletedTask)'>Yeni Kurban Kaydı</UiButton></Actions>
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Kurban Organizasyonu" Subtitle="Bağışçı kayıtları, hisse gruplama ve kesim medya takibini tek merkezden yönetin.">
+    <Actions>
+        <UiButton Variant="Primary" Icon="add" OnClick="() => _entryOpen = true">Yeni Kurban Kaydı</UiButton>
+    </Actions>
 </PageHeader>
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
 
-<UiButton Icon="pets" OnClick="ShowRegistryCampaigns">Hayvan ve grup sicili</UiButton>
-@if (_registryCampaigns != null)
-{
-    @if (_registryCampaigns.Count == 0) { <p>Yetki kapsamında etkin kurban kampanyası bulunamadı.</p> }
-    @foreach (var campaign in _registryCampaigns)
+<nav class="qurbani-tabs" aria-label="Kurban bölümleri">
+    <a class="qurbani-tab @(_section == "records" ? "active" : "")" href="@AppRoutes.AssociationSacrificePath(null)">
+        <UiIcon Name="receipt_long" />
+        <span>Bağışçı Kayıtları</span>
+        <span class="qurbani-tab-badge">@_records.Count</span>
+    </a>
+    <a class="qurbani-tab @(_section == "groups" ? "active" : "")" href='@AppRoutes.AssociationSacrificePath("groups")'>
+        <UiIcon Name="workspaces" />
+        <span>Hisse Gruplama</span>
+        @if (PendingSharesCount > 0)
+        {
+            <span class="qurbani-tab-badge warn">@PendingSharesCount bekliyor</span>
+        }
+        else
+        {
+            <span class="qurbani-tab-badge">@GroupCount grup</span>
+        }
+    </a>
+    @if (_registryCampaigns is { Count: > 0 })
     {
-        <UiButton OnClick="() => _registry!.OpenAsync(campaign)">@campaign.Title</UiButton>
+        <a class="qurbani-tab @(_section == "field" ? "active" : "")" href='@AppRoutes.AssociationSacrificePath("field")'>
+            <UiIcon Name="assignment" />
+            <span>Saha Operasyonu</span>
+        </a>
     }
+</nav>
+
+<div class="mt">
+@if (_section == "groups")
+{
+    <QurbaniGroupsPanel RefreshVersion="_groupRefresh" LastRecordedShareId="_lastRecordedShareId"
+                       EntryOpen="_entryOpen" FocusRecordId="_focusRecordId"
+                       OnFocusConsumed="() => _focusRecordId = null"
+                       OnAddShare="() => _entryOpen = true" OnAddToDraft="OpenDraftShare"
+                       OnGroupsChanged="ReloadAsync" />
 }
-<CampaignAnimalRegistry @ref="_registry" />
-<div class="kpi-grid">
-    <KpiCard Title="Toplam Hisse" Icon="pets" Value="@_records.Sum(r => r.Shares).ToString()" Subtitle="@($"{_records.Select(r => r.Country).Distinct().Count()} ülke")" />
-    <KpiCard Title="Medya Gönderilen" Icon="send" Value="@_records.Count(r => r.MediaStatus == MediaStatus.Sent).ToString()" Subtitle="@($"Bekleyen: {_records.Count(r => r.MediaStatus != MediaStatus.Sent)}")" AccentClass="green" />
-    <KpiCard Title="Toplam Tutar" Icon="payments" Value="@UiFormat.MoneyTry(_records.Sum(r => r.AmountTry))" AccentClass="orange" />
+else if (_section == "field")
+{
+    <UiCard Title="Saha planı ve hayvan kayıtları" Icon="assignment">
+        @if (_registryCampaigns is { Count: > 0 } && Guid.TryParse(_campaignId, out var operationId))
+        {
+            <UiSelect Label="Kurban kampanyası" Items="@CampaignOptions" @bind-Value="_campaignId" />
+            <CampaignPlanSection @key="operationId" @ref="_groupingComp" OperationId="@operationId" />
+            <div class="row mt">
+                <CampaignOrdersSection @key="_campaignId" PresetOperation="@operationId" EntryLabel="Hisse kaydı aç" OpenGrouping="OpenGrouping" />
+                <UiButton Icon="workspaces" OnClick="OpenRegistry">Hissedarlar, hayvanlar ve QR etiketleri</UiButton>
+            </div>
+        }
+    </UiCard>
+    <CampaignAnimalRegistry @ref="_registry" />
+}
+else
+{
+    <div class="kpi-grid">
+        <KpiCard Title="Toplam Hisse" Icon="workspaces" Value="@TotalSharesCount.ToString("N0")" Subtitle="@($"{_records.Count} kayıt · {CountryCount} ülke")" />
+        <KpiCard Title="Gruplama Durumu" Icon="groups" Value="@($"{GroupedSharesCount} / {TotalSharesCount}")" Subtitle="@(PendingSharesCount > 0 ? $"{PendingSharesCount} hisse grup bekliyor" : "Tüm açık hisseler gruplandı")" AccentClass="@(PendingSharesCount > 0 ? "orange" : "green")" />
+        <KpiCard Title="Kesim & Medya" Icon="perm_media" Value="@($"{SentMediaCount} / {_records.Count}")" Subtitle="@($"Hazır: {ReadyMediaCount} · Bekleyen: {AwaitingMediaCount}")" AccentClass="green" />
+        <KpiCard Title="Toplam Tutar" Icon="payments" Value="@UiFormat.MoneyTry(TotalAmountTry)" Subtitle="@(TotalSharesCount > 0 ? $"Ort. {UiFormat.MoneyTry(TotalAmountTry / TotalSharesCount)} / hisse" : "Kayıt bekleniyor")" AccentClass="orange" />
+    </div>
+
+    <div class="qurbani-filterbar" role="region" aria-label="Kayıt filtreleri">
+        <div class="qurbani-filter-pills" role="group" aria-label="Durum filtresi">
+            <button type="button" class="qurbani-pill @(_statusFilter == "all" ? "active" : "")" @onclick='() => _statusFilter = "all"'>Tümü <span>@_rows.Count</span></button>
+            <button type="button" class="qurbani-pill @(_statusFilter == "ungrouped" ? "active" : "")" @onclick='() => _statusFilter = "ungrouped"'>Grup Bekleyen <span>@_rows.Count(r => r.PendingShares > 0 && r.Record.SlaughterStatus != SlaughterStatus.SlaughterCompleted)</span></button>
+            <button type="button" class="qurbani-pill @(_statusFilter == "grouped" ? "active" : "")" @onclick='() => _statusFilter = "grouped"'>Gruplanmış <span>@_rows.Count(r => r.Groups.Count > 0)</span></button>
+            <button type="button" class="qurbani-pill @(_statusFilter == "completed" ? "active" : "")" @onclick='() => _statusFilter = "completed"'>Kesim Tamamlandı <span>@_rows.Count(r => r.Record.SlaughterStatus == SlaughterStatus.SlaughterCompleted)</span></button>
+            <button type="button" class="qurbani-pill @(_statusFilter == "media_awaiting" ? "active" : "")" @onclick='() => _statusFilter = "media_awaiting"'>Medya Bekleyen <span>@_rows.Count(r => r.Record.MediaStatus == MediaStatus.Awaiting)</span></button>
+        </div>
+        <div class="qurbani-period-filter">
+            <UiSelect Label="Dönem" Items="@PeriodFilterOptions" @bind-Value="_periodFilter" />
+        </div>
+    </div>
+
+    <UiGrid TItem="QurbaniRow" Schema="@RowSchema" Title="Kurban Kayıtları" Icon="workspaces" Items="@FilteredRows"
+            ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı, sertifika, ülke veya grup ara..."
+            DefaultColumnFilters="false" EmptyTitle="Kurban kaydı bulunamadı" EmptyText="Seçili filtreleri değiştirin veya yeni bir kurban kaydı ekleyin.">
+        <RowTemplate Context="row">
+            @{
+                var q = row.Record;
+            }
+            <td class="qurbani-donor-col">
+                <div class="qurbani-cell-main">@q.DonorName</div>
+                <div class="qurbani-cell-sub">@q.CertificateNo@if (row.Donation?.DonorType is { Length: > 0 } dtype) { <text> · @dtype</text> }</div>
+            </td>
+            <td>
+                <div class="qurbani-cell-main">@DisplayNames.Of(q.Period) · @DisplayNames.Of(q.QurbaniType)</div>
+                <div class="qurbani-cell-sub">@q.Country@if (!string.IsNullOrWhiteSpace(q.Region)) { <text> · @q.Region</text> }</div>
+            </td>
+            <td>
+                <div class="qurbani-cell-main">@q.Shares hisse</div>
+                <div class="qurbani-group-tags">
+                    @if (row.Groups.Count > 0)
+                    {
+                        @foreach (var grp in row.Groups.Take(2))
+                        {
+                            <a class="qurbani-group-link" href='@AppRoutes.AssociationSacrificePath("groups")' title="Hisse gruplamasına git">@grp.Name (@grp.ShareCount)</a>
+                        }
+                        @if (row.Groups.Count > 2)
+                        {
+                            <span class="muted small">+@(row.Groups.Count - 2) grup</span>
+                        }
+                        @if (row.PendingShares > 0 && q.SlaughterStatus != SlaughterStatus.SlaughterCompleted)
+                        {
+                            <span class="ui-chip ui-chip--warn">@row.PendingShares bekliyor</span>
+                        }
+                    }
+                    else if (q.SlaughterStatus != SlaughterStatus.SlaughterCompleted)
+                    {
+                        <span class="ui-chip ui-chip--warn">Grup bekliyor</span>
+                    }
+                    else
+                    {
+                        <span class="qurbani-cell-sub">Gruplanmamış</span>
+                    }
+                </div>
+            </td>
+            <td class="num">
+                <div class="qurbani-cell-main">@UiFormat.MoneyTry(q.AmountTry)</div>
+                @if (q.Shares > 1)
+                {
+                    <div class="qurbani-cell-sub">@UiFormat.MoneyTry(q.AmountTry / q.Shares) / hisse</div>
+                }
+            </td>
+            <td>
+                <div class="qurbani-status-stack">
+                    <StatusBadge Text="@DisplayNames.Of(q.SlaughterStatus)" />
+                    <StatusBadge Text="@($"Medya: {DisplayNames.Of(q.MediaStatus)}")" />
+                </div>
+            </td>
+            <td class="qurbani-actions-col">
+                @if (row.PendingShares > 0 && q.SlaughterStatus != SlaughterStatus.SlaughterCompleted)
+                {
+                    <UiButton Variant="Tonal" Small="true" Icon="workspaces" OnClick="() => GoToGrouping(q.Id)">Grupla</UiButton>
+                }
+                else if (HasMedia(q))
+                {
+                    <UiButton Variant="Tonal" Small="true" Icon="smart_display" OnClick="() => _viewing = q">Medya</UiButton>
+                }
+                <UiButton Variant="Text" Small="true" Icon="visibility" OnClick="() => _detail = row">Detay</UiButton>
+            </td>
+        </RowTemplate>
+    </UiGrid>
+}
 </div>
 
-<UiGrid TItem="QurbaniRecord" Schema="GridSchemas.Sacrifices" Title="Kurban Kayıtları" Icon="pets" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı, ülke veya sertifika ara..." EmptyTitle="Kurban kaydı yok">
-    <RowTemplate Context="q">
-        <td><b>@q.DonorName</b><br /><span class="muted small">@q.CertificateNo</span>@if (_donations.TryGetValue(q.Id, out var linked)) { <br /><span class="muted small">@(linked.DonorType ?? "Bilinmiyor")</span> }</td>
-        <td>@DisplayNames.Of(q.Period)<br /><span class="muted small">@DisplayNames.Of(q.QurbaniType)</span></td>
-        <td>@q.Country<br /><span class="muted small">@q.Region</span></td>
-        <td class="num">@q.Shares</td>
-        <td class="num">@UiFormat.MoneyTry(q.AmountTry)</td>
-        <td><StatusBadge Text="@DisplayNames.Of(q.SlaughterStatus)" /></td>
-        <td><StatusBadge Text="@DisplayNames.Of(q.MediaStatus)" /></td>
-        <td style="text-align:right;white-space:nowrap">
-            @if (_donations.TryGetValue(q.Id, out var receipt)) { <UiButton Variant="Text" Small="true" Icon="receipt_long" OnClick="() => _receipt = receipt">Makbuz</UiButton> }
-            <UiButton Variant="Text" Small="true" Icon="smart_display" OnClick="() => _viewing = q">İzle</UiButton>
-            @if (q.MediaStatus != MediaStatus.Sent)
-            {
-                <UiButton Variant="Tonal" Small="true" Icon="send" OnClick="() => SendMediaAsync(q.Id)">Medyayı Gönder</UiButton>
-            }
-        </td>
-    </RowTemplate>
-</UiGrid>
+<UiDialog Visible="@(_detail is not null)" Title="@(_detail is null ? "" : $"{_detail.Record.DonorName} · Kurban Detayı")" Icon="workspaces" Wide="true" OnClose="() => _detail = null">
+    @if (_detail is { } detail)
+    {
+        var q = detail.Record;
+        <div class="qurbani-detail-hero">
+            <div>
+                <div class="qurbani-cell-sub">@q.CertificateNo · @DisplayNames.Of(q.Period)</div>
+                <strong class="qurbani-detail-amount">@UiFormat.MoneyTry(q.AmountTry)</strong>
+                <span class="qurbani-cell-sub">(@q.Shares hisse)</span>
+            </div>
+            <div class="qurbani-detail-badges">
+                <StatusBadge Text="@DisplayNames.Of(q.SlaughterStatus)" />
+                <StatusBadge Text="@($"Medya: {DisplayNames.Of(q.MediaStatus)}")" />
+            </div>
+        </div>
 
-<UiDialog Visible="@(_receipt is not null)" Title="Kurban Bağış Makbuzu" Icon="receipt_long" Wide="true" OnClose="() => _receipt = null">
-    @if (_receipt is { } donation) { <DonationHistoryGrid Items="@(new[] { donation })" /> }
+        <div class="qurbani-detail-grid">
+            <div class="qurbani-detail-box">
+                <h3>Kurban & Konum</h3>
+                <dl class="qurbani-kv">
+                    <dt>Kurban Türü</dt><dd>@DisplayNames.Of(q.QurbaniType)</dd>
+                    <dt>Ülke / Bölge</dt><dd>@q.Country · @q.Region</dd>
+                    <dt>Saha Ekibi</dt><dd>@(string.IsNullOrWhiteSpace(q.FieldTeam) ? "Atanmadı" : q.FieldTeam)</dd>
+                    <dt>Planlanan Tarih</dt><dd>@UiFormat.Date(q.SlaughterDate)</dd>
+                </dl>
+            </div>
+            <div class="qurbani-detail-box">
+                <h3>Hisse & Grup Atamaları</h3>
+                @if (detail.Groups.Count == 0)
+                {
+                    <p class="muted small">@(q.SlaughterStatus == SlaughterStatus.SlaughterCompleted ? "Bu kayıt için grup ataması yok." : $"{detail.PendingShares} hisse henüz bir hayvana atanmadı.")</p>
+                }
+                else
+                {
+                    <ul class="qurbani-detail-groups">
+                        @foreach (var grp in detail.Groups)
+                        {
+                            <li><span>@grp.Name</span><strong>@grp.ShareCount hisse</strong></li>
+                        }
+                    </ul>
+                }
+                @if (detail.PendingShares > 0 && q.SlaughterStatus != SlaughterStatus.SlaughterCompleted)
+                {
+                    <div class="mt">
+                        <UiButton Variant="Tonal" Small="true" Icon="workspaces" OnClick="() => { var id = q.Id; _detail = null; GoToGrouping(id); }">Hisse Gruplamaya Git</UiButton>
+                    </div>
+                }
+            </div>
+        </div>
+
+        @if (detail.Donation is { } don)
+        {
+            <div class="qurbani-detail-box mt">
+                <div class="qurbani-detail-box-head">
+                    <h3>Bağış Makbuzu</h3>
+                    <UiButton Variant="Text" Small="true" Icon="receipt_long" OnClick="() => { _receipt = don; _detail = null; }">Makbuz Özeti</UiButton>
+                </div>
+                <dl class="qurbani-kv horizontal">
+                    <div><dt>Makbuz No</dt><dd>@don.ReceiptNo</dd></div>
+                    <div><dt>Ödeme Kanalı</dt><dd>@DisplayNames.Of(don.Channel)</dd></div>
+                    <div><dt>Tahsilat Durumu</dt><dd><StatusBadge Text="@DisplayNames.Of(don.Status)" /></dd></div>
+                    <div><dt>Tarih</dt><dd>@UiFormat.Date(don.Date)</dd></div>
+                </dl>
+            </div>
+        }
+
+        <div class="row mt">
+            <UiButton Variant="Tonal" Icon="smart_display" OnClick="() => { var rec = q; _detail = null; _viewing = rec; }">@(HasMedia(q) ? "Kesim Medyasını İzle" : "Medya Durumunu Gör")</UiButton>
+        </div>
+    }
 </UiDialog>
+
+<UiDialog Visible="@(_receipt is not null)" Title="Kurban Bağış Makbuzu" Icon="receipt_long" OnClose="() => _receipt = null">
+    @if (_receipt is { } donation)
+    {
+        <div class="qurbani-receipt-card">
+            <div class="qurbani-receipt-top">
+                <div>
+                    <span class="qurbani-cell-sub">Makbuz / İşlem Referansı</span>
+                    <div class="qurbani-receipt-no">@donation.ReceiptNo</div>
+                </div>
+                <StatusBadge Text="@DisplayNames.Of(donation.Status)" />
+            </div>
+            <div class="qurbani-receipt-amount">@UiFormat.Money(donation.Amount, donation.Currency)</div>
+            <dl class="qurbani-kv">
+                <dt>Bağışçı</dt><dd>@donation.DonorName@if (!string.IsNullOrWhiteSpace(donation.DonorType)) { <text> (@donation.DonorType)</text> }</dd>
+                <dt>Kurban / Kampanya</dt><dd>@donation.Campaign</dd>
+                <dt>Ödeme Kanalı</dt><dd>@DisplayNames.Of(donation.Channel)</dd>
+                <dt>Fon Kısıtı</dt><dd>@DisplayNames.Of(donation.Restriction)</dd>
+                <dt>Tarih</dt><dd>@UiFormat.Date(donation.Date)</dd>
+                <dt>Kaydeden</dt><dd>@(donation.RecordedByName ?? "Sistem") · @donation.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd>
+                @if (!string.IsNullOrWhiteSpace(donation.OfficialReceiptNumber))
+                {
+                    <dt>Harici Belge</dt><dd>@donation.OfficialReceiptNumber</dd>
+                }
+            </dl>
+        </div>
+    }
+</UiDialog>
+
 <QurbaniMediaDialog Record="_viewing" OnClose="() => _viewing = null" />
+@if (_entryOpen)
+{
+    <SacrificeRegistrationDialog OnClose="CloseEntry" OnRecordSaved="OnEntrySaved"
+                                 InitialDonorId="_entryDonorId" GroupContext="_entryContext" />
+}
 
 @code {
-    [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
+    [Parameter] public string Section { get; set; } = "";
+
+    private sealed record GroupMembershipInfo(Guid GroupId, string Name, int ShareCount);
+    private sealed record QurbaniRow(QurbaniRecord Record, Donation? Donation, List<GroupMembershipInfo> Groups, int PendingShares)
+    {
+        public string GroupText => Groups.Count == 0
+            ? (Record.SlaughterStatus == SlaughterStatus.SlaughterCompleted ? "Tamamlandı" : $"{PendingShares} hisse bekliyor")
+            : string.Join(", ", Groups.Select(g => $"{g.Name} ({g.ShareCount})"));
+    }
+
+    private static readonly UiGridSchema<QurbaniRow> RowSchema = new(
+        x => x.Record.Id,
+        [
+            new("Bağışçı", x => x.Record.DonorName, x => $"{x.Record.DonorName} · {x.Record.CertificateNo}"),
+            new("Kurban & Konum", x => $"{DisplayNames.Of(x.Record.Period)} {x.Record.Country}", x => $"{DisplayNames.Of(x.Record.Period)} · {DisplayNames.Of(x.Record.QurbaniType)} · {x.Record.Country} · {x.Record.Region}"),
+            new("Hisse & Grup", x => x.Record.Shares, x => $"{x.Record.Shares} hisse · {x.GroupText}", Numeric: true),
+            new("Tutar", x => x.Record.AmountTry, x => UiFormat.MoneyTry(x.Record.AmountTry), Numeric: true),
+            new("Durum", x => DisplayNames.Of(x.Record.SlaughterStatus), x => $"{DisplayNames.Of(x.Record.SlaughterStatus)} · Medya: {DisplayNames.Of(x.Record.MediaStatus)}"),
+            new("İşlem", null, null, Action: true)
+        ]);
+
+    private static readonly UiSelect.SelectItem[] PeriodFilterOptions =
+    [
+        new("all", "Tüm Dönemler"),
+        new(nameof(QurbaniPeriod.EidAlAdha), DisplayNames.Of(QurbaniPeriod.EidAlAdha)),
+        new(nameof(QurbaniPeriod.YearRound), DisplayNames.Of(QurbaniPeriod.YearRound))
+    ];
+
+    private bool _entryOpen;
+    private int _groupRefresh;
+    private Guid? _lastRecordedShareId, _entryDonorId, _focusRecordId;
+    private QurbaniRecord? _entryContext;
+    private QurbaniGroupingView? _grouping;
+
+    private CampaignPlanSection? _groupingComp;
+    private Task OpenGrouping() => _groupingComp?.OpenAsync() ?? Task.CompletedTask;
     private CampaignAnimalRegistry? _registry;
     private List<RegistryCampaign>? _registryCampaigns;
-    private async Task ShowRegistryCampaigns()
-    {
-        try { _registryCampaigns = await AnimalRegistry.CampaignsAsync(); _error = ""; }
-        catch (UnauthorizedAccessException) { _error = "Sicile erişim yetkiniz yok."; }
-        catch (Exception) { _error = "Sicil kampanyaları yüklenemedi."; }
-    }
+    private string _campaignId = "";
+    private IEnumerable<UiSelect.SelectItem> CampaignOptions => _registryCampaigns!.Select(c => new UiSelect.SelectItem(c.Id.ToString(), c.Title));
+    private Task OpenRegistry() => _registry!.OpenAsync(_registryCampaigns!.Single(c => c.Id.ToString() == _campaignId));
+
     private List<QurbaniRecord> _records = [];
+    private List<QurbaniRow> _rows = [];
     private Dictionary<Guid, Donation> _donations = [];
     private Donation? _receipt;
+    private QurbaniRow? _detail;
     private QurbaniRecord? _viewing;
-    private string _query = "", _error = "", _message = "";
+    private string _query = "", _statusFilter = "all", _periodFilter = "all", _error = "", _message = "";
 
-    private IEnumerable<QurbaniRecord> Filtered => _records.Where(r => ErpLogic.ContainsTr(r.DonorName, _query) || ErpLogic.ContainsTr(r.Country, _query) || ErpLogic.ContainsTr(r.CertificateNo, _query));
+    private string _section => Section switch
+    {
+        "groups" => "groups",
+        "field" when _registryCampaigns is { Count: > 0 } => "field",
+        _ => "records"
+    };
 
-    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
+    private int TotalSharesCount => _records.Sum(r => r.Shares);
+    private int CountryCount => _records.Select(r => r.Country).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct().Count();
+    private int PendingSharesCount => _grouping?.Pending.Sum(p => p.Available) ?? 0;
+    private int GroupedSharesCount => _grouping?.Groups.Sum(g => g.Members.Count) ?? 0;
+    private int GroupCount => _grouping?.Groups.Count ?? 0;
+    private int SentMediaCount => _records.Count(r => r.MediaStatus == MediaStatus.Sent);
+    private int ReadyMediaCount => _records.Count(r => r.MediaStatus == MediaStatus.Ready);
+    private int AwaitingMediaCount => _records.Count(r => r.MediaStatus == MediaStatus.Awaiting);
+    private decimal TotalAmountTry => _records.Sum(r => r.AmountTry);
+
+    private IEnumerable<QurbaniRow> FilteredRows => _rows.Where(row =>
+    {
+        var q = row.Record;
+        if (_periodFilter != "all" && q.Period.ToString() != _periodFilter) return false;
+        var statusOk = _statusFilter switch
+        {
+            "ungrouped" => row.PendingShares > 0 && q.SlaughterStatus != SlaughterStatus.SlaughterCompleted,
+            "grouped" => row.Groups.Count > 0,
+            "completed" => q.SlaughterStatus == SlaughterStatus.SlaughterCompleted,
+            "media_awaiting" => q.MediaStatus == MediaStatus.Awaiting,
+            _ => true
+        };
+        if (!statusOk) return false;
+        if (string.IsNullOrWhiteSpace(_query)) return true;
+        return ErpLogic.ContainsTr(q.DonorName, _query)
+            || ErpLogic.ContainsTr(q.Country, _query)
+            || ErpLogic.ContainsTr(q.Region, _query)
+            || ErpLogic.ContainsTr(q.CertificateNo, _query)
+            || row.Groups.Any(g => ErpLogic.ContainsTr(g.Name, _query));
+    });
+
+    private static bool HasMedia(QurbaniRecord r) => !string.IsNullOrWhiteSpace(r.MediaVideoDuration) || r.MediaPhotoCount > 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInit.ApplyAsync();
+        await ReloadAsync();
+        await LoadRegistryCampaigns();
+    }
+
+    private async Task LoadRegistryCampaigns()
+    {
+        try
+        {
+            _registryCampaigns = await AnimalRegistry.CampaignsAsync(openOnly: true);
+            _campaignId = _registryCampaigns.FirstOrDefault()?.Id.ToString() ?? "";
+        }
+        catch (UnauthorizedAccessException) { _registryCampaigns = []; }
+        catch (Exception) { _error = "Saha operasyonları yüklenemedi."; }
+    }
 
     private async Task ReloadAsync()
     {
         _error = "";
-        try { _records = await AidService.ListQurbaniAsync(); _donations = (await FinanceService.ListDonationsAsync()).Where(d => d.QurbaniRecordId.HasValue).GroupBy(d => d.QurbaniRecordId!.Value).ToDictionary(g => g.Key, g => g.First()); }
+        try
+        {
+            _records = await AidService.ListQurbaniAsync();
+            _donations = (await FinanceService.ListDonationsAsync())
+                .Where(d => d.QurbaniRecordId.HasValue)
+                .GroupBy(d => d.QurbaniRecordId!.Value)
+                .ToDictionary(g => g.Key, g => g.First());
+            try { _grouping = await AidService.QurbaniGroupsAsync(); }
+            catch { _grouping = null; }
+            BuildRows();
+        }
         catch (Exception ex) { _error = ex.Message; }
     }
 
-    private async Task SendMediaAsync(Guid id) { try { await AidService.SendQurbaniMediaAsync(id); await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private void BuildRows()
+    {
+        var pendingByRecord = _grouping?.Pending.ToDictionary(p => p.Record.Id, p => p.Available) ?? [];
+        var groupsByRecord = (_grouping?.Groups ?? [])
+            .SelectMany(g => g.Members.GroupBy(m => m.QurbaniRecordId)
+                .Select(mg => (RecordId: mg.Key, Info: new GroupMembershipInfo(g.Id, g.Name, mg.Count()))))
+            .GroupBy(x => x.RecordId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Info).ToList());
+
+        _rows = _records.Select(r =>
+        {
+            var groups = groupsByRecord.GetValueOrDefault(r.Id) ?? [];
+            var assigned = groups.Sum(g => g.ShareCount);
+            var pending = pendingByRecord.TryGetValue(r.Id, out var avail) ? avail : Math.Max(0, r.Shares - assigned);
+            return new QurbaniRow(r, _donations.GetValueOrDefault(r.Id), groups, pending);
+        }).ToList();
+    }
+
+    private void GoToGrouping(Guid recordId)
+    {
+        _focusRecordId = recordId;
+        Navigation.NavigateTo(AppRoutes.AssociationSacrificePath("groups"));
+    }
+
+    private void OpenDraftShare(QurbaniDraftShareRequest request)
+    {
+        _entryContext = request.Context;
+        _entryDonorId = request.PreselectDonor && request.Context != null
+            ? _donations.GetValueOrDefault(request.Context.Id)?.DonorId : null;
+        _entryOpen = true;
+    }
+
+    private void CloseEntry()
+    {
+        _entryOpen = false;
+        _entryContext = null;
+        _entryDonorId = null;
+    }
+
+    private async Task OnEntrySaved(Guid recordId)
+    {
+        _lastRecordedShareId = recordId;
+        CloseEntry();
+        _groupRefresh++;
+        _query = "";
+        await ReloadAsync();
+        if (_error.Length == 0) _message = "Kurban kaydı eklendi.";
+    }
 }

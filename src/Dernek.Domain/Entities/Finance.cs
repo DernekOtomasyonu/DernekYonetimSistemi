@@ -31,6 +31,7 @@ public class CashflowEntry : TenantEntity
 
 public class Donation : TenantEntity
 {
+    public Guid? SustainableProgramId { get; set; }
     /// <summary>Bağışçı sicilindeki değişmez kimlik, eski kayıtlarda bilinmeyebilir.</summary>
     public Guid? DonorId { get; set; }
     public string DonorName { get; set; } = "";
@@ -90,10 +91,22 @@ public enum FinanceAccountKind
 }
 public sealed class FinanceAccount : TenantEntity
 {
+    public Guid? BankId { get; set; }
+    public BankDefinition? Bank { get; set; }
+    public bool AvailableForPayment => Active && (Kind != FinanceAccountKind.Bank || Bank?.Active == true);
+    public string AccountLabel => Bank is null ? Name : $"{Bank.Name} · {Name}";
+    public bool AcceptsDonations { get; set; }
     public string Name { get; set; } = "";
     public FinanceAccountKind Kind { get; set; }
     public string? Institution { get; set; }
     public string? AccountIdentifier { get; set; }
     public CurrencyCode Currency { get; set; }
     public bool Active { get; set; } = true;
+}
+
+public sealed class TransferReference : TenantEntity
+{
+    public Guid AccountId { get; set; }
+    public decimal Amount { get; set; }
+    public CurrencyCode Currency { get; set; }
 }

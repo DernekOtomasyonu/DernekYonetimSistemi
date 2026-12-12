@@ -41,7 +41,20 @@
                 <p>@Description</p>
             </div>
             <UiAlert Text="@Error" IsError="true" />
+            @if (Role == UserRole.Member)
+            {
+                <details class="member-code-entry" open="@(AidEntry && !PasswordError)">
+                    <summary>Bağışçı erişim koduyla giriş</summary>
+                    <form method="post" action="/api/v1/donor/access/verify" class="login-form">
+                        <AntiforgeryToken />
+                        <label class="login-field">Dernek / Vakıf<div class="login-input-wrap"><UiIcon Name="account_balance" /><select name="slug" required>@foreach(var tenant in Tenants) { <option value="@tenant.Slug">@tenant.Name</option> }</select></div></label>
+                        <label class="login-field">Tek kullanımlık erişim kodu<div class="login-input-wrap"><UiIcon Name="lock" /><input name="code" type="password" required maxlength="48" autocomplete="one-time-code" /></div></label>
+                        <button class="ui-btn ui-btn--primary" type="submit">Kayıtlarımı aç</button>
+                    </form>
+                </details>
+            }
             <form method="post" action="@Action" data-enhance="false" class="login-form">
+                @if (AidEntry) { <input type="hidden" name="destination" value="member-aid" /> }
                 @if (Role != UserRole.PlatformAdmin)
                 {
                     <div class="login-field">
@@ -76,6 +89,8 @@
 </div>
 
 @code {
+    [Parameter] public bool AidEntry { get; set; }
+    private bool PasswordError => Error.StartsWith("E-posta");
     [Parameter] public UserRole Role { get; set; } = UserRole.TenantAdmin;
     [Parameter] public string Error { get; set; } = "";
     [Parameter] public IReadOnlyList<Tenant> Tenants { get; set; } = [];

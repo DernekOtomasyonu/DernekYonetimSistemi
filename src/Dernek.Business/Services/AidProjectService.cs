@@ -8,11 +8,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dernek.Business.Services;
 
+public sealed record QurbaniDraftShareRequest(QurbaniRecord? Context, bool PreselectDonor);
+public sealed record QurbaniPendingShare(QurbaniRecord Record, int Available);
+public sealed record QurbaniGroupingView(List<QurbaniShareGroup> Groups, List<QurbaniPendingShare> Pending);
+public sealed record QurbaniGroupInput(Guid Id, Guid? Revision, string Name, CampaignSpeciesKind Species,
+    IReadOnlyDictionary<Guid, int> Shares);
+
 public interface IAidService
 {
     Task<List<QurbaniRecord>> ListQurbaniAsync(CancellationToken ct = default);
-    Task AddQurbaniAsync(NewQurbaniDto dto, CancellationToken ct = default);
+    Task<QurbaniGroupingView> QurbaniGroupsAsync(CancellationToken ct = default);
+    Task SaveQurbaniGroupAsync(QurbaniGroupInput input, CancellationToken ct = default);
+    Task DeleteQurbaniGroupAsync(Guid groupId, Guid? revision, CancellationToken ct = default);
+    Task<Guid> AddQurbaniAsync(NewQurbaniDto dto, CancellationToken ct = default);
     Task SendQurbaniMediaAsync(Guid id, CancellationToken ct = default);
+    Task<List<FieldOption>> ListCaseworkersAsync(CancellationToken ct = default);
     Task AddSocialAidAsync(NewSocialAidDto input, CancellationToken ct = default);
     Task AddInventoryAsync(NewInventoryDto input, CancellationToken ct = default);
     Task AddSustainableAsync(NewSustainableProgramDto input, CancellationToken ct = default);
@@ -24,6 +34,7 @@ public interface IAidService
     Task<List<InKindInventory>> ListInventoryAsync(CancellationToken ct = default);
     Task DispatchStockAsync(Guid id, int qty, string destination, CancellationToken ct = default);
     Task<List<InventoryMovement>> ListInventoryMovementsAsync(CancellationToken ct = default);
+    Task<List<Donation>> ListProgramDonationsAsync(Guid programId, CancellationToken ct = default);
     Task<List<SustainableProgram>> ListSustainableAsync(CancellationToken ct = default);
 }
 
@@ -42,7 +53,129 @@ public sealed class AidService : IAidService
         return await db.QurbaniRecords.AsNoTracking().OrderByDescending(q => q.SlaughterDate).ToListAsync(ct);
     }
 
-    public async Task AddQurbaniAsync(NewQurbaniDto dto, CancellationToken ct = default)
+    public async Task<QurbaniGroupingView> QurbaniGroupsAsync(CancellationToken ct = default)
+    {
+        var tenantId = await AuthorizeAidAsync(ct);
+        var groups = await _db.Set<QurbaniShareGroup>().AsNoTracking().Where(g => g.TenantId == tenantId)
+            .Include(g => g.Members).ThenInclude(m => m.Record)
+            .OrderByDescending(g => g.CreatedAtUtc).ToListAsync(ct);
+        var records = await _db.QurbaniRecords.AsNoTracking().Where(r => r.TenantId == tenantId &&
+            r.SlaughterStatus != SlaughterStatus.SlaughterCompleted).OrderByDescending(r => r.CreatedAtUtc).ToListAsync(ct);
+        var assignedCounts = groups.SelectMany(g => g.Members).GroupBy(m => m.QurbaniRecordId).ToDictionary(g => g.Key, g => g.Count());
+        return new(groups, records.Select(r => new QurbaniPendingShare(r, r.Shares - assignedCounts.GetValueOrDefault(r.Id)))
+            .Where(r => r.Available > 0).ToList());
+    }
+
+    public async Task SaveQurbaniGroupAsync(QurbaniGroupInput input, CancellationToken ct = default)
+    {
+        var tenantId = await AuthorizeAidAsync(ct);
+        if (input.Id == Guid.Empty || !Enum.IsDefined(input.Species) || input.Name.Trim().Length > 120)
+            throw new InvalidOperationException("Hayvan türünü seçin. Grup adı en fazla 120 karakter olabilir.");
+        var capacity = QurbaniShareGroup.CapacityFor(input.Species);
+        if (input.Shares.Count is 0 || input.Shares.Any(x => x.Value <= 0) || input.Shares.Sum(x => (long)x.Value) > capacity)
+            throw new InvalidOperationException($"Bu hayvan için 1 ile {capacity} arasında hisse seçin.");
+        var name = string.IsNullOrWhiteSpace(input.Name)
+            ? $"{(input.Species == CampaignSpeciesKind.SmallLivestock ? "Küçükbaş" : "Büyükbaş")} · {input.Id.ToString("N")[..8].ToUpperInvariant()}"
+            : input.Name.Trim();
+
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        try
+        {
+            var group = await _db.Set<QurbaniShareGroup>().Include(g => g.Members)
+                .SingleOrDefaultAsync(g => g.TenantId == tenantId && g.Id == input.Id, ct);
+            if (group != null && group.Revision != input.Revision)
+            {
+                var saved = group.Members.GroupBy(m => m.QurbaniRecordId).ToDictionary(g => g.Key, g => g.Count());
+                if (group.Name == name && group.Capacity == capacity && group.Species == input.Species &&
+                    saved.Count == input.Shares.Count && saved.All(x => input.Shares.GetValueOrDefault(x.Key) == x.Value)) return;
+                throw new InvalidOperationException("Grup değişti. Listeyi yenileyip tekrar deneyin.");
+            }
+
+            var ids = input.Shares.Keys.ToArray();
+            var records = await _db.QurbaniRecords.AsNoTracking()
+                .Where(r => r.TenantId == tenantId && ids.Contains(r.Id)).ToListAsync(ct);
+            if (records.Count != ids.Length || records.Any(r => r.SlaughterStatus == SlaughterStatus.SlaughterCompleted) ||
+                records.Select(r => (r.Period, r.QurbaniType, r.SlaughterDate.Year, r.Country, r.Region)).Distinct().Count() != 1)
+                throw new InvalidOperationException("Aynı yıl, dönem, kurban türü ve bölgeden, işlemi tamamlanmamış kayıtları seçin.");
+
+            var otherAssignments = await _db.Set<QurbaniShareGroupMember>().AsNoTracking()
+                .Where(m => m.TenantId == tenantId && m.GroupId != input.Id && ids.Contains(m.QurbaniRecordId)).ToListAsync(ct);
+            var unavailable = otherAssignments.ToLookup(m => m.QurbaniRecordId, m => m.ShareNumber);
+            if (group == null)
+            {
+                if (input.Revision != null) throw new InvalidOperationException("Grup bulunamadı.");
+                group = new QurbaniShareGroup { Id = input.Id, TenantId = tenantId, Code = $"KG-{input.Id:N}" };
+                _db.Add(group);
+            }
+            else if (await _db.QurbaniRecords.AnyAsync(r => r.TenantId == tenantId &&
+                r.SlaughterStatus == SlaughterStatus.SlaughterCompleted &&
+                _db.Set<QurbaniShareGroupMember>().Any(m => m.TenantId == tenantId && m.GroupId == group.Id && m.QurbaniRecordId == r.Id), ct))
+                throw new InvalidOperationException("Tamamlanan kayıt içeren grup düzenlenemez.");
+
+            var existing = group.Members.ToArray();
+            var keep = new HashSet<Guid>();
+            foreach (var record in records)
+            {
+                var count = input.Shares[record.Id];
+                var positions = unavailable[record.Id].ToHashSet();
+                foreach (var member in existing.Where(m => m.QurbaniRecordId == record.Id && m.ShareNumber <= record.Shares)
+                    .OrderBy(m => m.ShareNumber).Take(count))
+                {
+                    keep.Add(member.Id);
+                    positions.Add(member.ShareNumber);
+                    count--;
+                }
+                if (count > record.Shares - positions.Count)
+                    throw new InvalidOperationException("Seçilen kayıtlardan birinde yeterli boş hisse kalmadı.");
+                for (var number = 1; count > 0; number++)
+                {
+                    if (positions.Contains(number)) continue;
+                    _db.Add(new QurbaniShareGroupMember { TenantId = tenantId, GroupId = group.Id, QurbaniRecordId = record.Id,
+                        ShareNumber = number, Code = $"KH-{Guid.NewGuid():N}" });
+                    count--;
+                }
+            }
+            _db.RemoveRange(existing.Where(m => !keep.Contains(m.Id)));
+            group.Name = name;
+            group.Species = input.Species;
+            group.Capacity = capacity;
+            group.Revision = Guid.NewGuid();
+            AuditHelper.Append(_db, _tenant, _user, $"{group.Code} hisse grubu kaydedildi", "Kurban Organizasyonu");
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch { _db.ChangeTracker.Clear(); throw; }
+    }
+
+    public async Task DeleteQurbaniGroupAsync(Guid groupId, Guid? revision, CancellationToken ct = default)
+    {
+        var tenantId = await AuthorizeAidAsync(ct);
+        if (groupId == Guid.Empty) throw new InvalidOperationException("Grup bulunamadı.");
+
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        try
+        {
+            var group = await _db.Set<QurbaniShareGroup>().Include(g => g.Members)
+                .SingleOrDefaultAsync(g => g.TenantId == tenantId && g.Id == groupId, ct)
+                ?? throw new InvalidOperationException("Grup bulunamadı.");
+            if (revision.HasValue && group.Revision != revision.Value)
+                throw new InvalidOperationException("Grup değişti. Listeyi yenileyip tekrar deneyin.");
+
+            if (await _db.QurbaniRecords.AnyAsync(r => r.TenantId == tenantId &&
+                r.SlaughterStatus == SlaughterStatus.SlaughterCompleted &&
+                _db.Set<QurbaniShareGroupMember>().Any(m => m.TenantId == tenantId && m.GroupId == group.Id && m.QurbaniRecordId == r.Id), ct))
+                throw new InvalidOperationException("Kesimi tamamlanan kayıt içeren grup dağıtılamaz.");
+
+            _db.RemoveRange(group.Members);
+            _db.Remove(group);
+            AuditHelper.Append(_db, _tenant, _user, $"{group.Code} hisse grubu dağıtıldı", "Kurban Organizasyonu");
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch { _db.ChangeTracker.Clear(); throw; }
+    }
+
+    public async Task<Guid> AddQurbaniAsync(NewQurbaniDto dto, CancellationToken ct = default)
     {
         await PermissionPolicy.EnsureConfiguredAsync(_db,_tenant.TenantId,_user.UserId,PermissionArea.Finance,ct);
         var db = _db;
@@ -63,6 +196,7 @@ public sealed class AidService : IAidService
         db.QurbaniRecords.Add(qurbani);
         AuditHelper.Append(db, _tenant, _user, $"{donation.DonorName} için {certNo} kurban kaydı oluşturuldu", "Kurban Organizasyonu");
         await db.SaveChangesAsync(ct);
+        return qurbani.Id;
     }
 
     public async Task SendQurbaniMediaAsync(Guid id, CancellationToken ct = default)
@@ -80,13 +214,26 @@ public sealed class AidService : IAidService
     }
     private static bool ValidText(string? value, int max=200) => !string.IsNullOrWhiteSpace(value) && value.Trim().Length<=max;
     private static bool ValidMoney(decimal value) => value>=0 && value<=9999999999999999m && decimal.Round(value,2)==value;
+    private IQueryable<HrStaff> ActiveCaseworkers(Guid tenant) =>
+        _db.HrStaff.AsNoTracking().Where(x => x.TenantId == tenant && x.Status == HrStatus.Active);
+
+    public async Task<List<FieldOption>> ListCaseworkersAsync(CancellationToken ct = default)
+    {
+        var tenant = await AuthorizeAidAsync(ct);
+        return await ActiveCaseworkers(tenant).OrderBy(x => x.FullName).ThenBy(x => x.Code)
+            .Select(x => new FieldOption(x.Id, x.FullName + " · " + x.Code)).ToListAsync(ct);
+    }
+
     public async Task AddSocialAidAsync(NewSocialAidDto input, CancellationToken ct=default)
     {
         var tenant=await AuthorizeAidAsync(ct);
-        if(!Enum.IsDefined(input.Kind)||!ValidText(input.Beneficiary)||!ValidText(input.Program)||!ValidText(input.Country)||!ValidText(input.Region)||!ValidText(input.Quantity)||!ValidText(input.Caseworker)||!ValidText(input.ReceiptReference)||!ValidMoney(input.AmountTry)||input.DeliveryDate==default)
+        if(!Enum.IsDefined(input.Kind)||!ValidText(input.Beneficiary)||!ValidText(input.Program)||!ValidText(input.Country)||!ValidText(input.Region)||!ValidText(input.Quantity)||!ValidText(input.ReceiptReference)||!ValidMoney(input.AmountTry)||input.DeliveryDate==default)
             throw new InvalidOperationException("Yararlanıcı, yardım programı, konum, miktar, tarih, sorumlu ve belge referansı gereklidir.");
         if(await _db.SocialAidTrackings.AnyAsync(x=>x.TenantId==tenant&&x.ReceiptNo==input.ReceiptReference.Trim(),ct)) throw new InvalidOperationException("Teslimat referansı zaten kayıtlı.");
-        var row=new SocialAidTracking{TenantId=tenant,Code=$"SA-{Guid.NewGuid():N}",AidKind=input.Kind,BeneficiaryOrGroup=input.Beneficiary.Trim(),ProgramName=input.Program.Trim(),Country=input.Country.Trim(),Region=input.Region.Trim(),QuantityOrAmountLabel=input.Quantity.Trim(),AmountTry=input.AmountTry,DeliveredDate=DateTime.SpecifyKind(input.DeliveryDate.Date,DateTimeKind.Utc),Caseworker=input.Caseworker.Trim(),ReceiptNo=input.ReceiptReference.Trim(),ProofStatus=ProofStatus.PendingApproval};
+        var caseworkerName = await ActiveCaseworkers(tenant).Where(x => x.Id == input.CaseworkerStaffId)
+            .Select(x => x.FullName).SingleOrDefaultAsync(ct)
+            ?? throw new InvalidOperationException("Derneğin aktif personel listesinden bir saha sorumlusu seçin.");
+        var row=new SocialAidTracking{TenantId=tenant,Code=$"SA-{Guid.NewGuid():N}",AidKind=input.Kind,BeneficiaryOrGroup=input.Beneficiary.Trim(),ProgramName=input.Program.Trim(),Country=input.Country.Trim(),Region=input.Region.Trim(),QuantityOrAmountLabel=input.Quantity.Trim(),AmountTry=input.AmountTry,DeliveredDate=DateTime.SpecifyKind(input.DeliveryDate.Date,DateTimeKind.Utc),CaseworkerStaffId=input.CaseworkerStaffId,Caseworker=caseworkerName,ReceiptNo=input.ReceiptReference.Trim(),ProofStatus=ProofStatus.PendingApproval};
         _db.SocialAidTrackings.Add(row);
         AuditHelper.Append(_db,_tenant,_user,$"{row.Code} sosyal yardım kaydı oluşturuldu","Sosyal Yardımlar");
         await _db.SaveChangesAsync(ct);
@@ -225,6 +372,13 @@ public sealed class AidService : IAidService
         return await db.InKindInventory.AsNoTracking().Where(x=>x.TenantId==tenant).OrderBy(i => i.StockQty).ToListAsync(ct);
     }
 
+    public async Task<List<Donation>> ListProgramDonationsAsync(Guid programId, CancellationToken ct = default)
+    {
+        var tenant = await AuthorizeAidAsync(ct);
+        return await _db.Donations.AsNoTracking().Where(x => x.TenantId == tenant && x.SustainableProgramId == programId)
+            .OrderByDescending(x => x.Date).ThenByDescending(x => x.CreatedAtUtc).ToListAsync(ct);
+    }
+
     public async Task<List<SustainableProgram>> ListSustainableAsync(CancellationToken ct = default)
     {
         var db = _db;
@@ -233,13 +387,18 @@ public sealed class AidService : IAidService
     }
 }
 
+public sealed record ProjectAttendee(Guid MemberId, string Name, DateTime JoinedUtc);
+public sealed record ProjectReport(ProjectEvent Project, List<ProjectAttendee> Attendance, List<Donation> Donations);
+
 public interface IProjectService
 {
     Task AddAsync(NewProjectEventDto input, CancellationToken ct = default);
     Task<List<ProjectEvent>> ListAsync(CancellationToken ct = default);
     Task ContributeAsync(Guid projectId, decimal amountTry, FundingMode mode, Guid donorId, DonationChannel channel = DonationChannel.BankTransfer, CancellationToken ct = default);
     Task ContributeForMemberAsync(Guid projectId, decimal amountTry, FundingMode mode, Guid memberId, CancellationToken ct = default);
-    Task IncrementParticipantAsync(Guid projectId, CancellationToken ct = default);
+    Task<HashSet<Guid>> MyJoinedProjectsAsync(CancellationToken ct = default);
+    Task<ProjectReport> ReportAsync(Guid projectId, CancellationToken ct = default);
+    Task JoinAsync(Guid projectId, CancellationToken ct = default);
 }
 
 public sealed class ProjectService : IProjectService
@@ -267,7 +426,8 @@ public sealed class ProjectService : IProjectService
     public async Task<List<ProjectEvent>> ListAsync(CancellationToken ct = default)
     {
         var db = _db;
-        return await db.ProjectEvents.AsNoTracking().OrderByDescending(p => p.ProgressPct).ToListAsync(ct);
+        var tenant = _tenant.TenantId ?? throw new UnauthorizedAccessException();
+        return await db.ProjectEvents.AsNoTracking().Where(p => p.TenantId == tenant).OrderByDescending(p => p.ProgressPct).ToListAsync(ct);
     }
 
     public Task ContributeAsync(Guid projectId, decimal amountTry, FundingMode mode, Guid donorId, DonationChannel channel = DonationChannel.BankTransfer, CancellationToken ct = default)
@@ -276,11 +436,9 @@ public sealed class ProjectService : IProjectService
     public async Task ContributeForMemberAsync(Guid projectId, decimal amountTry, FundingMode mode, Guid memberId, CancellationToken ct = default)
     {
         var tenantId = _tenant.TenantId ?? throw new InvalidOperationException("Dernek seçilmelidir.");
-        var authorized = _user.UserId.HasValue && await _db.Users.AnyAsync(u => u.Id == _user.UserId && u.TenantId == tenantId && u.MemberId == memberId, ct);
-        if (!authorized) throw new UnauthorizedAccessException("Kendi üye kaydınızla bağış yapabilirsiniz.");
-        var member = await _db.Members.AsNoTracking().FirstOrDefaultAsync(m => m.Id == memberId && m.TenantId == tenantId, ct)
-            ?? throw new InvalidOperationException("Üye kaydı bulunamadı.");
-        await ContributeCoreAsync(projectId, amountTry, mode, null, memberId, member.FullName, DonationChannel.OnlinePos, ct);
+        var member = await CurrentMemberAsync(tenantId, ct);
+        if (member.Id != memberId) throw new UnauthorizedAccessException();
+        await ContributeCoreAsync(projectId, amountTry, mode, null, memberId, member.FullName, DonationChannel.BankTransfer, ct);
     }
 
     private async Task ContributeCoreAsync(Guid projectId, decimal amountTry, FundingMode mode, Guid? donorId, Guid? memberId, string donorName, DonationChannel channel, CancellationToken ct)
@@ -289,15 +447,63 @@ public sealed class ProjectService : IProjectService
         var db = _db;
         var p = await db.ProjectEvents.FirstOrDefaultAsync(x => x.Id == projectId && x.TenantId == tenantId, ct)
             ?? throw new InvalidOperationException("Proje bulunamadı.");
+        if (memberId.HasValue && p.Status == ProjectStatus.Completed) throw new InvalidOperationException("Etkinlik tamamlandı.");
         await _finance.AddDonationCoreAsync(db, new NewDonationDto(donorName, p.Title, amountTry, CurrencyCode.TRY, DonationRestriction.Restricted, mode, donorId, null, channel), ct, p.Country, p.Region, projectId: p.Id, memberId: memberId);
         AuditHelper.Append(db, _tenant, _user, $"{p.Title} projesine {DisplayNames.Of(mode)} bağış eklendi ({amountTry:N0} TRY)", "Proje & Etkinlik");
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task IncrementParticipantAsync(Guid projectId, CancellationToken ct = default)
+    private async Task<Member> CurrentMemberAsync(Guid tenant, CancellationToken ct)
     {
-        var db = _db;
-        var p = await db.ProjectEvents.FirstOrDefaultAsync(x => x.Id == projectId, ct);
-        if (p is not null && p.Participants < p.Capacity) { p.Participants++; await db.SaveChangesAsync(ct); }
+        var actor = _user.UserId ?? throw new UnauthorizedAccessException();
+        return await (from u in _db.Users.AsNoTracking()
+            join m in _db.Members on new { u.TenantId, Id = u.MemberId } equals new { TenantId = (Guid?)m.TenantId, Id = (Guid?)m.Id }
+            where u.TenantId == tenant && u.Id == actor && u.IsActive && u.Role == UserRole.Member &&
+                m.MembershipStatus == MembershipStatus.Active
+            select m).SingleOrDefaultAsync(ct) ?? throw new UnauthorizedAccessException();
+    }
+
+    public async Task<HashSet<Guid>> MyJoinedProjectsAsync(CancellationToken ct = default)
+    {
+        var tenant = _tenant.TenantId ?? throw new UnauthorizedAccessException();
+        var member = await CurrentMemberAsync(tenant, ct);
+        return await _db.Set<ProjectAttendance>().Where(a => a.TenantId == tenant && a.MemberId == member.Id)
+            .Select(a => a.ProjectId).ToHashSetAsync(ct);
+    }
+
+    public async Task JoinAsync(Guid projectId, CancellationToken ct = default)
+    {
+        var tenant = _tenant.TenantId ?? throw new UnauthorizedAccessException();
+        var member = await CurrentMemberAsync(tenant, ct);
+        var attendance = _db.Set<ProjectAttendance>();
+        var existing = attendance.Where(a => a.TenantId == tenant && a.ProjectId == projectId && a.MemberId == member.Id);
+        if (await existing.AnyAsync(ct)) return;
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        var updated = await _db.ProjectEvents.Where(p => p.Id == projectId && p.TenantId == tenant &&
+            p.Status != ProjectStatus.Completed && p.Participants < p.Capacity)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Participants, p => p.Participants + 1), ct);
+        // An earlier concurrent request can have claimed the same place while this update waited.
+        if (await existing.AnyAsync(ct)) return;
+        if (updated == 0) throw new InvalidOperationException("Etkinlik dolu veya katılıma kapalı.");
+        attendance.Add(new ProjectAttendance { TenantId = tenant, ProjectId = projectId, MemberId = member.Id, Code = $"ATT-{Guid.NewGuid():N}" });
+        AuditHelper.Append(_db, _tenant, _user, $"Etkinlik katılımı kaydedildi ({projectId})", "Proje & Etkinlik");
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
+
+    public async Task<ProjectReport> ReportAsync(Guid projectId, CancellationToken ct = default)
+    {
+        var tenant = _tenant.TenantId ?? throw new UnauthorizedAccessException();
+        var actor = _user.UserId ?? throw new UnauthorizedAccessException();
+        await PermissionPolicy.EnsureAsync(_db, tenant, actor, PermissionArea.Finance, ct);
+        var project = await _db.ProjectEvents.AsNoTracking().SingleAsync(p => p.TenantId == tenant && p.Id == projectId, ct);
+        var rows = await (from a in _db.Set<ProjectAttendance>()
+            join m in _db.Members on new { a.TenantId, Id = a.MemberId } equals new { m.TenantId, m.Id }
+            where a.TenantId == tenant && a.ProjectId == projectId
+            orderby m.FullName, m.Id
+            select new ProjectAttendee(m.Id, m.FullName, a.CreatedAtUtc)).ToListAsync(ct);
+        var donations = await _db.Donations.AsNoTracking().Where(d => d.TenantId == tenant && d.ProjectId == projectId)
+            .OrderByDescending(d => d.Date).ThenByDescending(d => d.CreatedAtUtc).ToListAsync(ct);
+        return new(project, rows, donations);
     }
 }

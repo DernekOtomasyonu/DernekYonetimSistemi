@@ -33,6 +33,7 @@ public sealed class ProxyAuthorizationTests
         var orderInput=new OrderInput(Guid.NewGuid(),donor.Id,operation,CurrencyCode.TRY,[new(product,price,3)]);
         var id=await orders.CreateAsync(orderInput);
         var data=await proxies.ListAsync(id);
+        Assert.Equal(3, data.Units.Count);
         await proxies.PrepareUnitsAsync(id,data.OrderRevision);
         await proxies.PrepareUnitsAsync(id,data.OrderRevision);
         data=await proxies.ListAsync(id);Assert.Equal(3,data.Units.Count);Assert.All(data.Units,x=>Assert.False(x.ValidCoverage));

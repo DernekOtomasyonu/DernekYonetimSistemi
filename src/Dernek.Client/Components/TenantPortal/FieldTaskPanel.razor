@@ -7,11 +7,15 @@
 {
     <UiDialog Visible="true" Wide="true" Title="Saha görevleri" OnClose="() => _open = false">
         <UiAlert Text="@_error" IsError="true" />
+        @if (StageIds == null && _targets.Count > 0)
+        {
         <UiSelect Label="Kesinleşmiş plan ve sicil kaydı" Items="@TargetItems" @bind-Value="_target" />
         <UiTextField Label="Kayıt görevinin adı" @bind-Value="_title" />
         <UiTextField Label="Teslim tarihi (UTC)" Type="date" @bind-Value="_due" />
         <UiEvidencePicker Label="İsteğe bağlı konum kaydının dayanağı" Items="@LocationOptions" @bind-Value="_basis" />
         <UiButton OnClick="Create" Disabled="@_busy">Görev taslağı oluştur</UiButton>
+        }
+        @if (_tasks.Count == 0) { <p>Bu kapsamda saha görevi bulunmuyor.</p> }
         @foreach (var task in _tasks)
         {
             <p><UiButton OnClick="() => Select(task)">@task.Title</UiButton> · @State(task.State) · @UiFormat.Date(task.DueUtc)</p>
@@ -37,9 +41,18 @@
                     @if (asset.State == FieldMediaState.PrivacyApproved)
                     { <UiButton OnClick="()=>ReviewMedia(asset,FieldMediaState.Published)">Bağışçılara yayımla</UiButton> }
                     @if (asset.State == FieldMediaState.Published)
-                    { <UiButton OnClick="()=>ReviewMedia(asset,FieldMediaState.Withdrawn)">Yayından kaldır</UiButton> }
+                    { <UiButton OnClick="()=>ShowRecipients(asset.Id)">Hak sahipleri ve erişim davetleri</UiButton>
+                      <UiButton OnClick="()=>ReviewMedia(asset,FieldMediaState.Withdrawn)">Yayından kaldır</UiButton> }
                     <UiButton Disabled="@_busy" OnClick="()=>ShowDecisions(asset.Id)">Karar geçmişi</UiButton>
                 </p>
+                @if (asset.State == FieldMediaState.Published && _recipientMedia == asset.Id)
+                {
+                    @if (_recipients.Count == 0) { <p>Güncel erişim hakkı olan bağışçı bulunamadı.</p> }
+                    @foreach (var person in _recipients)
+                    {
+                        <p>@person.Name <UiButton Small="true" OnClick="() => _recipient = person">Erişim daveti</UiButton></p>
+                    }
+                }
                 @if (_historyId == asset.Id)
                 {
                     @if (_history.Count == 0) { <p>Bu dosya için kaydedilmiş karar geçmişi yok.</p> }
@@ -56,7 +69,8 @@
             @if (row.State is FieldTaskState.Draft or FieldTaskState.Assigned)
             {
                 <UiSelect Label="Doğrulanmış saha personeli" Items="@_people" @bind-Value="_person" />
-                <UiButton OnClick="() => Apply(FieldTaskState.Assigned)" Disabled="@_busy">Personeli ata</UiButton>
+                @if (_people.Count == 0) { <p>Bu saha için doğrulanmış personel bulunmuyor.</p> }
+                <UiButton OnClick="() => Apply(FieldTaskState.Assigned)" Disabled="@(_busy || _people.Count == 0)">Saha personeline ata</UiButton>
             }
             <UiTextField Label="İşlem açıklaması" @bind-Value="_note" />
             @if (row.State == FieldTaskState.Submitted)
@@ -71,7 +85,32 @@
     </UiDialog>
 }
 else { <UiAlert Text="@_error" IsError="true" /> }
+@if (_recipient is {} recipient)
+{
+    <DonorRelationshipDialog @key="recipient.Id" DonorId="@recipient.Id" DonorName="@recipient.Name" OnClose="() => _recipient = null" />
+}
 @code {
+    private List<FieldOption> _recipients = [];
+    private Guid? _recipientMedia;
+    private FieldOption? _recipient;
+    private Task ShowRecipients(Guid id) => Run(async () => {
+        _recipientMedia = null;
+        _recipients = await Media.RecipientsAsync(id);
+        _recipientMedia = id;
+    });
+    [Parameter] public HashSet<Guid>? StageIds { get; set; }
+    private async Task LoadTasks()
+    {
+        _tasks = (await Tasks.ListAsync(OperationId)).Where(t => StageIds == null ||
+            t.WaterStageId.HasValue && StageIds.Contains(t.WaterStageId.Value)).ToList();
+        var active = _tasks.Where(t => t.State != FieldTaskState.Cancelled).Select(t => (t.PlanId,t.AnimalId)).ToHashSet();
+        _targets = StageIds == null ? (await Tasks.TargetsAsync(OperationId)).Where(t => !active.Contains((t.PlanId,t.AnimalId))).ToList() : [];
+    }
+    private async Task LoadMedia()
+    {
+        var ids = _tasks.Select(t => t.Id).ToHashSet();
+        _media = (await Media.ListAsync(OperationId)).Where(m => ids.Contains(m.TaskId)).ToList();
+    }
     [Parameter] public Guid OperationId { get; set; }
     private bool _open, _busy; private Guid? _reminder;
     private List<TaskTarget> _targets=[];
@@ -93,12 +132,12 @@ else { <UiAlert Text="@_error" IsError="true" /> }
         FieldMediaState.Uploading=>"Yükleniyor", FieldMediaState.Queued=>"İşleme sırasında", FieldMediaState.Processing=>"İşleniyor",
         FieldMediaState.PrivacyApproved=>"Yayın onayı bekliyor", FieldMediaState.Review=>"İnceleme bekliyor", FieldMediaState.Published=>"Yayımlandı", FieldMediaState.Withdrawn=>"Yayından kaldırıldı",
         FieldMediaState.Rejected=>"Reddedildi", _=>"İşleme başarısız" };
-    private Task RetryMedia(ReviewMediaRow asset)=>Run(async()=>{await Media.RetryAsync(asset.Id,asset.Revision);_media=await Media.ListAsync(OperationId);});
+    private Task RetryMedia(ReviewMediaRow asset)=>Run(async()=>{await Media.RetryAsync(asset.Id,asset.Revision);await LoadMedia();});
     private Task ReviewMedia(ReviewMediaRow asset,FieldMediaState state) => Run(async () => {
         if (!Guid.TryParse(_reviewDocument, out var evidence)) throw new InvalidOperationException("Karar için arşiv belgesi seçin.");
         await Media.DecideAsync(asset.Id,new(asset.Revision,evidence,state));
         if (_historyId == asset.Id) _history = await Media.DecisionsAsync(asset.Id);
-        _media=await Media.ListAsync(OperationId);
+        await LoadMedia();
     });
     private string _basis = "";
     private IEnumerable<UiSelect.SelectItem> LocationOptions => new[] { new UiSelect.SelectItem("", "Konum alınmasın") }.Concat(_evidence);
@@ -118,15 +157,16 @@ else { <UiAlert Text="@_error" IsError="true" /> }
     }
     private Task Open() => Run(async () => {
         try { _evidence=(await Compliance.ListEvidenceAsync()).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title)).ToList(); } catch(UnauthorizedAccessException) { _evidence=[]; }
-        _media=await Media.ListAsync(OperationId);_reviewDocument="";_historyId=null;
-        _targets=await Tasks.TargetsAsync(OperationId); _tasks=await Tasks.ListAsync(OperationId);
+        _recipientMedia = null; _recipient = null;
+        await LoadTasks(); await LoadMedia();_reviewDocument="";_historyId=null;
+        _selected=null;
         _target=TargetItems.FirstOrDefault()?.Value??"";_due=DateTime.UtcNow.AddDays(1).ToString("yyyy-MM-dd");_createCommand=Guid.NewGuid();_open=true;
     });
     private Task Create() => Run(async () => {
         var target=_targets.Single(x=>$"{x.PlanId:N}/{x.AnimalId:N}"==_target);
         var due=DateTime.SpecifyKind(DateOnly.ParseExact(_due,"yyyy-MM-dd").ToDateTime(TimeOnly.MaxValue),DateTimeKind.Utc);
         await Tasks.CreateAsync(new(_createCommand,OperationId,target.PlanId,target.AnimalId,_title,due,Guid.TryParse(_basis,out var basis)?basis:null));
-        _tasks=await Tasks.ListAsync(OperationId); _createCommand=Guid.NewGuid(); _title="";
+        await LoadTasks(); _createCommand=Guid.NewGuid(); _title="";
     });
     private Task Select(OperationFieldTask row) => Run(async () => {
         var people=new List<UiSelect.SelectItem>();
@@ -143,6 +183,6 @@ else { <UiAlert Text="@_error" IsError="true" /> }
         Guid? grant=state==FieldTaskState.Assigned?Guid.Parse(_person):null;
         Guid? evidence=state is FieldTaskState.Approved or FieldTaskState.NeedsCorrection?RecordFormValues.RequiredGuid(_document, "Arşiv belgesi"):null;
         await Tasks.ManageAsync(task.Id,new(_editCommand,task.Revision,state,grant,evidence,_note));
-        _tasks=await Tasks.ListAsync(OperationId);_selected=null;
+        await LoadTasks();_selected=null;
     });
 }

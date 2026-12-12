@@ -61,7 +61,11 @@
         </nav>
         <div class="ui-drawer-foot">
             <div>DernekOtomasyonu · Dernek Otomasyonu</div>
+            @if (LogoutForm != null) {
+            <button type="submit" form="@LogoutForm"  data-enhance-nav="false" class="ui-btn ui-btn--sm"><UiIcon Name="logout" /> Çıkış Yap</button>
+            } else {
             <a href="/auth/logout" data-enhance-nav="false" class="ui-btn ui-btn--sm"><UiIcon Name="logout" /> Çıkış Yap</a>
+            }
         </div>
     </aside>
 
@@ -73,7 +77,11 @@
             <span class="ws-title">· @WorkspaceTitle</span>
             <span class="spacer"></span>
             @ToolbarActions
+            @if (LogoutForm != null) {
+            <button type="submit" form="@LogoutForm" class="ui-icon-btn" data-enhance-nav="false"  aria-label="Çıkış"><UiIcon Name="logout" /></button>
+            } else {
             <a class="ui-icon-btn" data-enhance-nav="false" href="/auth/logout" aria-label="Çıkış"><UiIcon Name="logout" /></a>
+            }
         </header>
         <main class="ui-content">@ChildContent</main>
         <nav class="ui-tabbar" aria-label="Hızlı menü">
@@ -86,6 +94,7 @@
 </div>
 
 @code {
+    [Parameter] public string? LogoutForm { get; set; }
     [Parameter] public bool CompactNavigation { get; set; }
     [Parameter] public string WorkspaceTitle { get; set; } = "";
     [Parameter] public string RoleLabel { get; set; } = "";

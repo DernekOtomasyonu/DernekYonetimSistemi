@@ -11,6 +11,7 @@ public sealed record WaterProjectInput(Guid CommandId, Guid ProjectEventId, Guid
 public sealed record WaterDecision(Guid Revision, Guid EvidenceId, WaterProjectStatus Status, string Note);
 public sealed record WaterStageInput(Guid CommandId, Guid Revision, string Title, int Weight, DateTime DueUtc, Guid? PrerequisiteId = null);
 public sealed record WaterProductInput(Guid Revision, Guid ProductId);
+public sealed record WaterContributor(Guid DonorId, string Name, string OrderCode, decimal Amount, CampaignOrderStatus Status, int PublishedMediaCount);
 public sealed record WaterFunding(decimal Confirmed, decimal Pending, decimal Refunds, int Donors);
 public sealed record WaterProjectView(WaterProject Project, string Title);
 public sealed record WaterCatalog(List<FieldOption> Projects, List<FieldOption> Campaigns, List<FieldOption> Sites, List<FieldOption> Products);
@@ -68,6 +69,14 @@ public sealed class WaterProjectService(DernekDbContext db, CampaignAnimalServic
         db.Add(row); await SaveAsync(row, "Su kuyusu proje kaydı oluşturuldu", ct); return row.Id;
     }
 
+    public async Task<List<Guid>> LinkedProductsAsync(Guid key, CancellationToken ct = default)
+    {
+        var (project, _) = await FindAsync(key, ct);
+        return await db.Set<WaterProjectProduct>().AsNoTracking()
+            .Where(x => x.TenantId == project.TenantId && x.OperationId == project.OperationId && x.WaterProjectId == key)
+            .Select(x => x.ProductId).ToListAsync(ct);
+    }
+
     public async Task LinkProductAsync(Guid key, WaterProductInput input, CancellationToken ct = default)
     {
         var (row, _) = await FindAsync(key, ct);
@@ -102,6 +111,17 @@ public sealed class WaterProjectService(DernekDbContext db, CampaignAnimalServic
     {
         var (row, _) = await FindAsync(key, ct);
         return await db.Set<WaterStage>().AsNoTracking().Where(x => x.TenantId == row.TenantId && x.WaterProjectId == key).OrderBy(x => x.DueUtc).ToListAsync(ct);
+    }
+
+    public async Task<List<WaterContributor>> ContributorsAsync(Guid key, CancellationToken ct = default)
+    {
+        var (project, _) = await FindAsync(key, ct);
+        var id = project.TenantId;
+        return await db.CampaignOrders.AsNoTracking().Where(o => o.TenantId == id && o.OperationId == project.OperationId &&
+            o.WaterProjectId == key && o.Status != CampaignOrderStatus.Cancelled).OrderBy(o => o.Donor.Name).ThenBy(o => o.Code)
+            .Select(o => new WaterContributor(o.DonorId, o.Donor.Name, o.Code, o.TotalAmount, o.Status,
+                db.Set<FieldMediaWaterOrder>().Count(l => l.TenantId == id && l.OrderId == o.Id &&
+                    db.Set<FieldMedia>().Any(v => v.TenantId == id && v.Id == l.MediaId && v.State == FieldMediaState.Published)))).ToListAsync(ct);
     }
 
     public async Task<WaterFunding> FundingAsync(Guid key, CancellationToken ct = default)

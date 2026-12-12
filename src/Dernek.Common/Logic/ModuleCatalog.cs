@@ -23,7 +23,7 @@ public static class ModuleCatalog
         new("branches", "Şube & Temsilcilikler", "member-operations", "Genel merkez, yurt içi şubeler ve uluslararası ülke ofisleri", "account_balance"),
         new("dues-cashflow", "Aidat & Nakit Akışı", "member-operations", "Çoklu döviz nakit giriş-çıkış defteri ve tahsilat akışı", "account_balance_wallet"),
         new("projects-events", "Proje & Etkinlik Yönetimi", "member-operations", "Ülke/bölge projeleri, sabit/esnek fonlama ve Genel Kurul takibi", "event"),
-        new("sacrifice-management", "Kurban Organizasyonu", "aid-donations", "Bayram/Yıl içi kurban dönemleri, Vacip/Adak/Akika ve video/görsel gönderimi", "pets"),
+        new("sacrifice-management", "Kurban Organizasyonu", "aid-donations", "Bayram/Yıl içi kurban dönemleri, Vacip/Adak/Akika ve video/görsel gönderimi", "workspaces"),
         new("social-aid", "Sosyal Yardımlar & Takip", "aid-donations", "Yapılan sosyal yardımların ülke/bölge bazlı teslimat ve makbuz takibi", "handshake"),
         new("donations", "Bağış Yönetimi", "aid-donations", "Şartlı/şartsız bağış kayıtları, dijital makbuz ve mutabakat", "receipt_long"),
         new("cash-aid", "Nakdi Yardımlar", "aid-donations", "İhtiyaç sahibi hane incelemeleri, burs ve acil nakdi destek onayları", "payments"),

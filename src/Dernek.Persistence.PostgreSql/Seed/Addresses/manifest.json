@@ -1,0 +1,187 @@
+{
+  "source": "TKGM MAKS / Yap\u0131.Net",
+  "rows": 1045604,
+  "linksByDepth": [
+    81,
+    973,
+    49646,
+    1247299,
+    27449765
+  ],
+  "unavailableParents": [
+    {
+      "depth": 4,
+      "parent": "b7571ee4-dfee-47eb-9153-0547dd633334"
+    },
+    {
+      "depth": 4,
+      "parent": "d90f0403-3dc1-4957-b9ae-07294671f76b"
+    },
+    {
+      "depth": 4,
+      "parent": "8539c84d-1d84-43c5-96ae-7362f90fd643"
+    },
+    {
+      "depth": 4,
+      "parent": "71c0c6f7-57f5-457a-a3cb-bd617cb6182d"
+    },
+    {
+      "depth": 4,
+      "parent": "07a0033e-7d40-4ee5-aa16-bc8001371112"
+    },
+    {
+      "depth": 4,
+      "parent": "36498de9-5d01-48e9-9ecd-492adfcc4856"
+    },
+    {
+      "depth": 4,
+      "parent": "b1e60b5e-9beb-44e6-b161-2dc6569f2296"
+    },
+    {
+      "depth": 4,
+      "parent": "a6558d24-663c-4588-865b-5deca02988c8"
+    },
+    {
+      "depth": 4,
+      "parent": "6318f809-49f1-438b-b97e-a21e461d7733"
+    },
+    {
+      "depth": 4,
+      "parent": "6041dde8-7d08-4bbe-aee5-e1240cdb2b84"
+    },
+    {
+      "depth": 4,
+      "parent": "e5c68500-c866-4908-83a7-eb8ed2a269c1"
+    }
+  ],
+  "parts": [
+    {
+      "file": "tr-maks-000.copy.gz",
+      "sha256": "9c844067886efcd64e6c955702a4b193f90356bed8018c9f7bd8a7a54e74f2a5"
+    },
+    {
+      "file": "tr-maks-001.copy.gz",
+      "sha256": "3da117442b8cf1c0ae0dfa9fcc4bd89fc268f4da8ce0fddc5ee362ececf3da59"
+    },
+    {
+      "file": "tr-maks-002.copy.gz",
+      "sha256": "53b70a1fae63d180bee795c1f07d3d4b2dda80251eda6c94d1c4551b52d672f9"
+    },
+    {
+      "file": "tr-maks-003.copy.gz",
+      "sha256": "1dfa8aa7facd284619b5f8ea9c9bd0249385aba3e51ef3a387c317bc1f7434be"
+    },
+    {
+      "file": "tr-maks-004.copy.gz",
+      "sha256": "934d9ffe703d88872859e66e1fd01ca0cf0f133906ad8229582b5a8cca0545a3"
+    },
+    {
+      "file": "tr-maks-005.copy.gz",
+      "sha256": "95b7b732f431b6908bff878d84512c2c2fd6aa8b1265840222bd07dab68e850f"
+    },
+    {
+      "file": "tr-maks-006.copy.gz",
+      "sha256": "0421aa90b504eb2fe2438b9edc5ba709b5ac71c8c8c0a25aab28bcf2a3be90b7"
+    },
+    {
+      "file": "tr-maks-007.copy.gz",
+      "sha256": "a0acfa37b83889e066a323b2b914fe07e9939786114d9b87688dd1be3acf70e9"
+    },
+    {
+      "file": "tr-maks-008.copy.gz",
+      "sha256": "d76cdb351b023466283bf9d1765646f560d59cd8ed75727fdb8cf1b2b4765944"
+    },
+    {
+      "file": "tr-maks-009.copy.gz",
+      "sha256": "b67d4fc037c65b1e812e7e5c208742f988c0da1a78d2542aeabd80522c678129"
+    },
+    {
+      "file": "tr-maks-010.copy.gz",
+      "sha256": "707c724047dbb3eeb5a2fe817611a6e2728f430b41d8c5e50be2aafc54dfa901"
+    },
+    {
+      "file": "tr-maks-011.copy.gz",
+      "sha256": "8d00e9e3b9a627ab443a0de6247840e89d635f20c7766c95884bbe58f41032c1"
+    },
+    {
+      "file": "tr-maks-012.copy.gz",
+      "sha256": "dbe18a4882a3335dd661fa99c84601552887bc48a5da0a5042f17133ea18c191"
+    },
+    {
+      "file": "tr-maks-013.copy.gz",
+      "sha256": "38b76a175af8f64b046760c80eee798cc5ddf5a940e784a7153bc05bd1759497"
+    },
+    {
+      "file": "tr-maks-014.copy.gz",
+      "sha256": "9381048c72530b07abd8edeca90a84b9ab8deb08a6c0e657c9df88658f6dd446"
+    },
+    {
+      "file": "tr-maks-015.copy.gz",
+      "sha256": "dcd0600f30808b6bf3548bc146acde6263a77352c70227d917a06d6903707ce5"
+    },
+    {
+      "file": "tr-maks-016.copy.gz",
+      "sha256": "4b51113837c893861cfec385c828c59ad716e145439f50467c6dc1a3ca12dbbf"
+    },
+    {
+      "file": "tr-maks-017.copy.gz",
+      "sha256": "f53398717fd592934a8bbf66e336523d601e66eb7c1cdbb14796b9afd777c6c8"
+    },
+    {
+      "file": "tr-maks-018.copy.gz",
+      "sha256": "b156b0c59b565072c06743081a659f59c79347c36d6256f89664c23feb055d68"
+    },
+    {
+      "file": "tr-maks-019.copy.gz",
+      "sha256": "2e1d088c058f3b3b89bcf0b7a6676cc7cc41e5ecb072d23da57e1fbcff65e5b9"
+    },
+    {
+      "file": "tr-maks-020.copy.gz",
+      "sha256": "5326ff195e4e3d472cccb4e0a5702cc327b2e3548ace4924a382751ade4a3c79"
+    },
+    {
+      "file": "tr-maks-021.copy.gz",
+      "sha256": "a01d49eecf81e7a0702f5598085c04abf5f0b795b340a686d2db18580d375926"
+    },
+    {
+      "file": "tr-maks-022.copy.gz",
+      "sha256": "f623746df2db8368aae95f727ee55c2a8063c763bf988e9ba4ca63b44da78074"
+    },
+    {
+      "file": "tr-maks-023.copy.gz",
+      "sha256": "54791ff12d1e5ebb943b9c500cb8629c205f4946909d09454b4d3d02637d99e4"
+    },
+    {
+      "file": "tr-maks-024.copy.gz",
+      "sha256": "7bd43a83afd3c1f7083dcac143bf7727b028a8897f231dc2a049c68175ba635a"
+    },
+    {
+      "file": "tr-maks-025.copy.gz",
+      "sha256": "717bbb0c0d97c159746635855c6c5eba3c8894a5e47f3095603a0b70130cde22"
+    },
+    {
+      "file": "tr-maks-026.copy.gz",
+      "sha256": "1a4e100b7a2262c6c9a0d46375f68e565a5dfbce6ad95f42f3ffdfd8603895d8"
+    },
+    {
+      "file": "tr-maks-027.copy.gz",
+      "sha256": "e7bfd5fdb86902a73f004cd42e2ac764c58b956397b19235c2e47909f2a7e469"
+    },
+    {
+      "file": "tr-maks-028.copy.gz",
+      "sha256": "9dafd7c6130f9b61159262e6155ede741cb34a774b32f2141e88f7a1cb81a659"
+    },
+    {
+      "file": "tr-maks-029.copy.gz",
+      "sha256": "6f707e2cdeff0e09c1c908fb038bab5fb193798dd29dbe8cc60c19556f4740f5"
+    },
+    {
+      "file": "tr-maks-030.copy.gz",
+      "sha256": "3def67b37003e144b3029c38d6ada48ee8e746517d064504bac1c56cea31590a"
+    },
+    {
+      "file": "tr-maks-031.copy.gz",
+      "sha256": "e8468b00517f5d814b2d30889f9b30077091615df2921e54b46fab01eb0a0b0d"
+    }
+  ]
+}

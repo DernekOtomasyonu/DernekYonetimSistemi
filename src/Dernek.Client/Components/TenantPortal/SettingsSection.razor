@@ -115,6 +115,8 @@
                 }
                 @if (Section == "payments")
                 {
+                    <DonationPresetSettings />
+                    <DonationFormSettings />
                     <UiSettingsGroup Title="İşlemler" Footer="Bağış kayıtları ve makbuzlar Bağış Yönetimi bölümünde tutulur.">
                         <UiSettingsRow Title="Bağış Yönetimi" Description="Bağış kayıtlarını görüntüle veya yeni kayıt oluştur" Icon="receipt_long" Tone="green" Href="@AppRoutes.AssociationModulePath("donations")" />
                     </UiSettingsGroup>

@@ -49,12 +49,9 @@ else
                 <UiTextField Label="E-posta" Type="email" @bind-Value="_profile.Details.ContactEmail" Disabled="@_saving" />
                 <UiTextField Label="Telefon" Type="tel" @bind-Value="_profile.Details.ContactPhone" Disabled="@_saving" />
                 <div class="form-row">
-                    <UiTextField Label="Ülke" @bind-Value="_profile.Details.Country" Disabled="@_saving" />
-                    <UiTextField Label="İl" @bind-Value="_profile.Details.City" Disabled="@_saving" />
-                    <UiTextField Label="İlçe" @bind-Value="_profile.Details.District" Disabled="@_saving" />
+                    <AddressPicker Depth="5" @bind-Country="_profile.Details.Country" @bind-City="_profile.Details.City" @bind-District="_profile.Details.District" @bind-Address="_profile.Details.Address" Disabled="@_saving" />
                     <UiTextField Label="Posta Kodu" @bind-Value="_profile.Details.PostalCode" Disabled="@_saving" />
                 </div>
-                <UiTextField Label="Adres" @bind-Value="_profile.Details.Address" Disabled="@_saving" />
             </div>
         </UiSettingsGroup>
         <UiSettingsGroup Title="Dijital Profiller">

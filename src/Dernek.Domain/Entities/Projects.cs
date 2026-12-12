@@ -25,6 +25,12 @@ public class ProjectEvent : TenantEntity
     public ProjectStatus Status { get; set; } = ProjectStatus.Planned;
 }
 
+public sealed class ProjectAttendance : TenantEntity
+{
+    public Guid ProjectId { get; set; }
+    public Guid MemberId { get; set; }
+}
+
 public class Campaign : TenantEntity
 {
     public bool? RequiresCollectionPermit { get; set; }

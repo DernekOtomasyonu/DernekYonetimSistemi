@@ -1,0 +1,49 @@
+@inject DonationFormService Forms
+@inject NavigationManager Navigation
+<UiSettingsGroup Title="Bağış formu ve banka hesapları" Footer="Yayıma açtığınız hesaplar üye portalında ve paylaşılabilir bağış formunda görünür.">
+<div class="record-form-section">
+    <UiAlert Text="@_error" IsError="true" />
+    @if (_info != null)
+    {
+        @foreach (var b in _info.Banks)
+        {
+            <div class="listrow"><span class="grow"><strong>@b.Bank · @b.Currency</strong><br /><small>@b.Iban</small></span>
+                <UiSwitch Value="b.Published" Label="Yayımla" Disabled="_busy" ValueChanged="v => Publish(b.Id, v)" /></div>
+        }
+        @if (_info.Banks.Length == 0) { <p>Bağış kabul etmek için geçerli IBAN içeren bir banka hesabı ekleyin.</p> }
+        <UiButton Variant="Outlined" Icon="account_balance" Href="@AppRoutes.AssociationModulePath("dues-cashflow")">Finans hesapları</UiButton>
+        @if (_info.Banks.Any(b => b.Published))
+        {
+            <div class="ui-field"><label for="donation-link">Paylaşılabilir form bağlantısı</label><input id="donation-link" readonly value="@Link" /></div>
+            <div class="ui-field"><label for="donation-embed">Sitenize eklemek için HTML kodu</label><input id="donation-embed" readonly value="@Embed" /></div>
+            <a href="@Link" target="_blank" rel="noopener">Formu önizle</a>
+        }
+        @if (_recent.Count > 0)
+        {
+            <h3>Son havale referansları</h3>
+            @foreach (var r in _recent) { <div class="listrow"><span class="grow">@r.Code · @UiFormat.Date(r.CreatedAtUtc)</span><strong>@UiFormat.Money(r.Amount,r.Currency)</strong></div> }
+        }
+    }
+</div>
+</UiSettingsGroup>
+@code {
+    private DonationFormInfo? _info;
+    private List<TransferReference> _recent = [];
+    private string _error = "";
+    private bool _busy;
+    private string Link => Navigation.ToAbsoluteUri("donate/" + Uri.EscapeDataString(_info!.Slug)).AbsoluteUri;
+    private string Embed => $"<iframe src=\"{System.Net.WebUtility.HtmlEncode(Link)}\" title=\"Bağış formu\" loading=\"lazy\" style=\"width:100%;height:680px;border:0\"></iframe>";
+    protected override async Task OnInitializedAsync()
+    {
+        try { _info = await Forms.ReadAsync(manage:true); _recent = await Forms.RecentAsync(); }
+        catch { _error = "Bağış formu ayarları yüklenemedi."; }
+    }
+    private async Task Publish(Guid id,bool publish)
+    {
+        if (_busy) return;
+        _busy = true; _error = "";
+        try { await Forms.PublishAsync(id,publish); _info = await Forms.ReadAsync(manage:true); }
+        catch { _error = "Hesabın yayın durumu güncellenemedi."; }
+        finally { _busy = false; }
+    }
+}

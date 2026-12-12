@@ -2,11 +2,12 @@
 @using QRCoder
 @inject OperationLabelService Labels
 @inject IJSRuntime JS
-<UiButton Disabled="@_busy" OnClick="Load">@L("QR ve barkod etiketleri","QR and barcode labels")</UiButton>
+<UiButton Icon="qr_code" Disabled="@_busy" OnClick="Load">@L("QR ve barkod etiketleri","QR and barcode labels")</UiButton>
 @if (_labels != null)
 {
-    <UiSelect Label="@L("Etiket hedefi","Label target")" Items="@Targets" @bind-Value="_target" />
-    <UiButton Disabled="@_busy" OnClick="Show">@L("Etiketi aç","Open label")</UiButton>
+    @if (!Targets.Any()) { <p>@L("Etiket için onaylı bir hayvan, grup veya hazırlanmış hisse seçilebilir.","Labels are available for approved animals, groups or prepared shares.")</p> }
+    <UiSelect Label="@L("Etiket hedefi","Label target")" Items="@Targets" Value="@_target" ValueChanged="SelectTarget" />
+    <UiButton Disabled="@(_busy || string.IsNullOrEmpty(_target))" OnClick="Show">@L("Etiketi aç","Open label")</UiButton>
     <UiTextField Label="@L("Okutulan kod","Scanned code")" @bind-Value="_scan" />
     <UiButton Disabled="@_busy" OnClick="Resolve">@L("Kodu sorgula","Resolve code")</UiButton>
     @if (_resolved != null) { <p>@_resolved.Name</p> }
@@ -20,7 +21,7 @@
             <rect width="@_width" height="60" fill="white" />
             @foreach (var bar in _bars) { <rect x="@bar.X" width="@bar.Width" height="56" y="2" fill="black" /> }
         </svg>
-        <span>@_label.Value</span>
+        <strong>@_printedTitle</strong><span>@_label.Value</span>
     </div>
     <UiButton OnClick="Print">@L("Yazdır","Print")</UiButton>
     <UiTextField Label="@L("Etiket iptal gerekçesi","Reason for revoking label")" @bind-Value="_reason" />
@@ -31,6 +32,10 @@
     [Parameter] public Guid OperationId { get; set; }
     [Parameter] public List<CampaignAnimal> Animals { get; set; } = [];
     [Parameter] public List<AnimalGroupRow> Groups { get; set; } = [];
+    [Parameter] public WaterProjectView? Well { get; set; }
+    [Parameter] public List<ShareRosterRow> Shares { get; set; } = [];
+    private string _printedTitle = "";
+    private void SelectTarget(string value) { _target = value; _label = null; }
     private List<LabelReference>? _labels;
     private LabelResult? _label;
     private LabelTarget? _resolved;
@@ -41,7 +46,9 @@
     private IEnumerable<UiSelect.SelectItem> Targets => Animals.Where(x => x.ApprovedBy.HasValue && !x.Unavailable)
         .Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Tag))
         .Concat(Groups.Where(x => x.Group.ApprovedBy.HasValue && !x.Group.Cancelled)
-            .Select(x => new UiSelect.SelectItem(x.Group.Id.ToString(), x.Group.Name)));
+            .Select(x => new UiSelect.SelectItem(x.Group.Id.ToString(), x.Group.Name)))
+        .Concat(Shares.Select(x => new UiSelect.SelectItem(x.Id.ToString(), $"{x.Donor} · {x.Animal} · {x.Code}")))
+        .Concat(Well is null ? [] : new[] { new UiSelect.SelectItem(Well.Project.Id.ToString(), Well.Title) });
     private string L(string tr, string en) => English ? en : tr;
     private async Task Run(Func<Task> command)
     {
@@ -51,14 +58,17 @@
         catch (Exception) { _error = L("Etiket işlemi tamamlanamadı. Kod, yetki ve kayıt durumunu kontrol edin.","Check the code, access and record status."); }
         finally { _busy = false; }
     }
-    private Task Load() => Run(async () => { _labels = await Labels.ListAsync(OperationId); _target = Targets.FirstOrDefault()?.Value ?? ""; });
+    private Task Load() => Run(async () => { _label = null; _labels = await Labels.ListAsync(OperationId); _target = Targets.FirstOrDefault()?.Value ?? ""; });
     private Task Show() => Run(async () => {
         _label = null;
         if (!Guid.TryParse(_target, out var key)) throw new InvalidOperationException();
-        var existing = _labels!.FirstOrDefault(x => x.AnimalId == key || x.GroupId == key);
+        var existing = _labels!.FirstOrDefault(x => x.AnimalId == key || x.GroupId == key || x.WaterProjectId == key || x.ShareId == key);
         var animal = Animals.FirstOrDefault(x => x.Id == key);
         var group = Groups.FirstOrDefault(x => x.Group.Id == key)?.Group;
-        var id = existing?.Id ?? await Labels.IssueAsync(new(Guid.NewGuid(), OperationId, animal?.Id, group?.Id, animal?.Revision ?? group!.Revision));
+        var share = Shares.FirstOrDefault(x => x.Id == key);
+        var well = Well?.Project.Id == key ? Well.Project : null;
+        _printedTitle = animal?.Tag ?? group?.Name ?? share?.Code ?? Well?.Title ?? "";
+        var id = existing?.Id ?? await Labels.IssueAsync(new(Guid.NewGuid(), OperationId, animal?.Id, group?.Id, animal?.Revision ?? group?.Revision ?? share?.Revision ?? well!.Revision, well?.Id, share?.Id));
         _label = await Labels.PrintAsync(id); _labels = await Labels.ListAsync(OperationId);
         using var generator = new QRCodeGenerator();
         using var data = generator.CreateQrCode(_label.Value, QRCodeGenerator.ECCLevel.M);

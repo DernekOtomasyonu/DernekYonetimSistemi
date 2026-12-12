@@ -11,6 +11,9 @@ public static class ServiceCollectionExtensions
     {
         services.AddScoped<ICurrentUserContext, CurrentUserContext>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<AddressDirectoryService>();
+        services.AddScoped<BankDirectoryService>();
+        services.AddScoped<DonationFormService>();
         services.AddScoped<IOrganizationProfileService, OrganizationProfileService>();
         services.AddScoped<ITeamService, TeamService>();
         services.AddScoped<IAdminService, AdminService>();

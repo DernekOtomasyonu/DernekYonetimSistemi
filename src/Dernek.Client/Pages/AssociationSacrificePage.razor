@@ -1,0 +1,26 @@
+@page "/association/modules/sacrifice-management"
+@page "/association/modules/sacrifice-management/{Section}"
+@attribute [Authorize(Roles = "TenantAdmin,PlatformAdmin")]
+@inject NavigationManager Navigation
+
+<PageTitle>@(EffectiveSection == "groups" ? "Kurban Grup Yönetimi" : "Kurban Organizasyonu") | DernekOtomasyonu</PageTitle>
+@if (_redirect is null)
+{
+    <DernekPortal Slug="sacrifice-management" SacrificePage="@EffectiveSection" />
+}
+
+@code {
+    [Parameter] public string? Section { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] private string? LegacyTab { get; set; }
+    private string? _redirect;
+    private string EffectiveSection => Section is "groups" or "field" ? Section : "";
+
+    protected override void OnParametersSet()
+    {
+        var section = Section ?? LegacyTab;
+        _redirect = LegacyTab is not null || (Section is not null && EffectiveSection.Length == 0)
+            ? AppRoutes.AssociationSacrificePath(section is "groups" or "field" ? section : null)
+            : null;
+        if (_redirect is not null) Navigation.NavigateTo(_redirect, replace: true);
+    }
+}

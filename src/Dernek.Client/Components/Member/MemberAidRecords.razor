@@ -1,0 +1,20 @@
+<div class="member-aid-records">
+        @foreach (var order in Data.Orders)
+        {
+            <UiCard Title="@order.Campaign"><p>@order.Code · @UiFormat.Money(order.Total,order.Currency) · @DisplayNames.Of(order.Status)</p>
+                <details><summary>Hisse ve belgeleri göster</summary><ul>@foreach (var share in Data.Shares.Where(x=>x.Order==order.Code))
+                { <li>Hisse @share.Unit · @DisplayNames.Of(share.Status)
+                    @if (share.AnimalTag != null) { <span> · Küpe @share.AnimalTag · Hayvandaki hisse sırası @share.AnimalSlot</span> }
+                    @foreach (var proof in share.Media) { <AidProof Id="proof" /> }
+                </li> }</ul></details>
+            </UiCard>
+        }
+        @foreach (var water in Data.Water)
+        {
+            <UiCard Title="@water.Project"><p>@water.OrderCode · @string.Join(" · ", water.ApprovedStages)</p>
+                @foreach (var proof in water.Media) { <AidProof Id="proof" /> }
+            </UiCard>
+        }
+        @if (Data.Orders.Count==0) { <UiCard Icon="receipt_long" Title="Kampanya siparişleri"><p class="muted">Henüz bir kampanya siparişiniz yok.</p></UiCard> }
+</div>
+@code { [Parameter, EditorRequired] public DonorActivity Data { get; set; } = default!; }

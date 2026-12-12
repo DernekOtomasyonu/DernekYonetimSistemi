@@ -1,0 +1,23 @@
+:root {
+    --press-duration: 100ms;
+    --press-easing: cubic-bezier(.17, .67, .45, 1);
+}
+
+:is(button, a[href], summary, select, [role="button"], [role="switch"],
+    input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"]),
+    label:has(input[type="file"])):not(:disabled, [aria-disabled="true"], .ui-menu-backdrop, :has(input:disabled)) {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: filter var(--press-duration) var(--press-easing),
+                background-color var(--press-duration) ease, border-color var(--press-duration) ease,
+                color var(--press-duration) ease, box-shadow var(--press-duration) ease;
+
+    &:active {
+        filter: brightness(.92);
+        box-shadow: inset 0 0 0 100vmax rgb(110 125 148 / 10%);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        transition: none;
+    }
+}

@@ -31,7 +31,7 @@
     }
     else
     {
-    <CascadingValue @key="(Slug, SettingsPage, _savedTick)" Value="@Actions">
+    <CascadingValue @key="(Slug, SettingsPage, SacrificePage, _savedTick)" Value="@Actions">
         @switch (Slug)
         {
             case "overview":
@@ -48,7 +48,7 @@
             case "projects-events":
                 <ProjectsSection /> break;
             case "sacrifice-management":
-                <QurbaniSection /> break;
+                <QurbaniSection Section="@SacrificePage" /> break;
             case "social-aid":
                 <SocialAidSection /> break;
             case "donations":
@@ -116,6 +116,7 @@
 @code {
     [Parameter] public string Slug { get; set; } = "overview";
     [Parameter] public string SettingsPage { get; set; } = "";
+    [Parameter] public string SacrificePage { get; set; } = "";
 
     public sealed record PortalActions(Func<string, Task> OpenQuickAction, CurrencyCode Currency, Func<CurrencyCode, Task> SetCurrency);
 

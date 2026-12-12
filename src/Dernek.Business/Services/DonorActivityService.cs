@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Dernek.Business.Services;
 
 public sealed record DonorOrderView(string Campaign, string Code, decimal Total, CurrencyCode Currency, CampaignOrderStatus Status);
-public sealed record DonorShareView(string Order, int Unit, CampaignShareStatus Status, List<Guid> Media);
+public sealed record DonorShareView(string Order, int Unit, CampaignShareStatus Status, List<Guid> Media, string? AnimalTag = null, int? AnimalSlot = null);
 public sealed record DonorWaterView(string OrderCode, string Project, WaterProjectStatus Status, List<string> ApprovedStages, List<Guid> Media);
 public sealed record DonorActivity(List<DonorOrderView> Orders, List<DonorShareView> Shares, List<DonorWaterView> Water);
 public sealed class DonorActivityService(DernekDbContext db)
@@ -65,8 +65,15 @@ public sealed class DonorActivityService(DernekDbContext db)
         var orders = await db.CampaignOrders.AsNoTracking().Where(x => x.TenantId == id && x.DonorId == donor).OrderByDescending(x => x.CreatedAtUtc)
             .Select(x => new DonorOrderView(x.Operation.Campaign.Title, x.Code, x.TotalAmount, x.Currency, x.Status)).ToListAsync(ct);
         var published = Published(id, donor);
+        var placements = from item in db.Set<CampaignAllocationItem>()
+            join slot in db.Set<CampaignAnimalSlot>() on new { item.TenantId, Id = item.SlotId } equals new { slot.TenantId, Id = (Guid?)slot.Id }
+            join animal in db.CampaignAnimals on new { slot.TenantId, Id = slot.AnimalId } equals new { animal.TenantId, animal.Id }
+            where item.TenantId == id && item.Committed
+            select new { item.ShareId, animal.Tag, slot.Number };
         var shares = await db.CampaignShares.AsNoTracking().Where(x => x.TenantId == id && x.Order.DonorId == donor).OrderBy(x => x.Order.Code).ThenBy(x => x.UnitNumber)
-            .Select(x => new DonorShareView(x.Order.Code, x.UnitNumber, x.Status, published.Where(m => m.ShareId == x.Id).Select(m => m.MediaId).ToList())).ToListAsync(ct);
+            .Select(x => new DonorShareView(x.Order.Code, x.UnitNumber, x.Status, published.Where(m => m.ShareId == x.Id).Select(m => m.MediaId).ToList(),
+                placements.Where(p => p.ShareId == x.Id).Select(p => p.Tag).SingleOrDefault(),
+                placements.Where(p => p.ShareId == x.Id).Select(p => (int?)p.Number).SingleOrDefault())).ToListAsync(ct);
         var water = await (from order in db.CampaignOrders
             join project in db.Set<WaterProject>() on new { order.TenantId, Id = order.WaterProjectId } equals new { project.TenantId, Id = (Guid?)project.Id }
             join erp in db.ProjectEvents on new { project.TenantId, Id = project.ProjectEventId } equals new { erp.TenantId, erp.Id }

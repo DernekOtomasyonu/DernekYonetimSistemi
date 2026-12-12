@@ -1,0 +1,48 @@
+@using System.Globalization
+@inject IOrganizationProfileService Profiles
+<UiSettingsGroup Title="Hazır bağış tutarları" Footer="Üye ve dernek bağış pencerelerinde bu tutarlar gösterilir.">
+    <div class="record-form-section">
+        <UiAlert Text="@_error" IsError="true" /><UiAlert Text="@_message" />
+        @foreach (var row in _rows)
+        {
+            <div class="donation-preset-row" @key="row">
+                <UiAmountField Label="Tutar (TRY)" @bind-Value="row.Value" Disabled="_busy" />
+                <button class="ui-icon-btn" type="button" disabled="@_busy" aria-label="Tutarı kaldır" @onclick="() => _rows.Remove(row)"><UiIcon Name="delete" /></button>
+            </div>
+        }
+        <div class="row"><UiButton Icon="add" Variant="Outlined" Disabled="@(_busy || !_loaded)" OnClick='() => _rows.Add(new())'>Tutar ekle</UiButton>
+        <UiButton Icon="save" Variant="Primary" Disabled="@(_busy || !_loaded)" OnClick="Save">Kaydet</UiButton></div>
+    </div>
+</UiSettingsGroup>
+@code {
+    private sealed class AmountRow { public string Value { get; set; } = ""; }
+    private List<AmountRow> _rows = [];
+    private string? _version;
+    private string _error = "", _message = "";
+    private bool _busy, _loaded;
+    protected override async Task OnInitializedAsync()
+    {
+        try { await Load(); } catch { _error = "Hazır tutarlar yüklenemedi."; }
+    }
+    private async Task Load()
+    {
+        var data = await Profiles.GetDonationPresetsAsync();
+        _version = data.Version;
+        _rows = data.Amounts.Select(x => new AmountRow { Value = x.ToString(CultureInfo.InvariantCulture) }).ToList();
+        _loaded = true;
+    }
+    private async Task Save()
+    {
+        if (_busy) return;
+        _busy = true; _error = _message = "";
+        try
+        {
+            var amounts = _rows.Select(r => RecordFormValues.Money(r.Value, "Tutar")).ToArray();
+            await Profiles.SaveDonationPresetsAsync(_version, amounts); await Load();
+            _message = "Hazır bağış tutarları kaydedildi.";
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch { _error = "Hazır tutarlar kaydedilemedi."; }
+        finally { _busy = false; }
+    }
+}

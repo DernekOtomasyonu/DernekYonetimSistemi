@@ -1,0 +1,84 @@
+@implements IDisposable
+@inject AddressDirectoryService Directory
+
+<div class="registry-search" @onkeydown="OnKey">
+    <form class="registry-search-bar" role="search" @onsubmit="Submit" @onsubmit:preventDefault>
+        <UiIcon Name="search" />
+        <input @ref="_input" type="search" aria-label="İl, ilçe veya mahalle ara" placeholder="İl, ilçe veya mahalle ara…"
+               autocomplete="off" maxlength="160" value="@_query" @oninput="Input" disabled="@(Disabled || !RendererInfo.IsInteractive)" />
+        @if (_query.Length > 0)
+        {
+            <button type="button" class="ui-icon-btn" aria-label="Aramayı temizle" @onclick="Clear"><UiIcon Name="close" /></button>
+        }
+    </form>
+    <div class="registry-search-status" role="status">@Status</div>
+    @if (_results.Count > 0)
+    {
+        <div class="registry-search-results">
+            @foreach (var result in _results.Take(_limit))
+            {
+                var split = result.Label.LastIndexOf(" / ", StringComparison.Ordinal);
+                <button type="button" class="registry-search-result" disabled="@Disabled" @onclick="() => Select(result)">
+                    <UiIcon Name="location_on" />
+                    <span><strong>@(split < 0 ? result.Label : result.Label[(split + 3)..])</strong>
+                        @if (split >= 0) { <small>@result.Label[..split]</small> }
+                    </span><UiIcon Name="chevron_right" />
+                </button>
+            }
+            @if (_results.Count > _limit)
+            {
+                <button type="button" class="registry-search-more" @onclick="() => _limit += 15">Daha fazla göster</button>
+            }
+        </div>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public string Country { get; set; } = "";
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<AddressMatch> OnSelect { get; set; }
+    private ElementReference _input;
+    private CancellationTokenSource? _request;
+    private string _query = "", _error = "";
+    private List<AddressMatch> _results = [];
+    private int _limit = 15;
+    private bool _searching, _done;
+    private string Status => _error.Length > 0 ? _error : _searching ? "Aranıyor…" : !_done ? "" :
+        _results.Count == 0 ? "Eşleşen adres bulunamadı." : $"{_results.Count} sonuç";
+
+    private async Task Input(ChangeEventArgs e)
+    {
+        Reset(e.Value?.ToString() ?? "");
+        if (_query.Trim().Length < 2) return;
+        using var request = new CancellationTokenSource();
+        _request = request;
+        try
+        {
+            await Task.Delay(250,request.Token);
+            _searching = true;
+            StateHasChanged();
+            var rows = await Directory.SearchPlacesAsync(Country,_query,request.Token);
+            if (request.IsCancellationRequested) return;
+            _results = rows;
+            _done = true;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch { if (!request.IsCancellationRequested) _error = "Arama tamamlanamadı. Tekrar deneyin."; }
+        finally { if (_request == request) { _request = null; _searching = false; } }
+    }
+    private void Reset(string value)
+    {
+        _request?.Cancel();
+        _request = null; _query = value; _results = []; _limit = 15; _error = "";
+        _searching = _done = false;
+    }
+    private Task Submit() => _results.Count > 0 ? Select(_results[0]) : Task.CompletedTask;
+    private async Task Select(AddressMatch place)
+    {
+        if (Disabled) return;
+        Reset("");
+        await OnSelect.InvokeAsync(place);
+    }
+    private async Task Clear() { Reset(""); await _input.FocusAsync(preventScroll:true); }
+    private Task OnKey(KeyboardEventArgs e) => e.Key == "Escape" && _query.Length > 0 ? Clear() : Task.CompletedTask;
+    public void Dispose() => _request?.Cancel();
+}

@@ -1,0 +1,75 @@
+@inject BankDirectoryService Directory
+@inject TenantContextInitializer TenantInit
+
+<PageHeader Eyebrow="Platform Admin" Title="Banka Tanımları" Subtitle="Derneklerin finans hesaplarında kullanabileceği bankaları yönetin.">
+    <Actions><UiButton Variant="Primary" Icon="add" OnClick="() => Open(null)">Banka ekle</UiButton></Actions>
+</PageHeader>
+<UiAlert Text="@_error" IsError="true" />
+<UiSelect Label="Ülkeye göre filtrele" Items="FilterCountries" @bind-Value="_countryFilter" />
+<UiGrid TItem="BankDefinition" Schema="Schema" Items="@Filtered" Title="Bankalar" Icon="account_balance"
+        ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Banka ara…">
+    <RowTemplate Context="bank">
+        <td><strong>@bank.Name</strong></td><td>@CountryDirectory.Label(bank.CountryCode)</td><td>@bank.Category</td><td>@bank.ClearingCode</td><td><StatusBadge Text="@(bank.Active ? "Aktif" : "Pasif")" /></td>
+        <td><UiButton Variant="Text" Icon="edit" Small="true" OnClick="() => Open(bank)">Düzenle</UiButton></td>
+    </RowTemplate>
+</UiGrid>
+<RecordFormDialog Visible="_open" Title="@(_editing == null ? "Banka ekle" : "Banka tanımını düzenle")" Icon="account_balance"
+                  Wide="true" Error="@_formError" Saving="_saving" OnClose="() => _open = false" OnSave="Save">
+    <div class="record-form-grid">
+        <UiTextField Label="Banka adı" Required="true" @bind-Value="_name" />
+        <UiTextField Label="Banka türü" @bind-Value="_category" />
+        <UiTextField Label="@(_country == "TR" ? "EFT kodu" : "Yerel banka kodu")" @bind-Value="_code" />
+        <UiTextField Label="Web sitesi" @bind-Value="_website" />
+        <UiTextField Label="Telefon" @bind-Value="_phone" />
+        <UiTextField Label="Faks" @bind-Value="_fax" />
+        <AddressPicker CountryAsCode="true" @bind-Country="_country" @bind-Address="_address" />
+        <UiSwitch Label="Dijital banka" @bind-Value="_digital" />
+        <UiSwitch Label="Aktif" @bind-Value="_active" />
+    </div>
+    @if (!_active) { <p class="muted small">Bu bankanın hesapları yeni ödeme seçimlerinden ve bağış formlarından kaldırılır.</p> }
+    @if (_editing?.SourceUrl != null)
+    {
+        <details><summary>Resmî sicil bilgileri</summary>
+            @if (_editing.RegistryNote != null) { <p style="white-space:pre-line">@_editing.RegistryNote</p> }
+            <a href="@_editing.SourceUrl" target="_blank" rel="noopener noreferrer">BDDK kuruluş listesi</a>
+        </details>
+    }
+</RecordFormDialog>
+@code {
+    private static readonly UiGridSchema<BankDefinition> Schema = new(x => x.Id,
+        [new("Banka", x => x.Name, x => x.Name), new("Ülke", x => x.CountryCode, x => CountryDirectory.Label(x.CountryCode)), new("Tür", x => x.Category, x => x.Category), new("Yerel kod", x => x.ClearingCode, x => x.ClearingCode), new("Durum", x => x.Active, x => x.Active ? "Aktif" : "Pasif"), new("İşlem", null, null, Action: true)]);
+    private IEnumerable<UiSelect.SelectItem> FilterCountries => new[] { new UiSelect.SelectItem("*","Tüm ülkeler") }.Concat(
+        _banks.Select(b => b.CountryCode).Append("TR").Distinct().OrderBy(c => c).Select(c => new UiSelect.SelectItem(c ?? "", CountryDirectory.Label(c))));
+    private string _countryFilter = "TR", _country = "TR", _code = "", _category = "", _website = "", _phone = "", _fax = "", _address = "";
+    private bool _digital;
+    private List<BankDefinition> _banks = [];
+    private IEnumerable<BankDefinition> Filtered => _banks.Where(b => (_countryFilter == "*" || (b.CountryCode ?? "") == _countryFilter) && (ErpLogic.ContainsTr(b.Name, _query) || ErpLogic.ContainsTr(b.ClearingCode ?? "", _query)));
+    private string _query = "", _name = "", _error = "", _formError = "";
+    private bool _open, _saving, _active;
+    private BankDefinition? _editing;
+    protected override async Task OnInitializedAsync()
+    {
+        await TenantInit.ApplyAsync();
+        try { _banks = await Directory.ListAsync(true); }
+        catch { _error = "Banka tanımları yüklenemedi."; }
+    }
+    private void Open(BankDefinition? bank)
+    {
+        _country = bank?.CountryCode ?? (_countryFilter.Length == 2 ? _countryFilter : "TR");
+        _category = bank?.Category ?? ""; _code = bank?.ClearingCode ?? ""; _website = bank?.Website ?? "";
+        _phone = bank?.Phone ?? ""; _fax = bank?.Fax ?? ""; _address = bank?.Address ?? ""; _digital = bank?.Digital ?? false;
+        _editing = bank; _name = bank?.Name ?? ""; _active = bank?.Active ?? true; _formError = ""; _open = true;
+    }
+    private async Task Save()
+    {
+        if (_saving) return;
+        _saving = true;
+        try { await Directory.SaveAsync(_editing?.Id, _editing?.Revision, new BankDefinition {
+            Name = _name, CountryCode = _country, Active = _active, Digital = _digital, Category = _category, ClearingCode = _code,
+            Website = _website, Phone = _phone, Fax = _fax, Address = _address
+        }); _countryFilter = _country; _banks = await Directory.ListAsync(true); _open = false; _error = ""; }
+        catch (InvalidOperationException ex) { _formError = ex.Message; }
+        catch { _formError = "Banka tanımı kaydedilemedi."; }
+        finally { _saving = false; }
+    }
+}

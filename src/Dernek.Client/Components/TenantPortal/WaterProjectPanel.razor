@@ -6,21 +6,44 @@
 {
     <UiDialog Title="Su kuyusu projeleri" Visible="true" Wide="true" OnClose="() => _catalog = null">
         <UiAlert Text="@_error" IsError="true" />
+        @if (_projects.Count > 0)
+        {
+            <UiSelect Label="Su kuyusu" Items="@ProjectChoices" Value="@(_selected?.Project.Id.ToString() ?? "")" ValueChanged="ChooseProject" Disabled="@_busy" />
+        }
+        @if (_selected == null)
+        {
+        <RecordFormSection Title="Yeni kuyu kaydı">
         <UiSelect Label="ERP projesi" Items="@Items(_catalog.Projects)" @bind-Value="_erp" />
         <UiSelect Label="Su kuyusu kampanyası" Items="@Items(_catalog.Campaigns)" @bind-Value="_operation" />
         <UiSelect Label="Saha" Items="@Items(_catalog.Sites)" @bind-Value="_site" />
         <UiSelect Label="Finansman modeli" Items="@(EnumSelect.Of<FundingModel>())" @bind-Value="_mode" />
         <UiSelect Label="Para birimi" Items="@(EnumSelect.Of<CurrencyCode>())" @bind-Value="_currency" />
-        <UiTextField Label="Hedef tutar" Type="number" @bind-Value="_target" />
+        <UiAmountField Label="Hedef tutar" @bind-Value="_target" />
         <UiTextField Label="Sabit katkı kapasitesi (isteğe bağlı)" Type="number" @bind-Value="_capacity" />
         <UiButton OnClick="Create" Disabled="@_busy">Proje taslağı oluştur</UiButton>
-        @foreach (var item in _projects)
-        { <UiButton OnClick="() => Select(item)" Disabled="@_busy">@item.Title · @Label(item.Project.Status)</UiButton> }
+        </RecordFormSection>
+        }
         @if (_selected is {} row && _funding != null)
         {
-            <h3>@row.Title</h3><p>Net fonlama @UiFormat.Money(_funding.Confirmed,row.Project.Currency) / @UiFormat.Money(row.Project.Target,row.Project.Currency).
+            <StatusBadge Text="@Label(row.Project.Status)" /><p>Net fonlama @UiFormat.Money(_funding.Confirmed,row.Project.Currency) / @UiFormat.Money(row.Project.Target,row.Project.Currency).
                 Bekleyen @UiFormat.Money(_funding.Pending,row.Project.Currency) · İade @UiFormat.Money(_funding.Refunds,row.Project.Currency)</p>
+            <FieldTaskPanel @key="row.Project" OperationId="@row.Project.OperationId" StageIds="@_stages.Select(s => s.Id).ToHashSet()" />
+            <OperationLabels @key="row.Project.Id.ToString()" OperationId="@row.Project.OperationId" Well="@row" />
+            <RecordFormSection Title="Kuyu pay sahipleri ve videolar">
+                @if (_contributors.Count == 0) { <p>Bu kuyuya bağlı katkı kaydı yok.</p> }
+                @foreach (var c in _contributors)
+                {
+                    <p><strong>@c.Name</strong> · @UiFormat.Money(c.Amount,row.Project.Currency) · @(c.Status == CampaignOrderStatus.Settled ? "Tahsil edildi" : "Tahsilat açık")
+                    · @c.PublishedMediaCount yayımlanmış fotoğraf/video<br />@c.OrderCode</p>
+                    @if (c.PublishedMediaCount > 0) { <UiButton Small="true" OnClick="() => _recipient = c">Video erişim daveti</UiButton> }
+                }
+            </RecordFormSection>
             <ul>@foreach(var stage in _stages){ <li>@stage.Title · %@stage.Weight · @(stage.ApprovedAtUtc.HasValue?"Onaylandı":"Bekliyor")</li> }</ul>
+            @if (row.Project.Status == WaterProjectStatus.Approved)
+            {
+                <CampaignOrdersSection @key="row.Project.Id" PresetOperation="@row.Project.OperationId" PresetCurrency="@row.Project.Currency"
+                    AllowedProducts="@_linkedProducts" EntryLabel="Kuyu katkısı kaydet" Changed="() => Refresh(row.Project.Id)" />
+            }
             @if (row.Project.Status==WaterProjectStatus.Draft)
             {
                 <UiSelect Label="Kampanya ürünü" Items="@Items(_catalog.Products)" @bind-Value="_product" />
@@ -33,19 +56,43 @@
             }
             @if (row.Project.Status != WaterProjectStatus.Closed)
             {
-                <UiEvidencePicker Label="Karar veya kabul belgesi" Items="@_evidence" @bind-Value="_document" />
+                <UiEvidencePicker Label="Karar veya kabul belgesi" Items="@(new[]{new UiSelect.SelectItem("","Belge seçin")}.Concat(_evidence))" @bind-Value="_document" />
                 <UiTextField Label="Karar gerekçesi" @bind-Value="_note" />
                 <UiButton OnClick="Decide" Disabled="@_busy">@NextLabel(row.Project.Status)</UiButton>
             }
         }
     </UiDialog>
 }
+@if (_recipient is {} recipient)
+{
+    <DonorRelationshipDialog @key="recipient.DonorId" DonorId="@recipient.DonorId" DonorName="@recipient.Name" OnClose="() => _recipient = null" />
+}
 @code {
+    private WaterContributor? _recipient;
+    private List<WaterContributor> _contributors = [];
     private WaterCatalog? _catalog; private List<WaterProjectView> _projects=[]; private List<WaterStage> _stages=[];
     private WaterProjectView? _selected; private WaterFunding? _funding; private List<UiSelect.SelectItem> _evidence=[];
     private Guid _createCommand, _stageCommand; private bool _busy;
     private string _error="",_erp="",_operation="",_site="",_mode=nameof(FundingModel.Hybrid),_currency=nameof(CurrencyCode.TRY),_target="",_capacity="";
     private string _product="",_stageName="",_weight="",_due="",_prerequisite="",_document="",_note="";
+    private Guid? _lastProject;
+    private List<Guid> _linkedProducts = [];
+    private IEnumerable<UiSelect.SelectItem> ProjectChoices => _projects.OrderBy(x => x.Title)
+        .Select(x => new UiSelect.SelectItem(x.Project.Id.ToString(), $"{x.Title} · {Label(x.Project.Status)}"))
+        .Append(new UiSelect.SelectItem("", "Yeni kuyu kaydı"));
+    private Task ChooseProject(string value) => Run(async () =>
+    {
+        if (Guid.TryParse(value, out var id)) await SelectProject(id);
+        else { _selected = null; _lastProject = null; _funding = null; }
+    });
+    private async Task SelectProject(Guid id)
+    {
+        await Refresh(id);
+        _lastProject = id;
+        _stageCommand = Guid.NewGuid();
+        _stageName = _weight = _note = _prerequisite = _document = "";
+        _due = DateTime.UtcNow.AddDays(7).ToString("yyyy-MM-dd");
+    }
     private static string Label(WaterProjectStatus s)=>s switch { WaterProjectStatus.Draft=>"Taslak",WaterProjectStatus.Approved=>"Onaylı",WaterProjectStatus.Delivered=>"Teslim edildi",_=>"Kapalı" };
     private static string NextLabel(WaterProjectStatus s)=>s switch { WaterProjectStatus.Draft=>"Projeyi onayla",WaterProjectStatus.Approved=>"Belgeli teslimi kaydet",_=>"Projeyi kapat" };
     private static IEnumerable<UiSelect.SelectItem> Items(IEnumerable<FieldOption> rows)=>rows.Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Name));
@@ -62,17 +109,28 @@
         try{_evidence=(await Compliance.ListEvidenceAsync()).Select(x=>new UiSelect.SelectItem(x.Id.ToString(),x.Title)).ToList();}catch(UnauthorizedAccessException){_evidence=[];}
         _erp=catalog.Projects.FirstOrDefault()?.Id.ToString()??"";_operation=catalog.Campaigns.FirstOrDefault()?.Id.ToString()??"";_site=catalog.Sites.FirstOrDefault()?.Id.ToString()??"";
         _product=catalog.Products.FirstOrDefault()?.Id.ToString()??"";_document=_evidence.FirstOrDefault()?.Value??"";_createCommand=Guid.NewGuid();_selected=null;_catalog=catalog;
+        if (_projects.Count > 0) await SelectProject(_projects.FirstOrDefault(p => p.Project.Id == _lastProject)?.Project.Id
+            ?? _projects.OrderBy(p => p.Title).First().Project.Id);
     });
-    private async Task Refresh(Guid id){_projects=await Service.ListAsync();_selected=_projects.Single(x=>x.Project.Id==id);_stages=await Service.StagesAsync(id);_funding=await Service.FundingAsync(id);}
+    private async Task Refresh(Guid id)
+    {
+        var projects = await Service.ListAsync();
+        var selected = projects.Single(x => x.Project.Id == id);
+        var stages = await Service.StagesAsync(id);
+        var funding = await Service.FundingAsync(id);
+        var products = await Service.LinkedProductsAsync(id);
+        _contributors = await Service.ContributorsAsync(id);
+        _linkedProducts = products;
+        _projects = projects; _selected = selected; _stages = stages; _funding = funding;
+    }
     private Task Create()=>Run(async()=>{
         var id=await Service.CreateAsync(new(_createCommand,Guid.Parse(_erp),Guid.Parse(_operation),Guid.Parse(_site),Enum.Parse<FundingModel>(_mode),Enum.Parse<CurrencyCode>(_currency),
             RecordFormValues.Money(_target,"Hedef"),string.IsNullOrWhiteSpace(_capacity)?null:int.Parse(_capacity)));
-        _createCommand=Guid.NewGuid();_stageCommand=Guid.NewGuid();await Refresh(id);
+        _createCommand=Guid.NewGuid();_target=_capacity="";await SelectProject(id);
     });
-    private Task Select(WaterProjectView row)=>Run(async()=>{_stageCommand=Guid.NewGuid();_stageName=_weight=_note=_prerequisite="";_due=DateTime.UtcNow.AddDays(7).ToString("yyyy-MM-dd");await Refresh(row.Project.Id);});
     private Task Link()=>Run(async()=>{var p=_selected!.Project;await Service.LinkProductAsync(p.Id,new(p.Revision,Guid.Parse(_product)));await Refresh(p.Id);});
     private Task AddStage()=>Run(async()=>{var p=_selected!.Project;var due=DateTime.SpecifyKind(DateOnly.ParseExact(_due,"yyyy-MM-dd").ToDateTime(TimeOnly.MinValue),DateTimeKind.Utc);
-        await Service.StageAsync(p.Id,new(_stageCommand,p.Revision,_stageName,int.Parse(_weight),due,Guid.TryParse(_prerequisite,out var pre)?pre:null));_stageCommand=Guid.NewGuid();await Refresh(p.Id);});
+        await Service.StageAsync(p.Id,new(_stageCommand,p.Revision,_stageName,int.Parse(_weight),due,Guid.TryParse(_prerequisite,out var pre)?pre:null));_stageCommand=Guid.NewGuid();_stageName=_weight="";await Refresh(p.Id);});
     private Task Decide()=>Run(async()=>{var p=_selected!.Project;var target=p.Status switch{WaterProjectStatus.Draft=>WaterProjectStatus.Approved,WaterProjectStatus.Approved=>WaterProjectStatus.Delivered,_=>WaterProjectStatus.Closed};
         await Service.DecideAsync(p.Id,new(p.Revision,RecordFormValues.RequiredGuid(_document, "Arşiv belgesi"),target,_note));await Refresh(p.Id);});
 }

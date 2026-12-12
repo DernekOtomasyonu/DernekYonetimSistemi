@@ -2,7 +2,7 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
 
-@* Ortak veri tablosu: tip güvenli sütunlar, sıralama, arama, seçim ve sayfalama. *@
+@* Ortak veri tablosu: tip güvenli sütunlar, sıralama, arama, dışa aktarma ve sayfalama. *@
 <section class="ui-card ui-data-grid @Class" aria-label="@Title">
     <div class="ui-grid-titlebar">
         <div class="ui-grid-heading">
@@ -13,11 +13,6 @@
             </div>
         </div>
         <div class="ui-grid-actions">
-            @if (_selected.Count > 0)
-            {
-                <span class="ui-grid-selection-count">@_selected.Count @L("seçili","selected")</span>
-                <button type="button" class="ui-grid-command" @onclick="ClearSelection" aria-label="@L("Seçimi temizle","Clear selection")" title="@L("Seçimi temizle","Clear selection")"><UiIcon Name="close" /></button>
-            }
             <button type="button" class="ui-grid-command" aria-label="@L("Sütun filtrelerini göster veya gizle","Toggle column filters")" aria-pressed="@(_showColumnFilters ? "true" : "false")" @onclick="ToggleColumnFilters"><UiIcon Name="filter_alt" /><span class="ui-grid-command-label">@L("Filtreler","Filters")</span></button>
             @if (_columnFilters.Count > 0)
             {
@@ -26,8 +21,8 @@
             <button type="button" class="ui-grid-command" title="@L("Satır yoğunluğunu değiştir","Toggle row density")" aria-label="@L("Satır yoğunluğunu değiştir","Toggle row density")" aria-pressed="@(_compact ? "true" : "false")" @onclick="ToggleDensity">
                 <UiIcon Name="@(_compact ? "density_medium" : "density_small")" /><span class="ui-grid-command-label">@(_compact ? L("Rahat","Comfortable") : L("Kompakt","Compact"))</span>
             </button>
-            <button type="button" class="ui-grid-command ui-grid-export" @onclick="ExportAsync" disabled="@(_rows.Count == 0 || _exporting)">
-                <UiIcon Name="download" /><span>@(_selected.Count > 0 ? L("Seçilenleri aktar","Export selected") : L("CSV Aktar","Export CSV"))</span>
+            <button type="button" class="ui-grid-command ui-grid-export" @onclick="() => ExportAsync(_rows)" disabled="@(_rows.Count == 0 || _exporting)">
+                <UiIcon Name="download" /><span>@L("CSV Aktar","Export CSV")</span>
             </button>
         </div>
     </div>
@@ -55,13 +50,10 @@
     {
         <UiAlert Text="@_exportError" IsError="true" />
     }
-    <div class="ui-grid-scroll" tabindex="0" aria-label="@($"{Title} {L("tablo alanı","table area")}")">
+    <div class="ui-grid-scroll" tabindex="0" @ref="_tableArea" aria-label="@($"{Title} {L("tablo alanı","table area")}")">
         <table class="ui-grid @(_compact ? "ui-grid--compact" : "")">
             <thead>
                 <tr>
-                    <th class="ui-grid-select-cell" scope="col">
-                        <button type="button" class="ui-grid-select-toggle" aria-label="@L("Sayfadaki tüm satırları seç","Select all page rows")" aria-pressed="@(SomePageSelected ? "mixed" : AllPageSelected ? "true" : "false")" disabled="@(_rows.Count == 0)" @onclick="TogglePage"><span aria-hidden="true"></span></button>
-                    </th>
                     <th class="ui-grid-index-cell" scope="col" title="@L("Satır numarası","Row number")">#</th>
                     @foreach (var column in Schema.Columns)
                     {
@@ -83,7 +75,7 @@
                 @if (_showColumnFilters)
                 {
                     <tr class="ui-grid-filter-row">
-                        <td colspan="2" class="ui-grid-filter-metadata"><UiIcon Name="filter_alt" /></td>
+                        <td class="ui-grid-filter-metadata"><UiIcon Name="filter_alt" /></td>
                         @foreach (var column in Schema.Columns)
                         {
                             var current = column;
@@ -100,7 +92,7 @@
             <tbody>
                 @if (_rows.Count == 0)
                 {
-                    <tr><td colspan="@(Schema.Columns.Count + 2)" class="ui-grid-empty-cell">
+                    <tr><td colspan="@(Schema.Columns.Count + 1)" class="ui-grid-empty-cell">
                         <div class="ui-empty">
                             <UiIcon Name="@EmptyIcon" />
                             <strong>@(English&&EmptyTitle=="Kayıt bulunamadı"?"No records found":EmptyTitle)</strong>
@@ -113,11 +105,10 @@
                     var index = PageStart;
                     @foreach (var item in PageRows)
                     {
-                        var key = Schema.RowKey(item);
-                        var selected = _selected.Contains(key);
                         index++;
-                        <tr @key="key" class="@(selected ? "ui-grid-row-selected" : "")" aria-selected="@(selected ? "true" : "false")">
-                            <td class="ui-grid-select-cell"><button type="button" class="ui-grid-select-toggle" aria-label="@(English?$"Select row {index}":$"{index}. satırı seç")" aria-pressed="@(selected ? "true" : "false")" @onclick="() => ToggleRow(key)"><span aria-hidden="true"></span></button></td>
+                        <tr @key="Schema.RowKey(item)" tabindex="0"
+                            @oncontextmenu="e => OpenContextMenu(item, e.ClientX, e.ClientY)" @oncontextmenu:preventDefault
+                            @onkeydown="e => OnRowKeyDown(e, item)">
                             <td class="ui-grid-index-cell">@index</td>
                             @RowTemplate(item)
                         </tr>
@@ -126,18 +117,28 @@
             </tbody>
         </table>
     </div>
+    @if (_context is { } context)
+    {
+        <button type="button" class="ui-grid-context-dismiss" tabindex="-1" aria-label="@L("Menüyü kapat","Close menu")" @onclick="CloseMenuAsync"></button>
+        <div class="ui-grid-context" role="group" aria-label="@L("Dışa aktarma işlemleri","Export actions")"
+             style="@MenuPosition(context.X, context.Y)" @onkeydown="OnContextKeyDown">
+            <button type="button" @ref="_contextFirst" @onclick="() => ExportAsync(new[] { context.Item })">
+                <UiIcon Name="download" />@L("Bu satırı CSV aktar","Export this row as CSV")
+            </button>
+            <button type="button" @onclick="() => ExportAsync(_rows)">
+                <UiIcon Name="table_view" />@L("Tabloyu CSV aktar","Export table as CSV")
+            </button>
+        </div>
+    }
     @if (FooterContent is not null) { <div class="ui-grid-summary">@FooterContent</div> }
     <footer class="ui-grid-footer">
         <div class="ui-grid-range" aria-live="polite">
             @(_rows.Count == 0 ? L("0 kayıt","0 records") : $"{PageStart + 1:N0}–{Math.Min(PageStart + _pageSize, _rows.Count):N0} / {_rows.Count:N0} {L("kayıt","records")}")
         </div>
         <div class="ui-grid-pagination">
-            <label class="ui-grid-page-size">
-                <span>@L("Satır / sayfa","Rows / page")</span>
-                <select aria-label="@L("Sayfa başına satır sayısı","Rows per page")" value="@_pageSize" @onchange="ChangePageSize">
-                    @foreach (var size in PageSizes) { <option value="@size" selected="@(size == _pageSize)">@size</option> }
-                </select>
-            </label>
+            <div class="ui-grid-page-size">
+                <UiSelect Label="@L("Satır / sayfa","Rows per page")" Value="@_pageSize.ToString()" ValueChanged="ChangePageSize" Items="PageSizeItems" />
+            </div>
             <div class="ui-grid-pager" aria-label="@L("Sayfalama","Pagination")">
                 <button type="button" class="ui-grid-page-btn" aria-label="@L("İlk sayfa","First page")" title="@L("İlk sayfa","First page")" disabled="@(_page == 0)" @onclick="() => GoTo(0)"><UiIcon Name="first_page" /></button>
                 <button type="button" class="ui-grid-page-btn" aria-label="@L("Önceki sayfa","Previous page")" title="@L("Önceki sayfa","Previous page")" disabled="@(_page == 0)" @onclick="() => GoTo(_page - 1)"><UiIcon Name="chevron_left" /></button>
@@ -167,10 +168,14 @@
     [Parameter] public string EmptyTitle { get; set; } = "Kayıt bulunamadı";
     [Parameter] public string EmptyText { get; set; } = "Arama filtrelerini değiştirip tekrar deneyin.";
     [Parameter] public string EmptyIcon { get; set; } = "search_off";
+    [Parameter] public bool DefaultColumnFilters { get; set; } = true;
 
     private static readonly int[] PageSizes = [10, 25, 50, 100];
+    private static readonly UiSelect.SelectItem[] PageSizeItems = PageSizes.Select(size => new UiSelect.SelectItem(size.ToString(), size.ToString())).ToArray();
     private List<TItem> _rows = [];
-    private readonly HashSet<object> _selected = [];
+    private (TItem Item, double X, double Y)? _context;
+    private ElementReference _tableArea, _contextFirst;
+    private bool _focusContext;
     private readonly Dictionary<string, string> _columnFilters = [];
     private bool _showColumnFilters = true;
     private UiGridSchema<TItem>? _previousSchema;
@@ -181,8 +186,8 @@
     private int PageCount => Math.Max(1, (_rows.Count + _pageSize - 1) / _pageSize);
     private int PageStart => _page * _pageSize;
     private IEnumerable<TItem> PageRows => _rows.Skip(PageStart).Take(_pageSize);
-    private bool AllPageSelected => _rows.Count > 0 && PageRows.All(row => _selected.Contains(Schema.RowKey(row)));
-    private bool SomePageSelected => !AllPageSelected && PageRows.Any(row => _selected.Contains(Schema.RowKey(row)));
+
+    protected override void OnInitialized() => _showColumnFilters = DefaultColumnFilters;
 
     protected override void OnParametersSet()
     {
@@ -191,10 +196,9 @@
             _previousSchema = Schema;
             _sort = null;
             _columnFilters.Clear();
-            _selected.Clear();
             _page = 0;
         }
-        if (_previousSearch != SearchText) { _previousSearch = SearchText; _page = 0; _selected.Clear(); }
+        if (_previousSearch != SearchText) { _previousSearch = SearchText; _page = 0; }
         RefreshRows();
     }
 
@@ -209,7 +213,6 @@
         if (_sort?.SortKey is { } key)
             rows = _descending ? rows.OrderByDescending(key, GridValueComparer.Instance) : rows.OrderBy(key, GridValueComparer.Instance);
         _rows = rows.ToList();
-        _selected.IntersectWith(_rows.Select(Schema.RowKey));
         _page = Math.Clamp(_page, 0, PageCount - 1);
     }
 
@@ -243,37 +246,57 @@
         RefreshRows();
     }
     private void GoTo(int page) => _page = Math.Clamp(page, 0, PageCount - 1);
-    private void ChangePageSize(ChangeEventArgs e)
+    private void ChangePageSize(string value)
     {
-        if (int.TryParse(e.Value?.ToString(), out var size) && PageSizes.Contains(size))
+        if (int.TryParse(value, out var size) && PageSizes.Contains(size))
         {
             _pageSize = size;
             _page = 0;
         }
     }
-    private void ToggleRow(object key)
+    private void OpenContextMenu(TItem item, double x, double y)
     {
-        if (!_selected.Add(key)) _selected.Remove(key);
+        _context = (item, x, y);
+        _focusContext = true;
     }
-    private void TogglePage()
+
+    private void OnRowKeyDown(KeyboardEventArgs args, TItem item)
     {
-        var select = !AllPageSelected;
-        foreach (var row in PageRows)
-            if (select) _selected.Add(Schema.RowKey(row)); else _selected.Remove(Schema.RowKey(row));
+        if (args.Key == "ContextMenu" || (args.ShiftKey && args.Key == "F10"))
+            OpenContextMenu(item, 24, 72);
     }
-    private void ClearSelection() => _selected.Clear();
+
+    private Task OnContextKeyDown(KeyboardEventArgs args) =>
+        args.Key == "Escape" ? CloseMenuAsync() : Task.CompletedTask;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusContext || _context is null) return;
+        _focusContext = false;
+        await _contextFirst.FocusAsync(preventScroll: true);
+    }
+
+    private async Task CloseMenuAsync()
+    {
+        _context = null;
+        await _tableArea.FocusAsync(preventScroll: true);
+    }
+
+    private static string MenuPosition(double x, double y) =>
+        FormattableString.Invariant($"--menu-x:{x}px;--menu-y:{y}px");
+
     private void ToggleDensity() => _compact = !_compact;
     private Task OnSearchAsync(ChangeEventArgs e) => SearchTextChanged.InvokeAsync(e.Value?.ToString() ?? "");
     private Task ClearSearchAsync() => SearchTextChanged.InvokeAsync("");
 
-    private async Task ExportAsync()
+    private async Task ExportAsync(IEnumerable<TItem> rows)
     {
         if (_rows.Count == 0 || _exporting) return;
         _exportError = "";
         _exporting = true;
+        if (_context != null) await CloseMenuAsync();
         try
         {
-            var rows = _selected.Count == 0 ? _rows : _rows.Where(row => _selected.Contains(Schema.RowKey(row)));
             var csv = GridCsv.Create(Schema, rows);
             await JS.InvokeVoidAsync("dernekUi.downloadCsv", $"{Title.Replace(' ', '-')}-{DateTime.Now:yyyyMMdd}.csv", csv);
         }

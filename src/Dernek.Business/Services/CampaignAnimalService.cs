@@ -22,6 +22,21 @@ public sealed record RegistrySeasonRow(Guid OperationId, string Title, int Anima
 
 public sealed partial class CampaignAnimalService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user)
 {
+    internal IQueryable<AnimalGroupMembership> ActiveGroups(Guid tenantId) =>
+        from member in db.Set<CampaignGroupMember>()
+        join groupRow in db.Set<CampaignAnimalGroup>() on new { member.TenantId, member.OperationId, Id = member.GroupId }
+            equals new { groupRow.TenantId, groupRow.OperationId, groupRow.Id }
+        where member.TenantId == tenantId && member.Active && !groupRow.Cancelled && groupRow.ApprovedBy != null
+        select new AnimalGroupMembership { AnimalId = member.AnimalId, OperationId = member.OperationId, GroupId = groupRow.Id, Name = groupRow.Name };
+
+    internal sealed class AnimalGroupMembership
+    {
+        public Guid AnimalId { get; init; }
+        public Guid OperationId { get; init; }
+        public Guid GroupId { get; init; }
+        public string Name { get; init; } = "";
+    }
+
     internal async Task<(Guid TenantId, Guid ActorId)> ScopeAsync(CancellationToken ct, bool allowReviewer = false)
     {
         var id = tenant.TenantId ?? throw new UnauthorizedAccessException();
@@ -43,13 +58,16 @@ public sealed partial class CampaignAnimalService(DernekDbContext db, ITenantCon
             && (allowedRegion == null || x.RegionId == allowedRegion), ct)) throw new KeyNotFoundException();
     }
 
-    public async Task<List<RegistryCampaign>> CampaignsAsync(CancellationToken ct = default, bool includeWater = false)
+    public async Task<List<RegistryCampaign>> CampaignsAsync(CancellationToken ct = default, bool includeWater = false, bool openOnly = false)
     {
         var (id, actor) = await ScopeAsync(ct, allowReviewer: true);
         var region = await db.TenantAccessProfiles.AsNoTracking().Where(x => x.TenantId == id && x.UserId == actor)
             .Select(x => x.RegistryRegionId).SingleOrDefaultAsync(ct);
+        var now = DateTime.UtcNow;
         return await db.CampaignOperations.AsNoTracking().Where(x => x.TenantId == id && (x.AidKind == CampaignAidKind.Qurbani || (includeWater && x.AidKind == CampaignAidKind.WaterWell))
-            && x.Status == CampaignOperationStatus.Active && (region == null || x.RegionId == region))
+            && x.Status == CampaignOperationStatus.Active && (region == null || x.RegionId == region)
+            && (!openOnly || (x.StartUtc <= now && now < x.EndUtc &&
+                (x.SeasonId == null || (x.Season!.Status == CampaignSeasonStatus.Active && x.Season.StartUtc <= now && now < x.Season.EndUtc)))))
             .OrderBy(x => x.Campaign.Title).Select(x => new RegistryCampaign(x.Id, x.Campaign.Title, x.RegionId)).ToListAsync(ct);
     }
 

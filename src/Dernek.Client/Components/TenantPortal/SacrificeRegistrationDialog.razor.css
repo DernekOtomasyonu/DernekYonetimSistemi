@@ -1,0 +1,172 @@
+.sacrifice-editor-scope ::deep .sacrifice-editor.wide {
+    max-width: 46rem;
+    border-radius: .8rem;
+}
+
+.sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-head {
+    min-height: 3.25rem;
+    padding: .55rem 1.15rem;
+    color: var(--ui-text);
+    background: var(--ui-surface2);
+}
+
+.sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-head .t {
+    font-size: .98rem;
+    font-weight: 650;
+}
+
+.sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-close {
+    color: var(--ui-text2);
+}
+
+.sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-close:hover {
+    background: var(--ui-surface);
+}
+
+.sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-close:focus-visible {
+    outline-color: var(--ui-primary);
+}
+
+.sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-body {
+    padding: 0 1.15rem;
+}
+
+.sacrifice-editor-scope ::deep .sacrifice-editor .record-form-body-content {
+    gap: 0;
+}
+
+.entry-section {
+    min-width: 0;
+    padding: .9rem 0;
+}
+
+.entry-section + .entry-section {
+    border-top: 1px solid var(--ui-divider);
+}
+
+.entry-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem;
+    min-height: 1.75rem;
+    margin-bottom: .45rem;
+}
+
+.entry-heading h2 {
+    margin: 0;
+    font-size: .91rem;
+    font-weight: 650;
+}
+
+.entry-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem .75rem;
+}
+
+.payment-grid { grid-template-columns: .75fr 1fr 1.3fr; }
+.entry-address { grid-column: 1 / -1; }
+
+.entry-section ::deep .ui-field { min-width: 0; margin: 0; }
+.entry-section ::deep .ui-field label {
+    margin-bottom: .27rem;
+    font-size: .77rem;
+}
+
+.entry-section ::deep .ui-field input,
+.entry-section ::deep .ui-field select {
+    min-height: 2.25rem;
+    padding-block: .35rem;
+}
+
+.entry-section ::deep .address-settings-row { min-height: 2.35rem; padding-block: .35rem; }
+.entry-section ::deep .address-settings-row small { min-width: 0; overflow-wrap: anywhere; text-align: end; }
+
+.donor-search,
+.selected-donor {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    min-height: 2.4rem;
+    padding: .38rem .65rem;
+    border: 1px solid var(--ui-border);
+    border-radius: .5rem;
+    background: var(--ui-surface2);
+    color: var(--ui-text2);
+}
+
+.donor-search:focus-within {
+    border-color: var(--ui-primary);
+    box-shadow: 0 0 0 2px var(--ui-focus);
+}
+
+.donor-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--ui-text);
+    font: inherit;
+    font-size: .85rem;
+}
+
+.donor-label { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.donor-label strong { color: var(--ui-text); font-size: .84rem; font-weight: 620; }
+.donor-label small,
+.donor-feedback,
+.contact-field { color: var(--ui-text2); font-size: .75rem; }
+
+.donor-results {
+    list-style: none;
+    margin: .35rem 0 0;
+    padding: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: .5rem;
+}
+
+.donor-results li + li { border-top: 1px solid var(--ui-divider); }
+.donor-results button {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    width: 100%;
+    min-height: 2.45rem;
+    padding: .35rem .65rem;
+    border: 0;
+    border-radius: .35rem;
+    background: transparent;
+    color: var(--ui-text2);
+    text-align: start;
+    font: inherit;
+    cursor: pointer;
+}
+
+.donor-results button:hover,
+.donor-results button:focus-visible { background: var(--ui-primary-light); }
+.donor-feedback { margin: .4rem 0 0; }
+.contact-field { margin-top: .45rem; }
+.contact-field summary { cursor: pointer; }
+.contact-field ::deep .ui-field { max-width: 17rem; margin-top: .35rem; }
+
+.sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-foot {
+    gap: .5rem;
+    padding: .65rem 1.15rem;
+}
+
+.sacrifice-editor-scope ::deep .sacrifice-editor .record-form-footer-note:empty { display: none; }
+
+@media (max-width: 34rem) {
+    .sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-head,
+    .sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-foot { padding-inline: .8rem; }
+    .sacrifice-editor-scope ::deep .sacrifice-editor .ui-dialog-body { padding-inline: .8rem; }
+    .payment-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .payment-channel { grid-column: 1 / -1; }
+}
+
+.entry-hint {
+    margin: 0 0 .4rem;
+    color: var(--ui-text2);
+    font-size: .76rem;
+}

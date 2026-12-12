@@ -1,0 +1,13 @@
+@if (Info?.Banks.Any(b => b.Currency.ToString() == Currency) == true)
+{
+    @foreach (var b in Info.Banks.Where(b => b.Currency.ToString() == Currency))
+    {
+        <div class="donation-bank"><UiIcon Name="account_balance" /><div><strong>@b.Bank · @b.Currency</strong><small>Alıcı · @Info.Name</small>
+        <code>@string.Join(" ", b.Iban.Chunk(4).Select(c => new string(c)))</code></div></div>
+    }
+}
+else { <p class="muted small">Dernek @Currency için henüz bir bağış hesabı yayımlamadı.</p> }
+@code {
+    [Parameter] public DonationFormInfo? Info { get; set; }
+    [Parameter] public string Currency { get; set; } = "TRY";
+}

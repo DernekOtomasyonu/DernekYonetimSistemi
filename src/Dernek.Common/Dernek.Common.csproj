@@ -6,4 +6,5 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup><EmbeddedResource Include="Resources/country-names.json" LogicalName="Addresses.CountryNames" /></ItemGroup>
 </Project>

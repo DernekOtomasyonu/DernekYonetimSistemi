@@ -16,7 +16,7 @@ public sealed class CampaignOrderTests
         var reviewer=new AppUser{TenantId=tenantId,Code="REVIEWER",Email=$"review-{Guid.NewGuid():N}@test.invalid",Role=UserRole.TenantAdmin};
         var proof=new EvidenceDocument{TenantId=tenantId,Code="ORDER-PROOF",Title="Synthetic proof"};
         var donor=new Donor{TenantId=tenantId,Code="ORDER-DONOR",Name="Order donor"};
-        var account=new FinanceAccount{TenantId=tenantId,Code="ORDER-ACCOUNT",Name="Test bank",Kind=FinanceAccountKind.Bank,Currency=CurrencyCode.TRY};
+        var account=new FinanceAccount{TenantId=tenantId,Code="ORDER-ACCOUNT",Bank=new BankDefinition{Name="Test bank ORDER",NameKey="TEST-ORDER",CountryCode="TR"},Name="Test bank",Kind=FinanceAccountKind.Bank,Currency=CurrencyCode.TRY};
         db.AddRange(creator,reviewer,proof,donor,account);await db.SaveChangesAsync();
         tenant.Set(tenantId,null,null);actor.Set("Creator",null,creator.Id);
         var operations=new CampaignOperationService(db,tenant,actor);
@@ -106,7 +106,7 @@ public sealed class CampaignOrderTests
         var reviewer=new AppUser{TenantId=tenantId,Code="FX-REVIEWER",Role=UserRole.TenantAdmin,Email=$"fx-{Guid.NewGuid():N}@test.invalid"};
         var proof=new EvidenceDocument{TenantId=tenantId,Code="FX-PROOF",Title="Synthetic proof"};
         var donor=new Donor{TenantId=tenantId,Code="FX-DONOR",Name="FX donor"};
-        var account=new FinanceAccount{TenantId=tenantId,Code="FX-ACCOUNT",Name="USD bank",Kind=FinanceAccountKind.Bank,Currency=CurrencyCode.USD};
+        var account=new FinanceAccount{TenantId=tenantId,Code="FX-ACCOUNT",Bank=new BankDefinition{Name="Test bank FX",NameKey="TEST-FX",CountryCode="TR"},Name="USD bank",Kind=FinanceAccountKind.Bank,Currency=CurrencyCode.USD};
         db.AddRange(creator,reviewer,proof,donor,account);await db.SaveChangesAsync();
         tenant.Set(tenantId,null,null);actor.Set("Creator",null,creator.Id);
         var operations=new CampaignOperationService(db,tenant,actor);var catalog=new CampaignCatalogService(db,tenant,actor);

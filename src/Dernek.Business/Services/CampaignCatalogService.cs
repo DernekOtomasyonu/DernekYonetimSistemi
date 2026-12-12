@@ -51,9 +51,7 @@ public sealed class CampaignCatalogService(DernekDbContext db,ITenantContext ten
             await db.Branches.AsNoTracking().Where(x=>x.TenantId==id).OrderBy(x=>x.Name).Select(x=>new BranchOption(x.Id,x.Name)).ToListAsync(ct),
             await db.CampaignSpeciesRules.AsNoTracking().Where(x=>x.TenantId==id).OrderBy(x=>x.Species).ThenByDescending(x=>x.Version).ToListAsync(ct));
     }
-    private static readonly HashSet<string> CountryCodes = CultureInfo.GetCultures(CultureTypes.SpecificCultures)
-        .Select(c => new RegionInfo(c.Name).TwoLetterISORegionName)
-        .Where(c => c.Length == 2 && c.All(char.IsAsciiLetterUpper)).ToHashSet(StringComparer.Ordinal);
+
 
     public async Task<Guid> CreateRegionAsync(RegionInput input, CancellationToken ct = default)
     {
@@ -61,7 +59,7 @@ public sealed class CampaignCatalogService(DernekDbContext db,ITenantContext ten
         var country = input.CountryCode?.Trim().ToUpperInvariant() ?? "";
         var name = input.Name?.Trim() ?? "";
         var zone = input.TimeZoneId?.Trim() ?? "";
-        if (input.CommandId == Guid.Empty || !CountryCodes.Contains(country) || name.Length is < 1 or > 150 ||
+        if (input.CommandId == Guid.Empty || !Dernek.Common.Logic.CountryDirectory.Codes.Contains(country) || name.Length is < 1 or > 150 ||
             zone.Length is < 1 or > 100 || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _) ||
             (zone != "UTC" && !TimeZoneInfo.TryConvertIanaIdToWindowsId(zone, out _)))
             throw new InvalidOperationException("Geçerli ISO ülke kodu, bölge adı ve IANA saat dilimi gereklidir.");

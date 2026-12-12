@@ -374,3 +374,41 @@ Saha görevlerinde belgeye dayalı karar geçmişi açılabilir. Gizlilik onayı
 - Nakdi yardım ödeme incelemesinde boş/geçersiz belge seçimi artık teknik GUID hatası yerine Türkçe form doğrulaması verir; kayıt gönderilmez. Ortak zorunlu belge kimliği doğrulaması diğer ilgili formlara da uygulandı. Chrome kabulünde boş gönderim reddi, form içi belge yükleme ve seçilmesi, finans incelemesine gönderim, bekleyen mali kayıt ve UnderReview durumu doğrulandı. **94/94 test başarılı**, 0 hata/uyarı.
 
 - Kullanıcı deneyimi: ortak kayıt diyalogları ve alan bölümleri tutarlı 14–18 px aralıklarla düzenlendi; iç içe belge seçiciler ve doğrudan form alanları artık birbirine yapışmıyor. Ödeme mutabakatı özet kartı, işlem durumu/tutarı, iki sütunlu ödeme bilgileri, ayrı kanıt ve referans bölümü, hesap yoksa eylemli uyarı ve mobil tek sütun düzeni kullanıyor. Ortak eylem düğmeleri interaktif bağlantı kurulana kadar tıklanabilir görünmüyor. Chrome masaüstü ve 390 px mobil aralık/taşma kontrolü ile ödeme uçtan uca doğrulandı. **94/94 test başarılı**, 0 hata/uyarı.
+
+### Merkez ve Telegram saha görevlerinde grup ve proje görünümü
+
+Plan incelemesinde hisse satırına güncel saha grubu eklendi. Yer değiştirirken uygun yerler grup adı, hayvan etiketi ve hisse numarasıyla sunuluyor. Telegram görev listesi aktif atamanın kurban grubunu veya kuyu aşamasının proje başlığını getiriyor. Personel grup veya proje içindeki görevden dosya yüklüyor. Genel faaliyet yüklemesi ayrı bir seçenek. Grup etiketi tarandığında o personelin ilgili görevleri açılabiliyor.
+
+Web projesi sıfır hata ve uyarıyla derlendi. İzole gerçek PostgreSQL senaryosunda aktif grup ve üyelikten çıkma, atanmış personel, başka personel ve tenant reddi, plan satırında grup, kuyu projesi başlığı ve iki görev türünde dosya parçasının yinelenmesine rağmen tek yükleme kaydı doğrulandı. Medya testinin bitiş noktası sunucudaki işleme kuyruğudur. Sipariş ve tür kuralı için üç hedefli test geçti. Tarayıcı testleri hariç daha geniş koşuda 76 test geçti, dokuz portal/finans testi başarısız oldu. O koşuda atlanan PostgreSQL testi ayrıca çalıştırıldı ve geçti. Gerçek Telegram cihaz pilotu ve bağışçıya uçtan uca medya teslimi açık. Şema değişikliği yok. Geri dönüşte önceki uygulama ve Mini App varlıkları birlikte yüklenir.
+
+### Kurban ve kuyu veri girişi
+
+Kurban yönetiminde etkin kampanya üzerinden hisse kaydı veya hayvan ve grup sicili açılır. Su kuyusu projelerinde seçili onaylı projenin katkı formu, o projeye bağlı ürünleri ve proje para birimini kullanır. Tek kalem doğrudan kaydedilebilir. Sipariş oluşturulunca ödeme ve vekâlet işlemleri için sipariş detayı açılır. Telegram ana ekranı görev, etiket ve video girişlerini tek kart sırasında sunar.
+
+Yerel doğrulamada web derlemesi ve üç sipariş/finansman testi geçti. Dernek oturumunda kurban ekranı ve kuyu paneli açıldı. Telegram HTML istemcisinde alt menü ve hedef ekranlar 320, 390 ve 1470 piksel genişlikte Chrome ile kontrol edildi. Bu arayüz değişikliği için yeni migration yoktur. Gerçek Telegram cihazından video yükleme bu kontrolün dışında kaldı.
+
+### Hissedar, saha kaydı ve etiket
+
+Kurban sicilinde bağışçı, vekâlet veren, tür, küpe, hayvandaki hisse sırası, grup, saha görevi onayı ve yayımlanan video sayısı birlikte izlenir. Kesinleşmiş eşleşmenin küpe ve sırası bağışçının portal kaydında da görünür. Her video alıcısı ayrı bağışçı kaydına bağlıdır. Kuyu panelinde projeye bağlı katkılar, tahsilat durumu ve yayımlanmış videolar izlenir. Erişim daveti mevcut doğrulanmış bağışçı kanalı ve gönderim altyapısını kullanır.
+
+PostgreSQL migration `TrackingLabelShareAndWater` kişisel hisse ve proje etiketleri ekler. Eski etiketler geçerlidir. Yeni hedef tiplerinde etiket varsa geri dönüş öncesinde kayıtlar arşivlenmeli ve uzlaştırılmalıdır. Saha ve bağışçı bilgileri gerçek dış alıcılara gönderilmeden test edilmiştir.
+
+### Proje ve etkinlik katılımı
+
+Üye portalında katılım oturumdaki aktif üyeye kaydedilir. Üye, etkinliğe bağış yapmadan da katılabilir. Dernek yönetimindeki rapor katılım tarihlerini, kişi bazında onaylı ve bekleyen tutarları, bağışçı toplamlarını ve işlem geçmişini gösterir. Eski katılım sayacı korunur ve isimsiz geçmiş katılımlar ayrıca belirtilir.
+
+PostgreSQL `MemberProjectAttendance` migration’ı üye ve etkinliği aynı derneğe bağlayan kayıt tablosunu ekler. Kapasite kontrolü ve tekil üye kaydı tek transaction içinde yapılır. Geri dönüşte tabloyu kaldırmadan önce yeni katılım kayıtları arşivlenmelidir. PostgreSQL testinde eşzamanlı iki katılım isteği, eski sayacın korunması, üye ve yönetici yetkileri, dernek izolasyonu ve bağışın rapora bekleyen tahsilat olarak yansıması doğrulandı. Yönetim raporu ile üye bağış formu yerel tarayıcıda açıldı.
+
+### Ortak hayvanın planlanması ve saha teslimi
+
+Kurban sicilinde otomatik plan, uyumlu hisseleri onaylı hayvanın boş yerlerine sıralar. Yönetici taslakta küpeyi ve hisse sıralarını kontrol edip düzenler. Ayrı onayı izleyen kesinleştirme her yeni hayvan için saha grubu ve taslak görev oluşturur. Dernek görevi saha personeline atar. Kuyu ekranında dernek aynı işlemi proje aşaması için yapar. Yayımlanan materyalin alıcıları yönetimde listelenir. Yetkili görevli doğrulanmış kanaldan erişim davetini ayrıca başlatabilir.
+
+PostgreSQL senaryosunda beş bağışçının hisseleri yedi kişilik tek hayvana planlandı. Kesinleştirme tekrarında tek görev kaldı. Atanmış personelin listesi ve yayımlanmış medyanın beş hak sahibiyle eşleşmesi doğrulandı. Bu değişiklik yeni migration gerektirmiyor. Sürüm geri alınırsa kesinleşmiş planlar, saha görevleri ve erişim kayıtları korunmalıdır.
+
+Kurban Yönetimi ekranındaki **Hisseleri otomatik grupla** komutu, kaydedilen sabit hisselerden küpe seçilmeden de taslak gruplar oluşturur. Ürün ve kayıttaki kapasite aynı olan hisseler birlikte planlanır. Geçmişte birim kimliği hazırlanmamış uygun siparişler ilk plan sırasında tamamlanır. Grup üyeliği planla birlikte saklanır. Tahsilat, vekâlet ve küpe hazır olduğunda **Bekleyen gruplara küpe ata** komutu aynı grup üyelerini tek hayvana bağlar. Saha görevi için ayrı plan onayı ve kesinleştirme gerekir.
+
+`CampaignDraftShareGroups` migration’ı mevcut plan satırlarına boş bırakılabilen taslak grup numarasını ekler. Önceki planlar açılabilir. Migration geri alınmadan önce yeni taslak üyelikleri korunmalıdır.
+
+Kurban Organizasyonu ekranında doğrudan bağışçı kayıtları ve Grup yönetimi ayrı sekmelerde çalışır. Grup yönetiminin panosu bekleyen hisseleri, açık grupları ve dolu grupları gösterir. Liste görünümü aynı veriyi tablo olarak sunar. Yönetici grup adı, tür ve kapasiteyi girer, ardından her bağışçı kaydından kaç hisse alınacağını seçer. Bir kayıt birden fazla gruba bölünebilir. Bu manuel gruplar yerel pay planlaması içindir. Mevcut saha operasyonlarının bağlı olduğu sicil, görev ve yayın ilişkileri ayrı işlevlerdir.
+
+`QurbaniManualShareGroups` migration’ı grup ile numaralı hisse üyeliği tablolarını ekler. Bir hisse aynı anda tek gruba atanır. Geri dönüş öncesinde grup üyelikleri arşivlenmelidir.

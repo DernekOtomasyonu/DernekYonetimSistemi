@@ -28,6 +28,7 @@ public class Tenant : BaseEntity
     public string YouTubeUrl { get; set; } = "";
     public string TikTokUrl { get; set; } = "";
     public string ResearchCaveUrl { get; set; } = "";
+    public string? DonationAmountPresets { get; set; }
     public string WhatsAppNumber { get; set; } = "";
     public TenantPlan Plan { get; set; } = TenantPlan.StandardNonprofit;
     public TenantStatus Status { get; set; } = TenantStatus.Active;

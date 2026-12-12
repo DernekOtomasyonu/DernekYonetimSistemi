@@ -123,10 +123,255 @@ public sealed class CampaignProviderTests
         var held=await migration.CapacityReservations.AsNoTracking().Where(x=>(x.OrderId==orders.First||x.OrderId==orders.Second)&&x.Status==CapacityReservationStatus.Active).ToListAsync();
         Assert.Equal(3,held.Sum(x=>x.Units));
         await SpeciesRuleFundingTests.RunLifecycleAsync(migration,scope,actor,tenantId);
+        await VerifyFieldGroupAsync(migration, scope, actor, tenantId);
+        await VerifySharedAnimalAsync(migration, scope, actor, tenantId);
         await CampaignEvidenceReviewTests.RunAsync(migration,scope,actor,tenantId);
+        await VerifyEventParticipationAsync(builder.Options, scope, tenantId, actorId);
+        await VerifyManualQurbaniGroupsAsync(migration, scope, actor, tenantId, actorId);
 
 
     }
+    private static async Task VerifyManualQurbaniGroupsAsync(DernekDbContext db, TenantContext scope, CurrentUserContext actor, Guid tenantId, Guid adminId)
+    {
+        actor.Set("Test admin", null, adminId);
+        var donors = Enumerable.Range(1, 5).Select(i => new QurbaniRecord { TenantId = tenantId, Code = $"DIRECT-{i}",
+            DonorName = $"Bağışçı {i}", Country = "KE", Region = "Nairobi", Shares = i == 1 ? 2 : 1,
+            SlaughterDate = DateTime.UtcNow, QurbaniType = QurbaniType.Obligatory, Period = QurbaniPeriod.EidAlAdha }).ToArray();
+        db.AddRange(donors);
+        await db.SaveChangesAsync();
+        var aid = new AidService(db, scope, actor, new FinanceService(db, scope, actor));
+        var input = new QurbaniGroupInput(Guid.NewGuid(), null, "Elle oluşturulan grup", CampaignSpeciesKind.LargeLivestock,
+            donors.ToDictionary(d => d.Id, _ => 1));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => aid.SaveQurbaniGroupAsync(input with { Species = CampaignSpeciesKind.SmallLivestock }));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => aid.SaveQurbaniGroupAsync(input with { Shares = new Dictionary<Guid, int> { [donors[0].Id] = 8 } }));
+        await aid.SaveQurbaniGroupAsync(input);
+        await aid.SaveQurbaniGroupAsync(input);
+        var view = await aid.QurbaniGroupsAsync();
+        var group = Assert.Single(view.Groups);
+        Assert.Equal(7, group.Capacity);
+        Assert.Equal(5, group.Members.Select(m => m.QurbaniRecordId).Distinct().Count());
+        Assert.Equal(1, Assert.Single(view.Pending).Available);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => aid.SaveQurbaniGroupAsync(input with { Id = Guid.NewGuid() }));
+
+        var shares = input.Shares.ToDictionary(pair => pair.Key, pair => pair.Value);
+        shares.Remove(donors[4].Id);
+        shares[donors[0].Id] = 2;
+        await aid.SaveQurbaniGroupAsync(input with { Revision = group.Revision, Shares = shares });
+        view = await aid.QurbaniGroupsAsync();
+        Assert.Equal(donors[4].Id, Assert.Single(view.Pending).Record.Id);
+        Assert.Equal(new[] { 1, 2 }, Assert.Single(view.Groups).Members.Where(m => m.QurbaniRecordId == donors[0].Id)
+            .Select(m => m.ShareNumber).Order().ToArray());
+        var small = new QurbaniGroupInput(Guid.NewGuid(), null, "", CampaignSpeciesKind.SmallLivestock,
+            new Dictionary<Guid, int> { [donors[4].Id] = 1 });
+        await aid.SaveQurbaniGroupAsync(small);
+        var smallGroup = (await aid.QurbaniGroupsAsync()).Groups.Single(g => g.Id == small.Id);
+        Assert.Equal(1, smallGroup.Capacity);
+        Assert.Single(smallGroup.Members);
+    }
+
+    private static async Task VerifyEventParticipationAsync(DbContextOptions<DernekDbContext> options, TenantContext scope, Guid tenantId, Guid adminId)
+    {
+        await using var db = new DernekDbContext(options, scope);
+        var person = new Member { TenantId = tenantId, FullName = "Katılım test üyesi", Code = "ATT-MEMBER" };
+        var login = new AppUser { TenantId = tenantId, MemberId = person.Id, Role = UserRole.Member, Email = "attendance@example.invalid", Code = "ATT-LOGIN" };
+        var project = new ProjectEvent { TenantId = tenantId, Title = "Katılım testi", Capacity = 2, Participants = 1 };
+        db.AddRange(person, login, project);
+        await db.SaveChangesAsync();
+        var actor = new CurrentUserContext();
+        actor.Set("Üye", null, login.Id);
+        ProjectService Service(DernekDbContext context) => new(context, scope, actor, new FinanceService(context, scope, actor));
+        var service = Service(db);
+        await using var other = new DernekDbContext(options, scope);
+        await Task.WhenAll(service.JoinAsync(project.Id), Service(other).JoinAsync(project.Id));
+        Assert.Contains(project.Id, await service.MyJoinedProjectsAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ReportAsync(project.Id));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ContributeForMemberAsync(project.Id, 50, FundingMode.Flexible, Guid.NewGuid()));
+        await service.ContributeForMemberAsync(project.Id, 50, FundingMode.Flexible, person.Id);
+        actor.Set("Yönetici", null, adminId);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.JoinAsync(project.Id));
+        var report = await service.ReportAsync(project.Id);
+        Assert.Equal(2, report.Project.Participants);
+        Assert.Equal(person.Id, Assert.Single(report.Attendance).MemberId);
+        var donation = Assert.Single(report.Donations);
+        Assert.Equal(person.Id, donation.MemberId);
+        Assert.Equal(50m, donation.Amount);
+        Assert.Equal(DonationStatus.PendingReconciliation, donation.Status);
+        scope.Set(Guid.NewGuid(), null, null);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ReportAsync(project.Id));
+        scope.Set(tenantId, null, null);
+    }
+
+    private static async Task VerifySharedAnimalAsync(DernekDbContext db, TenantContext scope, CurrentUserContext actor, Guid tenant)
+    {
+        var source = await db.CampaignAnimals.SingleAsync(a => a.TenantId == tenant && a.Tag == "TEST-1");
+        var creator = await db.Users.SingleAsync(u => u.TenantId == tenant && u.Code == "RULE-CREATOR");
+        var reviewer = await db.Users.SingleAsync(u => u.TenantId == tenant && u.Code == "RULE-REVIEWER");
+        var grant = await db.Set<FieldStaffGrant>().SingleAsync(g => g.TenantId == tenant && g.ExpectedTelegramId == 101);
+        var team = await db.Set<OperationFieldTeam>().SingleAsync(t => t.TenantId == tenant && t.Id == grant.FieldTeamId);
+        team.Capacity = 10;
+        var now = DateTime.UtcNow;
+        var rule = new CampaignSpeciesRule { TenantId = tenant, Species = CampaignSpeciesKind.LargeLivestock, CapacityUnitsPerRecord = 7,
+            Version = 1, EvidenceId = source.EvidenceId, CreatedBy = creator.Id, ApprovedBy = reviewer.Id, Status = SpeciesRuleStatus.Approved };
+        var product = new CampaignProduct { TenantId = tenant, OperationId = source.OperationId, Title = "Ortak hisse", SpeciesRuleId = rule.Id, CapacityUnits = 7 };
+        var price = new CampaignPrice { TenantId = tenant, ProductId = product.Id, Amount = 100, StartUtc = now.AddDays(-1), EndUtc = now.AddDays(1) };
+        var animal = new CampaignAnimal { TenantId = tenant, OperationId = source.OperationId, ProductId = product.Id, SiteId = source.SiteId,
+            Tag = "ORTAK-5", SpeciesRuleId = rule.Id, CreatedBy = creator.Id, ApprovedBy = reviewer.Id, ApprovedAtUtc = now,
+            EvidenceId = source.EvidenceId, ReviewerMandateId = source.EvidenceId, ReviewEvidenceId = source.EvidenceId, CapacitySnapshot = 7 };
+        db.AddRange(rule, product, price);
+        var expected = new HashSet<Guid>();
+        CampaignOrder? unpaidOrder = null;
+        for (var number = 1; number <= 5; number++)
+        {
+            var donor = new Donor { TenantId = tenant, Name = $"Hak sahibi {number}", Code = $"HOLDER-{number}" };
+            var order = new CampaignOrder { TenantId = tenant, DonorId = donor.Id, OperationId = source.OperationId, Status = CampaignOrderStatus.Settled, TotalAmount = 100 };
+            if (number == 5) { order.Status = CampaignOrderStatus.Open; unpaidOrder = order; }
+            var line = new CampaignOrderLine { TenantId = tenant, OrderId = order.Id, OperationId = source.OperationId, ProductId = product.Id,
+                PriceId = price.Id, ProductTitle = product.Title, Quantity = 1, UnitAmount = 100, LineTotal = 100, RuleCapacitySnapshot = 7, SpeciesRuleId = rule.Id };
+            var proxy = new ProxyAuthorization { TenantId = tenant, OrderId = order.Id, EvidenceId = source.EvidenceId, GrantedAtUtc = now, Status = ProxyAuthorizationStatus.Verified };
+            var share = new CampaignShare { TenantId = tenant, OrderId = order.Id, OrderLineId = line.Id, UnitNumber = 1, ActiveProxyId = proxy.Id, Status = CampaignShareStatus.Eligible };
+            db.AddRange(donor, order, line, proxy, share, new CapacityReservation { TenantId = tenant, OrderId = order.Id, OrderLineId = line.Id,
+                ProductId = product.Id, OperationId = source.OperationId, CommandId = Guid.NewGuid(), Units = 1, RequestedTtlMinutes = 30, Status = CapacityReservationStatus.Converted });
+            expected.Add(share.Id);
+        }
+        await db.SaveChangesAsync();
+        actor.Set("Creator", null, creator.Id);
+        var registry = new CampaignAnimalService(db, scope, actor);
+        var plans = new CampaignAllocationService(db, registry, scope, actor);
+        var plan = await plans.CreateAsync(new(Guid.NewGuid(), source.OperationId));
+        var preview = await plans.GetAsync(plan);
+        var draftMembers = preview.Items.Where(i => i.Product == "Ortak hisse").ToList();
+        Assert.Equal(5, draftMembers.Count);
+        Assert.Single(draftMembers.Select(i => i.DraftGroupNumber).Distinct());
+        Assert.All(draftMembers, item => Assert.Null(item.AnimalTag));
+        Assert.Single(draftMembers, item => item.Issue == "SHARE_INELIGIBLE");
+        Assert.Equal(4, draftMembers.Count(item => item.Issue == "GROUP_PENDING"));
+        db.Add(animal);
+        for (var number = 1; number <= 7; number++)
+            db.Add(new CampaignAnimalSlot { TenantId = tenant, AnimalId = animal.Id, Number = number });
+        unpaidOrder!.Status = CampaignOrderStatus.Settled;
+        await db.SaveChangesAsync();
+        await plans.AssignAnimalsAsync(plan, preview.Summary.Plan.Revision);
+        preview = await plans.GetAsync(plan);
+        Assert.Equal(draftMembers.Select(i => i.Id).Order(), preview.Items.Where(i => i.AnimalTag == animal.Tag).Select(i => i.Id).Order());
+        Assert.Equal(5, preview.Items.Count(i => i.AnimalTag == animal.Tag));
+        Assert.Equal(5, preview.Items.Where(i => i.AnimalTag == animal.Tag).Select(i => i.Donor).Distinct().Count());
+        actor.Set("Reviewer", null, reviewer.Id);
+        await plans.TransitionAsync(plan, preview.Summary.Plan.Revision, AllocationPlanStatus.Approved);
+        var rev = (await plans.GetAsync(plan)).Summary.Plan.Revision;
+        await plans.TransitionAsync(plan, rev, AllocationPlanStatus.Committed);
+        await plans.TransitionAsync(plan, rev, AllocationPlanStatus.Committed);
+        var task = await db.Set<OperationFieldTask>().SingleAsync(t => t.TenantId == tenant && t.PlanId == plan);
+        var staff = new FieldStaffService(db, registry, scope, actor, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+        var tasks = new FieldTaskService(db, registry, staff);
+        await tasks.ManageAsync(task.Id, new(Guid.NewGuid(), task.Revision, FieldTaskState.Assigned, GrantId: grant.Id));
+        var field = Assert.Single(await tasks.MineAsync(tenant, 101), t => t.Id == task.Id);
+        Assert.Equal(animal.Tag, field.Group?.Name);
+        Assert.Equal(5, field.Shares!.Count);
+        foreach (var state in new[] { FieldTaskState.Accepted, FieldTaskState.Started, FieldTaskState.Submitted })
+            await tasks.RecordAsync(tenant, 101, task.Id, new(Guid.NewGuid(), task.Revision, state), default);
+        actor.Set("Creator", null, creator.Id);
+        await tasks.ManageAsync(task.Id, new(Guid.NewGuid(), task.Revision, FieldTaskState.Approved, EvidenceId: source.EvidenceId));
+        var media = new FieldMediaService(db, staff, registry, scope, actor);
+        var asset = new FieldMedia { TenantId = tenant, TaskId = task.Id, GrantId = grant.Id, Mime = "video/mp4", State = FieldMediaState.Review };
+        db.Add(asset); await db.SaveChangesAsync();
+        await media.DecideAsync(asset.Id, new(asset.Revision, source.EvidenceId, FieldMediaState.PrivacyApproved));
+        actor.Set("Reviewer", null, reviewer.Id);
+        await media.DecideAsync(asset.Id, new(asset.Revision, source.EvidenceId, FieldMediaState.Published));
+        Assert.Equal(5, (await media.RecipientsAsync(asset.Id)).Count);
+        Assert.True(expected.SetEquals(await db.Set<FieldMediaShare>().Where(l => l.TenantId == tenant && l.MediaId == asset.Id).Select(l => l.ShareId).ToListAsync()));
+    }
+
+    private static async Task VerifyFieldGroupAsync(DernekDbContext db, TenantContext scope, CurrentUserContext actor, Guid tenantId)
+    {
+        var animal = await db.CampaignAnimals.SingleAsync(x => x.TenantId == tenantId && x.Tag == "TEST-1");
+        var reviewer = await db.Set<AppUser>().SingleAsync(x => x.TenantId == tenantId && x.Code == "RULE-CREATOR");
+        var group = new CampaignAnimalGroup { TenantId = tenantId, OperationId = animal.OperationId, SiteId = animal.SiteId,
+            Name = "Test grubu", CreatedBy = animal.CreatedBy, ApprovedBy = reviewer.Id, ApprovedAtUtc = DateTime.UtcNow };
+        var member = new CampaignGroupMember { TenantId = tenantId, OperationId = animal.OperationId, SiteId = animal.SiteId,
+            AnimalId = animal.Id, GroupId = group.Id, Active = true };
+        var team = new OrganizationTeam { TenantId = tenantId, Name = "Test saha ekibi" };
+        var employee = new HrStaff { TenantId = tenantId, TeamId = team.Id, FullName = "Test personeli" };
+        var fieldTeam = new OperationFieldTeam { TenantId = tenantId, OrganizationTeamId = team.Id, OperationId = animal.OperationId,
+            SiteId = animal.SiteId, Capacity = 1, CreatedBy = reviewer.Id };
+        var grant = new FieldStaffGrant { TenantId = tenantId, ExpectedTelegramId = 101, FieldTeamId = fieldTeam.Id,
+            OperationId = animal.OperationId, SiteId = animal.SiteId, StaffId = employee.Id, IssuedBy = reviewer.Id,
+            EvidenceId = animal.EvidenceId, VerifiedAtUtc = DateTime.UtcNow, ExpiresAtUtc = DateTime.UtcNow.AddDays(1) };
+        var plan = new CampaignAllocationPlan { TenantId = tenantId, OperationId = animal.OperationId, CreatedBy = reviewer.Id };
+        var task = new OperationFieldTask { TenantId = tenantId, OperationId = animal.OperationId, SiteId = animal.SiteId,
+            AnimalId = animal.Id, PlanId = plan.Id, GrantId = grant.Id, CreatedBy = reviewer.Id, DueUtc = DateTime.UtcNow,
+            State = FieldTaskState.Assigned, Title = "Atanmış görev" };
+        db.AddRange(group, member, team, employee, fieldTeam, grant, plan, task);
+        await db.SaveChangesAsync();
+        var registry = new CampaignAnimalService(db, scope, actor);
+        var staff = new FieldStaffService(db, registry, scope, actor, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+        var service = new FieldTaskService(db, registry, staff);
+        var assigned = Assert.Single(await service.MineAsync(tenantId, 101));
+        Assert.Equal(task.Id, assigned.Id);
+        Assert.Equal(new WorkerGroup(group.Id, group.Name), assigned.Group);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.MineAsync(tenantId, 102));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.MineAsync(Guid.NewGuid(), 101));
+        var allocations = new CampaignAllocationService(db, registry, scope, actor);
+        var slot = new CampaignAnimalSlot { TenantId = tenantId, AnimalId = animal.Id, Number = 1 };
+        var unit = await db.CampaignShares.FirstAsync(x => x.TenantId == tenantId && x.Order.OperationId == animal.OperationId);
+        var item = new CampaignAllocationItem { TenantId = tenantId, OperationId = animal.OperationId, PlanId = plan.Id,
+            ShareId = unit.Id, ShareRevision = unit.Revision, SlotId = slot.Id, AnimalRevision = animal.Revision };
+        db.AddRange(slot, item);
+        await db.SaveChangesAsync();
+        Assert.Equal(group.Name, Assert.Single((await allocations.GetAsync(plan.Id)).Items).GroupName);
+        var roster = await allocations.RosterAsync(animal.OperationId);
+        Assert.Null(Assert.Single(roster, r => r.Id == unit.Id).Animal);
+        item.Committed = true;
+        await db.SaveChangesAsync();
+        var assignedShare = Assert.Single(await allocations.RosterAsync(animal.OperationId), r => r.Id == unit.Id);
+        Assert.Equal(animal.Tag, assignedShare.Animal);
+        Assert.Equal(group.Name, assignedShare.GroupName);
+        Assert.Equal(1, assignedShare.Position);
+        Assert.False(assignedShare.FieldApproved);
+        var labels = new OperationLabelService(db, registry, scope, actor, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+        var personal = await labels.IssueAsync(new(Guid.NewGuid(), animal.OperationId, null, null, unit.Revision, ShareId: unit.Id));
+        var scan = new LabelScan((await labels.PrintAsync(personal)).Value);
+        Assert.Equal(unit.Id, (await service.ResolveAssignedAsync(tenantId, 101, scan, default)).ShareId);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.ResolveAssignedAsync(tenantId, 102, scan, default));
+        member.Active = false;
+        await db.SaveChangesAsync();
+        Assert.Null(Assert.Single(await service.MineAsync(tenantId, 101)).Group);
+        var project = new ProjectEvent { TenantId = tenantId, Title = "Test kuyusu" };
+        var well = new WaterProject { TenantId = tenantId, OperationId = animal.OperationId, SiteId = animal.SiteId,
+            ProjectEventId = project.Id, Target = 100, CreatedBy = reviewer.Id };
+        var stage = new WaterStage { TenantId = tenantId, OperationId = animal.OperationId, SiteId = animal.SiteId,
+            WaterProjectId = well.Id, Title = "Teslim belgesi", Weight = 100, DueUtc = DateTime.UtcNow, CreatedBy = reviewer.Id };
+        var stageTask = new OperationFieldTask { TenantId = tenantId, OperationId = animal.OperationId, SiteId = animal.SiteId,
+            WaterStageId = stage.Id, GrantId = grant.Id, CreatedBy = reviewer.Id, DueUtc = DateTime.UtcNow,
+            State = FieldTaskState.Assigned, Title = stage.Title };
+        db.AddRange(project, well, stage, stageTask);
+        await db.SaveChangesAsync();
+        var wellLabel = await labels.IssueAsync(new(Guid.NewGuid(), well.OperationId, null, null, well.Revision, WaterProjectId: well.Id));
+        var wellScan = new LabelScan((await labels.PrintAsync(wellLabel)).Value);
+        Assert.Equal(project.Title, (await service.ResolveAssignedAsync(tenantId, 101, wellScan, default)).Name);
+        Assert.Equal(well.Id, (await labels.ResolveAsync(wellScan)).WaterProjectId);
+        Assert.Empty(await new WaterProjectService(db, registry, scope, actor).ContributorsAsync(well.Id));
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.ResolveAssignedAsync(tenantId, 102, wellScan, default));
+        var waterTask = Assert.Single(await service.MineAsync(tenantId, 101), t => t.Id == stageTask.Id);
+        Assert.Equal(new WorkerGroup(well.Id, project.Title), waterTask.Group);
+        var media = new FieldMediaService(db, staff, registry, scope, actor);
+        byte[] part = [0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0];
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(part));
+        foreach (var target in new[] { assigned, waterTask })
+        {
+            var upload = new FieldMediaInput(Guid.NewGuid(), target.Id, "video/mp4", part.Length, hash);
+            var mediaId = await media.BeginAsync(tenantId, 101, upload, default);
+            Assert.Equal(mediaId, await media.BeginAsync(tenantId, 101, upload, default));
+            await Assert.ThrowsAsync<KeyNotFoundException>(() => media.PartAsync(tenantId, 102, mediaId, 0, part, default));
+            await media.PartAsync(tenantId, 101, mediaId, 0, part, default);
+            await media.PartAsync(tenantId, 101, mediaId, 0, part, default);
+            await media.CompleteAsync(tenantId, 101, mediaId, default);
+            Assert.Equal(FieldMediaState.Queued, (await media.StatusAsync(tenantId, 101, mediaId, default)).State);
+            Assert.Equal(target.Id, (await db.Set<FieldMedia>().SingleAsync(m => m.Id == mediaId)).TaskId);
+        }
+
+
+    }
+
 }
 
 public sealed class PostgreSqlFactAttribute : FactAttribute

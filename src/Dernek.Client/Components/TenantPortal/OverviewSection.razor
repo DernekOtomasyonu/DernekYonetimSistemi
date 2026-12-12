@@ -3,7 +3,6 @@
 @inject NavigationManager Nav
 @inject IMemberService MemberService
 @inject IAidService AidService
-@inject IAutomationService AutomationService
 @inject TenantContextInitializer TenantInit
 @inject Microsoft.Extensions.Logging.ILogger<OverviewSection> Logger
 
@@ -79,19 +78,7 @@ else
     </UiCard>
 </div>
 
-<details class="ui-card association-tools">
-    <summary><span><UiIcon Name="bolt" /> Otomasyonlar</span><UiIcon Name="expand_more" /></summary>
-    <div>
-    @foreach (var r in _automations)
-    {
-        <div class="listrow">
-            <div style="flex:1;min-width:12rem"><div style="font-weight:500">@r.Title</div><div class="small muted">@r.Trigger · Son: @r.LastRun (@r.ExecutionsCount)</div></div>
-            <UiButton Variant="Text" Small="true" Icon="play_arrow" Disabled="@(!r.Enabled || _busy)" OnClick="() => RunAutomationAsync(r.Id)">Çalıştır</UiButton>
-            <UiSwitch Label="@r.Title" HideLabel="true" Disabled="@_busy" Value="@r.Enabled" ValueChanged="() => ToggleAutomationAsync(r.Id)" />
-        </div>
-    }
-    </div>
-</details>
+
 }
 
 @code {
@@ -103,7 +90,6 @@ else
     private List<CashflowEntry> _pendingCashflow = [];
     private List<CashAid> _pendingAids = [];
     private List<Member> _overdue = [];
-    private List<AutomationRule> _automations = [];
     private string _error = "", _message = "";
 
     protected override async Task OnInitializedAsync()
@@ -124,7 +110,6 @@ else
             _pendingCashflow = (await FinanceService.ListCashflowAsync()).Where(c => c.Status == MovementStatus.Pending).ToList();
             _pendingAids = (await AidService.ListCashAidsAsync()).Where(a => a.Status == CashAidStatus.PendingApproval).ToList();
             _overdue = (await MemberService.ListAsync()).Where(m => m.DuesStatus == DuesStatus.Overdue).ToList();
-            _automations = await AutomationService.ListAsync();
             _loaded = true;
         }
         catch (Exception ex)
@@ -149,18 +134,6 @@ else
             else { _message = "Bu üyenin aidatı zaten tahsil edilmiş."; await ReloadAsync(); }
         }
         catch (Exception ex) { Logger.LogError(ex, "Aidat talebi açılamadı."); _error = "Aidat talebi açılamadı. Üyelik ve aidat tutarını kontrol ediniz."; }
-        finally { _busy = false; }
-    }
-    private Task ToggleAutomationAsync(Guid id) => ExecuteAsync(() => AutomationService.ToggleAsync(id));
-    private Task RunAutomationAsync(Guid id) => ExecuteAsync(() => AutomationService.RunAsync(id), "Otomasyon çalıştırıldı.");
-
-    private async Task ExecuteAsync(Func<Task> action, string message = "")
-    {
-        if (_busy || _loading) return;
-        _busy = true;
-        _error = "";
-        try { await action(); _message = message; await ReloadAsync(); }
-        catch (Exception ex) { Logger.LogError(ex, "Genel bakış işlemi başarısız."); _error = "İşlem tamamlanamadı. Lütfen tekrar deneyiniz."; }
         finally { _busy = false; }
     }
 }

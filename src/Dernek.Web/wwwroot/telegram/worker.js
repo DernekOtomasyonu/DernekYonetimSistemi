@@ -1,12 +1,13 @@
-const shell = 'dernek-telegram-shell-v4';
+const shell = 'dernek-telegram-shell-v12';
 const telegramSdk = 'https://telegram.org/js/telegram-web-app.js';
-const files = ['/telegram/miniapp.html', '/telegram/field.js'];
+const files = ['/telegram/miniapp.html', '/telegram/field.js?v=12', '/telegram/miniapp.js?v=9', '/telegram/miniapp.css?v=9', '/_content/Dernek.Client/fonts/material-symbols-outlined-fallback.woff2'];
 self.addEventListener('install', event => {
     event.waitUntil((async () => {
         const cache = await caches.open(shell);
-        await cache.addAll(files);
+        await cache.addAll(files.map(path => new Request(path, { cache: 'reload' })));
         // SDK erişilemiyorsa yerel uygulama dosyaları yine çevrimdışı açılabilsin.
         try { await cache.add(new Request(telegramSdk, { mode: 'cors', credentials: 'omit' })); } catch {}
+        await self.skipWaiting();
     })());
 });
 self.addEventListener('activate', event => {
@@ -33,9 +34,11 @@ self.addEventListener('fetch', event => {
     }
     if (url.origin !== self.location.origin) return;
     const navigation = event.request.mode === 'navigate' && /^\/telegram\/[a-z0-9-]+\/?$/i.test(url.pathname);
-    if (!navigation && !files.includes(url.pathname)) return;
-    event.respondWith(fetch(event.request).catch(async () => {
+    const asset = files.find(path => path === url.pathname + url.search) ||
+        (url.pathname === files[0] ? files[0] : null);
+    if (!navigation && !asset) return;
+    event.respondWith(fetch(event.request, { cache: 'no-cache' }).catch(async () => {
         const cache = await caches.open(shell);
-        return await cache.match(navigation ? files[0] : url.pathname) || Response.error();
+        return await cache.match(navigation ? files[0] : asset) || Response.error();
     }));
 });

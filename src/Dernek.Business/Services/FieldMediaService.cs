@@ -135,6 +135,19 @@ public sealed class FieldMediaService(DernekDbContext db, FieldStaffService staf
         catch { db.ChangeTracker.Clear(); throw; }
     }
 
+    public async Task<List<FieldOption>> RecipientsAsync(Guid key, CancellationToken ct = default)
+    {
+        var (media, _, _) = await AdminAsync(key, ct);
+        if (media.State != FieldMediaState.Published) throw new InvalidOperationException("Önce medya yayını onaylanmalıdır.");
+        var id = media.TenantId;
+        var orders = db.CampaignOrders.Where(o => o.TenantId == id && o.Status == CampaignOrderStatus.Settled &&
+            (db.Set<FieldMediaWaterOrder>().Any(w => w.TenantId == id && w.OrderId == o.Id && w.MediaId == key) ||
+            db.CampaignShares.Any(s => s.TenantId == id && s.OrderId == o.Id &&
+                db.Set<FieldMediaShare>().Any(l => l.TenantId == id && l.ShareId == s.Id && l.MediaId == key))));
+        return await db.Donors.AsNoTracking().Where(d => d.TenantId == id && orders.Any(o => o.DonorId == d.Id))
+            .OrderBy(d => d.Name).ThenBy(d => d.Id).Select(d => new FieldOption(d.Id, d.Name)).ToListAsync(ct);
+    }
+
     public async Task<List<MediaDecisionRow>> DecisionsAsync(Guid key, CancellationToken ct = default)
     {
         var (row, _, _) = await AdminAsync(key, ct);

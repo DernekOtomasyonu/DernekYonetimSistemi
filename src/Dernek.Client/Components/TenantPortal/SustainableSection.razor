@@ -28,24 +28,65 @@
                     <div class="project-budget-label"><span>Fonlanma oranı</span><strong>%@Math.Clamp(s.FundedPct, 0, 100)</strong></div>
                     <div class="project-budget-track" role="progressbar" aria-label="Fonlanma oranı" aria-valuenow="@Math.Clamp(s.FundedPct, 0, 100)" aria-valuemin="0" aria-valuemax="100"><div style="width:@Math.Clamp(s.FundedPct, 0, 100)%"></div></div>
                 </div>
+                <UiButton Icon="receipt_long" Variant="Tonal" OnClick="() => OpenDetailAsync(s)">Bağış detayları</UiButton>
             </div>
         </article>
     }
 </div>
 @if (_items.Count == 0) { <UiCard><div class="ui-empty">Program yok</div></UiCard> }
 
+@if (_detail is { } program)
+{
+    @if (_registering)
+    {
+        <DonationRegistrationDialog Program="program" OnClose="() => _registering = false" OnSaved="() => OpenDetailAsync(program)" />
+    }
+    else
+    {
+        <UiDialog Visible="true" Wide="true" Title="@program.Title" Icon="eco" OnClose="() => _detail = null">
+            <ChildContent>
+                <p>@Location(program) · @DisplayNames.Of(program.Model)</p>
+                <DonationHistoryGrid Title="Programa bağlı bağışlar" Items="_donations" />
+            </ChildContent>
+            <Footer>
+                <UiButton Variant="Text" OnClick="() => _detail = null">Kapat</UiButton>
+                <UiButton Variant="Primary" Icon="add" OnClick="() => _registering = true">Programa bağış kaydet</UiButton>
+            </Footer>
+        </UiDialog>
+    }
+}
+
 <RecordFormDialog Visible="@_newOpen" Title="Yeni Sürdürülebilir Yardım Programı" Icon="eco" Error="@_newError" Saving="@_newSaving" OnClose="CloseNew" OnSave="SaveNewAsync">
     <RecordFormSection Title="Yeni Sürdürülebilir Yardım Programı" Icon="eco">
         <UiTextField Label="Program adı" @bind-Value="_title" Type="text" Required="true" />
         <UiSelect Label="Program modeli" Items="EnumSelect.Of<SustainableModel>()" @bind-Value="_model" />
-        <UiTextField Label="Ülke" @bind-Value="_country" Type="text" Required="true" />
-        <UiTextField Label="Bölge" @bind-Value="_region" Type="text" Required="true" />
+        <AddressPicker Depth="1" @bind-Country="_country" @bind-City="_region"  />
         <UiTextField Label="Yararlanıcı sayısı" @bind-Value="_count" Type="number" Required="true" />
-        <UiTextField Label="Aylık taahhüt (TRY)" @bind-Value="_commitment" Type="number" Required="true" />
+        <UiAmountField Label="Aylık taahhüt (TRY)" @bind-Value="_commitment" Required="true" />
     </RecordFormSection>
 </RecordFormDialog>
 
 @code {
+    private SustainableProgram? _detail;
+    private List<Donation> _donations = [];
+    private bool _registering, _loadingDetail;
+
+    private async Task OpenDetailAsync(SustainableProgram program)
+    {
+        if (_loadingDetail) return;
+        _loadingDetail = true;
+        _registering = false;
+        _detail = null;
+        _error = "";
+        try
+        {
+            _donations = await AidService.ListProgramDonationsAsync(program.Id);
+            _detail = program;
+        }
+        catch (Exception) { _error = "Programın bağış kayıtları yüklenemedi."; }
+        finally { _loadingDetail = false; }
+    }
+
     private bool _newOpen, _newSaving;
     private string _newError="";
     private string _title="",_model="",_country="",_region="",_count="",_commitment="",_message="";

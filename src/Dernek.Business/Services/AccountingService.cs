@@ -99,7 +99,7 @@ public sealed class AccountingService(DernekDbContext db, ITenantContext tenant,
     {
         var (id, actor) = await AuthorizeAsync(ct);
         await RequireEvidenceAsync(id, evidenceId, ct);
-        var account = await db.FinanceAccounts.SingleOrDefaultAsync(x => x.TenantId == id && x.Id == accountId && x.Active && x.Kind != FinanceAccountKind.Cash, ct) ?? throw new InvalidOperationException("Aktif banka/ödeme hesabı seçiniz.");
+        var account = await db.FinanceAccounts.SingleOrDefaultAsync(x => x.TenantId == id && x.Id == accountId && x.Active && x.Kind != FinanceAccountKind.Cash && (x.Kind != FinanceAccountKind.Bank || x.Bank != null && x.Bank.Active), ct) ?? throw new InvalidOperationException("Aktif banka/ödeme hesabı seçiniz.");
         start = DateTime.SpecifyKind(start.Date, DateTimeKind.Utc); end = DateTime.SpecifyKind(end.Date, DateTimeKind.Utc);
         if (end < start || end > DateTime.UtcNow.Date || start.Year < 1900 || csv.Length > 1_000_000) throw new InvalidOperationException("Ekstre aralığı veya dosya boyutu geçersiz.");
         var rows = ParseStatement(csv);

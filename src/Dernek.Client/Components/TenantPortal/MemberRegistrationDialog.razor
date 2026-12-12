@@ -29,9 +29,7 @@
         <div class="record-form-grid">
             <UiTextField Label="E-Posta" Required="true" Type="email" @bind-Value="_email" />
             <UiTextField Label="Telefon" Required="true" Type="tel" @bind-Value="_phone" />
-            <UiTextField Label="İl" Required="true" @bind-Value="_city" />
-            <UiTextField Label="İlçe" @bind-Value="_district" />
-            <div class="record-form-span"><UiTextField Label="Adres (DERBİS üye defteri)" Required="true" @bind-Value="_address" /></div>
+            <AddressPicker Depth="5" @bind-City="_city" @bind-District="_district" @bind-Address="_address"  />
         </div>
     </RecordFormSection>
     <RecordFormSection Title="Üyelik ve yönetim kurulu" Icon="account_balance">
@@ -45,7 +43,7 @@
     </RecordFormSection>
     <RecordFormSection Title="Aidat bilgileri" Icon="payments">
         <div class="record-form-grid">
-            <UiTextField Label="Yıllık Aidat" Type="number" Required="true" @bind-Value="_amount" />
+            <UiAmountField Label="Yıllık Aidat" Required="true" @bind-Value="_amount" />
             <UiSelect Label="Para Birimi" Items="EnumSelect.Of<CurrencyCode>()" @bind-Value="_currency" />
             <UiSelect Label="Aidat Dönemi" Items="EnumSelect.Of<DuesPeriod>()" @bind-Value="_duesPeriod" />
         </div>

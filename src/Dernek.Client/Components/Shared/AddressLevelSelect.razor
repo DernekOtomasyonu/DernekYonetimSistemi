@@ -1,0 +1,67 @@
+<section class="address-subview" aria-label="@Label" @onkeydown="KeyDown">
+    <header><button type="button" class="ui-icon-btn" @onclick="Back" aria-label="@(English ? "Back" : "Geri")"><UiIcon Name="arrow_back" /></button>
+        <AddressLocationIcon Level="Level" Code="@Value" /><h3 @ref="_heading" tabindex="-1">@Label</h3></header>
+    <div class="address-list-search"><UiIcon Name="search" />
+        <input type="search" @ref="_search" aria-label="@SearchLabel" placeholder="@SearchLabel" @bind="_query" @bind:event="oninput" @bind:after="ClearLetter" />
+    </div>
+    <div class="address-index-layout">
+        <div class="address-options">
+            @if (Value.Length != 0)
+            {
+                <button type="button" class="address-option address-clear" @onclick='() => Choose("")'><UiIcon Name="remove_circle_outline" />@(English ? "Clear selection" : "Seçimi temizle")</button>
+            }
+            @foreach (var row in VisibleRows)
+            {
+                <button type="button" class="address-option" @key="row.Value" aria-pressed="@(row.Value == Value ? "true" : "false")" @onclick="() => Choose(row.Value)">
+                    <AddressLocationIcon Level="Level" Code="@row.Value" />
+                    <span>@row.Text</span><span class="address-check">@if (row.Value == Value) { <UiIcon Name="check" /> }</span>
+                </button>
+            }
+            @if (!VisibleRows.Any()) { <p class="muted">@EmptyLabel</p> }
+        </div>
+        @if (_letters.Length > 1)
+        {
+            <nav class="address-letters" aria-label="@(English ? "Index" : "Harf dizini")">
+                <button type="button" aria-pressed="@(_letter.Length == 0 ? "true" : "false")" @onclick='() => _letter = ""'>@(English ? "All" : "Tümü")</button>
+                @foreach (var initial in _letters)
+                {
+                    <button type="button" aria-pressed="@(_letter == initial ? "true" : "false")" @onclick="() => _letter = initial">@initial</button>
+                }
+            </nav>
+        }
+    </div>
+</section>
+@code {
+    [Parameter] public int Level { get; set; }
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public IReadOnlyList<UiSelect.SelectItem> Options { get; set; } = [];
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public EventCallback Back { get; set; }
+    [Parameter] public bool English { get; set; }
+    [Parameter] public string EmptyMessage { get; set; } = "";
+    private string _query = "", _letter = "";
+    private UiSelect.SelectItem[] _matches = [];
+    private string[] _letters = [];
+    [Parameter] public bool FocusSearch { get; set; }
+    private ElementReference _search, _heading;
+    private string SearchLabel => English ? $"Search {Label}" : $"{Label} ara";
+    private string EmptyLabel => Options.Count == 0 ? EmptyMessage : English ? "No matches" : "Eşleşme bulunamadı.";
+    private IEnumerable<UiSelect.SelectItem> VisibleRows => _matches.Where(r => _letter.Length == 0 || Initial(r.Text) == _letter);
+    private string Initial(string name) => char.IsDigit(name[0]) ? "#" : name[..1].ToUpper(English ? System.Globalization.CultureInfo.InvariantCulture : System.Globalization.CultureInfo.GetCultureInfo("tr-TR"));
+    private void ClearLetter() { _letter = ""; Filter(); }
+    protected override void OnParametersSet() => Filter();
+    private void Filter()
+    {
+        var search = AddressDirectoryService.SearchKey(_query.Trim());
+        _matches = Options.Where(o => search.Length == 0 || AddressDirectoryService.SearchKey(o.Text).Contains(search)
+            || Level == -1 && o.Value.Contains(search,StringComparison.OrdinalIgnoreCase)).ToArray();
+        _letters = _matches.Select(o => Initial(o.Text)).Distinct().ToArray();
+    }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await (FocusSearch ? _search : _heading).FocusAsync(preventScroll:true);
+    }
+    private Task KeyDown(KeyboardEventArgs e) => e.Key == "Escape" ? Back.InvokeAsync() : Task.CompletedTask;
+    private Task Choose(string value) => ValueChanged.InvokeAsync(value);
+}

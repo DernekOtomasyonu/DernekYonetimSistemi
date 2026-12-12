@@ -1,0 +1,31 @@
+@using System.Globalization
+<div class="ui-field amount-field">
+    <UiIcon Name="payments" />
+    <div class="amount-field-value">
+        <label for="@_id">@Label</label>
+        <input id="@_id" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"
+               @bind:get="Value" @bind:set="SetValue" @bind:event="oninput" required="@Required" disabled="@Disabled" />
+    </div>
+    <div class="amount-field-buttons">
+        <button type="button" aria-label="@($"{Label} azalt")" disabled="@(Disabled || !RendererInfo.IsInteractive || Current <= 0)" @onclick="() => Adjust(-1)">−</button>
+        <button type="button" aria-label="@($"{Label} artır")" disabled="@(Disabled || !RendererInfo.IsInteractive || Current >= decimal.MaxValue - 1)" @onclick="() => Adjust(1)">+</button>
+    </div>
+</div>
+@code {
+    [Parameter] public string Label { get; set; } = "Tutar";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    private readonly string _id = $"amount-{Guid.NewGuid():N}";
+    private decimal Current => decimal.TryParse(Value.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ? amount : 0m;
+    private Task SetValue(string text)
+    {
+        var normalized = text.Replace(',', '.');
+        if (normalized.Length == 0) return ValueChanged.InvokeAsync("");
+        if (normalized.StartsWith('.')) normalized = "0" + normalized;
+        return decimal.TryParse(normalized, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out _)
+            ? ValueChanged.InvokeAsync(normalized) : Task.CompletedTask;
+    }
+    private Task Adjust(int direction) => ValueChanged.InvokeAsync(Math.Max(0, Current + direction).ToString("0.############################", CultureInfo.InvariantCulture));
+}

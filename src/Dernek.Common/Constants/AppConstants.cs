@@ -41,6 +41,9 @@ public static class AppRoutes
     public const string AuthAssociationLogin = "/auth/association-login";
     public const string AuthMemberLogin = "/auth/member-login";
     public const string AuthLogout = "/auth/logout";
+    public const string AssociationSacrifice = "/association/modules/sacrifice-management";
+    public static string AssociationSacrificePath(string? section = null) => string.IsNullOrEmpty(section)
+        ? AssociationSacrifice : $"{AssociationSacrifice}/{section}";
     public const string AssociationSettings = "/association/settings";
     public static string AssociationSettingPath(string section) => $"{AssociationSettings}/{section}";
     public static string AssociationModulePath(string slug) => slug == "settings" ? AssociationSettings : $"/association/modules/{slug}";

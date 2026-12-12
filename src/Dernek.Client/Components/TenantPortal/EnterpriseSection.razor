@@ -104,7 +104,7 @@ else
         <UiTextField Label="Kurum" @bind-Value="_crmOrg" />
         <UiSelect Label="Aşama" Items="EnumSelect.Of<CrmStage>()" @bind-Value="_crmStage" />
         <UiTextField Label="Sorumlu" @bind-Value="_crmOwner" Required="true" />
-        <UiTextField Label="Tahmini tutar (TRY)" Type="number" @bind-Value="_crmAmount" />
+        <UiAmountField Label="Tahmini tutar (TRY)" @bind-Value="_crmAmount" />
         <UiTextField Label="Sonraki takip tarihi" Type="date" @bind-Value="_crmDate" Required="true" />
     </RecordFormSection>
 </RecordFormDialog>

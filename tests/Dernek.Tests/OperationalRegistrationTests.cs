@@ -17,13 +17,14 @@ public sealed class OperationalRegistrationTests
         var tenant=new TenantContext();var id=Guid.NewGuid();tenant.Set(id,null,null);
         var user=new CurrentUserContext();var actor=new AppUser{TenantId=id,Code="U",Role=UserRole.TenantAdmin,Email="admin@test.invalid"};user.Set("Admin",null,actor.Id);
         await using var db=new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseSqlite(connection).Options,tenant);
-        await db.Database.EnsureCreatedAsync();db.AddRange(actor,new Branch{TenantId=id,Code="B",Name="Merkez"});await db.SaveChangesAsync();
+        var staff = new HrStaff { TenantId = id, FullName = "Görevli", Code = "P1" };
+        await db.Database.EnsureCreatedAsync();db.AddRange(staff,actor,new Branch{TenantId=id,Code="B",Name="Merkez"});await db.SaveChangesAsync();
         var finance=new FinanceService(db,tenant,user);var aid=new AidService(db,tenant,user,finance);var project=new ProjectService(db,tenant,user,finance);var crm=new DigitalEnterpriseService(db,tenant,user);
         var date=DateTime.UtcNow.Date;
-        await aid.AddSocialAidAsync(new(AidKind.InKindAid,"Aile","Gıda","Türkiye","İstanbul","1 koli",500,date,"Görevli","REF-1"));
+        await aid.AddSocialAidAsync(new(AidKind.InKindAid,"Aile","Gıda","Türkiye","İstanbul","1 koli",500,date,staff.Id,"REF-1"));
         var social=Assert.Single(await aid.ListSocialAidAsync());Assert.Equal(ProofStatus.PendingApproval,social.ProofStatus);
         await aid.ConfirmSocialAidAsync(social.Id);Assert.Equal(ProofStatus.Delivered,(await aid.ListSocialAidAsync()).Single().ProofStatus);
-        await Assert.ThrowsAsync<InvalidOperationException>(()=>aid.AddSocialAidAsync(new(AidKind.InKindAid,"Aile","Gıda","Türkiye","İstanbul","1 koli",500,date,"Görevli","REF-1")));
+        await Assert.ThrowsAsync<InvalidOperationException>(()=>aid.AddSocialAidAsync(new(AidKind.InKindAid,"Aile","Gıda","Türkiye","İstanbul","1 koli",500,date,staff.Id,"REF-1")));
         await aid.AddInventoryAsync(new("Gıda","Merkez",InventoryCategory.FoodParcel,10,"adet","LOT-1",date.AddDays(30)));
         await aid.AddSustainableAsync(new("Altyapı",SustainableModel.WaterWellAndInfrastructure,"Türkiye","İstanbul",10,1000));
         await project.AddAsync(new("Proje",ProjectKind.Project,"Merkez","Türkiye","İstanbul","Görevli",10000,20,date,date.AddDays(7),FundingModel.Flexible,null,null));

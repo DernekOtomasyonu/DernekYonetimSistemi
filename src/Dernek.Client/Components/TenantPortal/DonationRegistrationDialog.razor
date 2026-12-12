@@ -1,8 +1,10 @@
+@using System.Globalization
+@inject DonationFormService Forms
 @inject IFinanceService FinanceService
 @inject IMemberService MemberService
 @inject TenantContextInitializer TenantInit
 
-<RecordFormDialog Visible="@Visible" Title="Yeni Bağış" Icon="volunteer_activism" Error="@_error" Loading="@_loading" Saving="@_saving" OnClose="OnClose" OnSave="SaveAsync" SaveLabel="Bağışı Kaydet" Description="Bağışçı, fon ve ödeme bilgilerini kaydedin.">
+<RecordFormDialog Visible="@Visible" Title="Yeni Bağış" Icon="volunteer_activism" Error="@_error" Loading="@_loading" Saving="@_saving" OnClose="OnClose" OnSave="SaveAsync" SaveLabel="Bağışı Kaydet" SubmitDisabled="@(Amount <= 0 || (MemberId.HasValue && !HasBank))">
     <RecordFormSection Title="Bağışçı bilgileri" Icon="person">
         @if (MemberId.HasValue)
         {
@@ -13,20 +15,39 @@
             <DonorPicker Donors="@_donors" @bind-Value="_donorId" Disabled="@_saving" />
         }
     </RecordFormSection>
-    <RecordFormSection Title="Bağış ve ödeme bilgileri" Icon="receipt_long">
-        <div class="record-form-grid">
-            <UiSelect Label="Kampanya / Fon" Value="@_campaign" ValueChanged="ChangeCampaign" Items="@CampaignItems" />
-            <UiTextField Label="Tutar" Type="number" Required="true" @bind-Value="_amount" />
-            <UiSelect Label="Para Birimi" Items="EnumSelect.Of<CurrencyCode>()" @bind-Value="_currency" />
-            @if (!MemberId.HasValue) { <UiSelect Label="Ödeme kanalı" Items="EnumSelect.Of<DonationChannel>()" @bind-Value="_channel" /> }
+    <RecordFormSection Title="Bağış tutarı" Icon="volunteer_activism">
+        <div class="donation-amount-grid">
+            <UiAmountField Label="Tutar" Required="true" @bind-Value="_amount" />
+            <UiSelect Label="Para birimi" Items="EnumSelect.Of<CurrencyCode>()" @bind-Value="_currency" />
+        </div>
+        @if (_currency == "TRY" && _form != null)
+        {
+            <div class="amount-presets" role="group" aria-label="Hazır tutarlar">
+                @foreach (var n in _form.Presets)
+                { <button type="button" class="ui-btn ui-btn--sm" aria-pressed="@(Amount == n ? "true" : "false")" @onclick="() => _amount = n.ToString(CultureInfo.InvariantCulture)">@UiFormat.MoneyTry(n)</button> }
+            </div>
+        }
+        @if (Program is not null) { <p><strong>Yardım programı</strong> · @Program.Title</p> }
+        else { <UiSelect Label="Kampanya / Fon" Value="@_campaign" ValueChanged="ChangeCampaign" Items="@CampaignItems" /> }
+        <details><summary>Fon tercihleri</summary><div class="donation-amount-grid">
             <UiSelect Label="Kısıt" Items="EnumSelect.Of<DonationRestriction>()" @bind-Value="_restriction" />
             <UiSelect Label="Finansman" Items="EnumSelect.Of<FundingMode>()" @bind-Value="_funding" />
-        </div>
+        </div></details>
     </RecordFormSection>
+    @if (Amount > 0)
+    {
+        <RecordFormSection Title="Ödeme bilgileri" Icon="account_balance">
+            @if (MemberId.HasValue) { <strong>Havale / EFT</strong> }
+            else { <UiSelect Label="Ödeme kanalı" Items="EnumSelect.Of<DonationChannel>()" @bind-Value="_channel" /> }
+            @if (_channel == nameof(DonationChannel.BankTransfer)) { <DonationBankDetails Info="_form" Currency="@_currency" /> }
+            <p class="muted small">Ödeme, dernek tarafından mutabakat yapıldığında onaylanır.</p>
+        </RecordFormSection>
+    }
 </RecordFormDialog>
 
 @code {
     [Parameter] public bool Visible { get; set; } = true;
+    [Parameter] public SustainableProgram? Program { get; set; }
     [Parameter] public Guid? MemberId { get; set; }
     [Parameter] public string MemberName { get; set; } = "";
     [Parameter] public EventCallback OnClose { get; set; }
@@ -34,12 +55,15 @@
     private bool _loading = true, _saving;
     private string _error = "", _donorId = "", _campaign = "", _amount = "";
     private string _currency = nameof(CurrencyCode.TRY), _restriction = nameof(DonationRestriction.Unrestricted), _funding = nameof(FundingMode.Flexible), _channel = nameof(DonationChannel.BankTransfer);
+    private DonationFormInfo? _form;
+    private decimal Amount => decimal.TryParse(_amount, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value) ? value : 0;
+    private bool HasBank => _form?.Banks.Any(b => b.Currency.ToString() == _currency) == true;
     private List<Donor> _donors = [];
     private List<Campaign> _campaigns = [];
     private IEnumerable<UiSelect.SelectItem> CampaignItems => new[] { new UiSelect.SelectItem("", "Genel bağış") }.Concat(_campaigns.Select(c => new UiSelect.SelectItem(c.Id.ToString(), c.Title)));
     protected override async Task OnInitializedAsync()
     {
-        try { await TenantInit.ApplyAsync(); _campaigns = await FinanceService.ListCampaignsAsync(); if (!MemberId.HasValue) _donors = await MemberService.ListDonorsAsync(); }
+        try { await TenantInit.ApplyAsync(); _form = await Forms.ReadAsync(); if (Program is null) _campaigns = await FinanceService.ListCampaignsAsync(); else _restriction = nameof(DonationRestriction.Restricted); if (!MemberId.HasValue) _donors = await MemberService.ListDonorsAsync(); }
         catch (Exception ex) { _error = ex.Message; }
         finally { _loading = false; }
     }
@@ -55,7 +79,7 @@
             if (!MemberId.HasValue && (donorId is null || !_donors.Any(d => d.Id == donorId))) throw new InvalidOperationException("Bağışçı sicilinden bir kayıt seçiniz.");
             var dto = new NewDonationDto("", "Genel Bağış", RecordFormValues.Money(_amount, "Bağış tutarı"),
                 EnumSelect.Parse<CurrencyCode>(_currency), EnumSelect.Parse<DonationRestriction>(_restriction), EnumSelect.Parse<FundingMode>(_funding),
-                donorId, Guid.TryParse(_campaign, out var campaignId) ? campaignId : null, EnumSelect.Parse<DonationChannel>(_channel));
+                donorId, Guid.TryParse(_campaign, out var campaignId) ? campaignId : null, EnumSelect.Parse<DonationChannel>(_channel), Program?.Id);
             if (MemberId is { } memberId) await FinanceService.AddMemberDonationAsync(memberId, dto);
             else await FinanceService.AddDonationAsync(dto);
             await OnSaved.InvokeAsync();

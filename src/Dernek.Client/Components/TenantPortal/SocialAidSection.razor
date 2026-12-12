@@ -22,12 +22,11 @@
         <UiSelect Label="Yardım türü" Items="EnumSelect.Of<AidKind>()" @bind-Value="_kind" />
         <UiTextField Label="Yararlanıcı / Grup" @bind-Value="_beneficiary" Type="text" Required="true" />
         <UiTextField Label="Yardım programı" @bind-Value="_program" Type="text" Required="true" />
-        <UiTextField Label="Ülke" @bind-Value="_country" Type="text" Required="true" />
-        <UiTextField Label="Bölge" @bind-Value="_region" Type="text" Required="true" />
+        <AddressPicker Depth="1" @bind-Country="_country" @bind-City="_region"  />
         <UiTextField Label="Miktar / Açıklama" @bind-Value="_quantity" Type="text" Required="true" />
-        <UiTextField Label="Tutar (TRY)" @bind-Value="_amount" Type="number" Required="true" />
+        <UiAmountField Label="Tutar (TRY)" @bind-Value="_amount" Required="true" />
         <UiTextField Label="Teslimat tarihi" @bind-Value="_date" Type="date" Required="true" />
-        <UiTextField Label="Saha sorumlusu" @bind-Value="_caseworker" Type="text" Required="true" />
+        <UiSelect Label="Saha sorumlusu" Items="@_caseworkers" @bind-Value="_caseworker" Required="true" />
         <UiTextField Label="Teslimat belge referansı" @bind-Value="_receipt" Type="text" Required="true" />
         <p class="small muted">Başlangıç durumu onay bekliyor. Bu işlem yeni bir ödeme veya stok çıkışı oluşturmaz.</p>
     </RecordFormSection>
@@ -37,13 +36,24 @@
     private bool _newOpen, _newSaving;
     private string _newError="";
     private string _kind="",_beneficiary="",_program="",_country="",_region="",_quantity="",_amount="",_date="",_caseworker="",_receipt="";
-    private void OpenNew() { _kind=nameof(AidKind.InKindAid);_beneficiary=_program=_region=_quantity=_caseworker=_receipt="";_country="Türkiye";_amount="0";_date=DateTime.UtcNow.ToString("yyyy-MM-dd"); _newError=""; _newOpen=true; }
+    private List<UiSelect.SelectItem> _caseworkers = [];
+    private async Task OpenNew()
+    {
+        _error = "";
+        try
+        {
+            var staff = await AidService.ListCaseworkersAsync();
+            _caseworkers = [new("", staff.Count == 0 ? "Aktif personel bulunamadı" : "Personel seçin"),
+                .. staff.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Name))];
+        }
+        catch (Exception) { _error = "Personel listesi yüklenemedi. Lütfen tekrar deneyin."; return; }
+        _kind=nameof(AidKind.InKindAid);_beneficiary=_program=_region=_quantity=_caseworker=_receipt="";_country="Türkiye";_amount="0";_date=DateTime.UtcNow.ToString("yyyy-MM-dd"); _newError=""; _newOpen=true; }
     private void CloseNew() { if(!_newSaving)_newOpen=false; }
     private async Task SaveNewAsync()
     {
         if(_newSaving)return;
         _newSaving=true;_newError="";
-        try { await AidService.AddSocialAidAsync(new(EnumSelect.Parse<AidKind>(_kind),_beneficiary,_program,_country,_region,_quantity,RecordFormValues.Money(_amount,"Tutar",true),RecordFormValues.OptionalDate(_date,"Teslimat tarihi")??throw new InvalidOperationException("Tarih zorunludur."),_caseworker,_receipt)); _message="Sosyal yardım kaydedildi."; _newOpen=false; await ReloadAsync(); }
+        try { await AidService.AddSocialAidAsync(new(EnumSelect.Parse<AidKind>(_kind),_beneficiary,_program,_country,_region,_quantity,RecordFormValues.Money(_amount,"Tutar",true),RecordFormValues.OptionalDate(_date,"Teslimat tarihi")??throw new InvalidOperationException("Tarih zorunludur."),Guid.TryParse(_caseworker, out var staffId) ? staffId : throw new InvalidOperationException("Saha sorumlusu seçin."),_receipt)); _message="Sosyal yardım kaydedildi."; _newOpen=false; await ReloadAsync(); }
         catch(InvalidOperationException ex){_newError=ex.Message;}
         catch(Exception){_newError="Kayıt tamamlanamadı. Bilgileri ve yetkinizi kontrol ediniz.";}
         finally{_newSaving=false;}

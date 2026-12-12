@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bağış formu</title><link rel="stylesheet" href="/donation-form.css"><link rel="stylesheet" href="/_content/Dernek.Client/css/interactions.css"><script src="/donation-form.js" defer></script></head>
+<body><main><header><span id="org"></span><h1>Bağış yap</h1></header><p role="status" id="status">Form yükleniyor…</p>
+<form hidden><label for="currency">Para birimi</label><select id="currency"></select>
+<label for="amount">Bağış tutarı</label><div class="step"><input id="amount" inputmode="decimal" required placeholder="0,00"><button id="minus" type="button" aria-label="Tutarı azalt">−</button><button id="plus" type="button" aria-label="Tutarı artır">+</button></div><div id="presets"></div>
+<section hidden id="payment"><h2>Havale / EFT</h2><label for="bank">Alıcı banka</label><select id="bank"></select><dl><dt>Hesap sahibi</dt><dd id="holder"></dd><dt>IBAN</dt><dd id="iban"></dd></dl><button type="submit">Havale referansı oluştur</button></section></form>
+<section hidden id="result" aria-live="polite"><h2>Havale açıklamanız</h2><strong id="ref"></strong><p>Transferi bankanızdan yaparken açıklama alanına bu referansı yazın.</p><p id="instructions"></p></section></main></body></html>

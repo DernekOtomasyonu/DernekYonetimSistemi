@@ -8,10 +8,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dernek.Business.Services;
 
-public sealed record LabelInput(Guid CommandId, Guid OperationId, Guid? AnimalId, Guid? GroupId, Guid Revision);
+public sealed record LabelInput(Guid CommandId, Guid OperationId, Guid? AnimalId, Guid? GroupId, Guid Revision, Guid? WaterProjectId = null, Guid? ShareId = null);
 public sealed record LabelResult(Guid Id, Guid Revision, string Value);
-public sealed record LabelTarget(Guid OperationId, Guid? AnimalId, Guid? GroupId, string Name);
-public sealed record LabelReference(Guid Id, Guid Revision, Guid? AnimalId, Guid? GroupId);
+public sealed record LabelTarget(Guid OperationId, Guid? AnimalId, Guid? GroupId, string Name, Guid? WaterProjectId = null, Guid? ShareId = null);
+public sealed record LabelReference(Guid Id, Guid Revision, Guid? AnimalId, Guid? GroupId, Guid? WaterProjectId = null, Guid? ShareId = null);
 public sealed record LabelRevoke(Guid Revision, string Reason);
 public sealed record LabelScan(string Value);
 
@@ -26,12 +26,25 @@ public sealed class OperationLabelService(DernekDbContext db, CampaignAnimalServ
         var (id, _) = await registry.ScopeAsync(ct);
         await registry.EnsureOperationScopeAsync(id, operation, ct);
         return await db.Set<OperationTrackingLabel>().AsNoTracking().Where(x => x.TenantId == id && x.OperationId == operation
-            && x.RevokedAtUtc == null).Select(x => new LabelReference(x.Id, x.Revision, x.AnimalId, x.GroupId)).ToListAsync(ct);
+            && x.RevokedAtUtc == null).Select(x => new LabelReference(x.Id, x.Revision, x.AnimalId, x.GroupId, x.WaterProjectId, x.ShareId)).ToListAsync(ct);
     }
 
     private async Task<LabelTarget> TargetAsync(OperationTrackingLabel label, Guid? revision, CancellationToken ct)
     {
         await registry.EnsureOperationScopeAsync(label.TenantId, label.OperationId, ct);
+        if (label.WaterProjectId.HasValue)
+        {
+            var title = await (from w in db.Set<WaterProject>() join p in db.ProjectEvents on new { w.TenantId, Id = w.ProjectEventId } equals new { p.TenantId, p.Id }
+                where w.TenantId == label.TenantId && w.Id == label.WaterProjectId && w.OperationId == label.OperationId && (revision == null || revision == w.Revision)
+                select p.Title).SingleOrDefaultAsync(ct);
+            return new(label.OperationId, null, null, title ?? throw new KeyNotFoundException(), label.WaterProjectId);
+        }
+        if (label.ShareId.HasValue)
+        {
+            var code = await db.CampaignShares.Where(s => s.TenantId == label.TenantId && s.Id == label.ShareId && s.Order.OperationId == label.OperationId
+                && s.Status != CampaignShareStatus.Cancelled && (revision == null || revision == s.Revision)).Select(s => s.Code).SingleOrDefaultAsync(ct);
+            return new(label.OperationId, null, null, code ?? throw new KeyNotFoundException(), null, label.ShareId);
+        }
         var name = label.AnimalId.HasValue
             ? await db.CampaignAnimals.Where(x => x.TenantId == label.TenantId && x.OperationId == label.OperationId && x.Id == label.AnimalId
                 && !x.Unavailable && x.ApprovedBy != null && (revision == null || x.Revision == revision)).Select(x => x.Tag).SingleOrDefaultAsync(ct)
@@ -44,12 +57,12 @@ public sealed class OperationLabelService(DernekDbContext db, CampaignAnimalServ
     {
         var (id, actor) = await registry.ScopeAsync(ct);
         await registry.EnsureOperationScopeAsync(id, input.OperationId, ct);
-        if (input.CommandId == Guid.Empty || input.AnimalId.HasValue == input.GroupId.HasValue) throw new InvalidOperationException("Etiket hedefi geçersiz.");
+        if (input.CommandId == Guid.Empty || new[] { input.AnimalId, input.GroupId, input.WaterProjectId, input.ShareId }.Count(x => x.HasValue) != 1) throw new InvalidOperationException("Etiket hedefi geçersiz.");
         var prior = await db.Set<OperationTrackingLabel>().AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == id && x.Id == input.CommandId, ct);
         if (prior != null)
         {
             if (prior.CreatedBy == actor && prior.OperationId == input.OperationId && prior.TargetRevision == input.Revision
-                && prior.AnimalId == input.AnimalId && prior.GroupId == input.GroupId) return prior.Id;
+                && prior.AnimalId == input.AnimalId && prior.GroupId == input.GroupId && prior.ShareId == input.ShareId && prior.WaterProjectId == input.WaterProjectId) return prior.Id;
             throw new InvalidOperationException("İşlem referansı kullanılmış.");
         }
         var value = string.Create(30, 0, static (chars, _) =>
@@ -58,7 +71,7 @@ public sealed class OperationLabelService(DernekDbContext db, CampaignAnimalServ
         });
         var label = new OperationTrackingLabel { Id = input.CommandId, TenantId = id, Code = $"LBL-{input.CommandId:N}",
             CreatedBy = actor, OperationId = input.OperationId, AnimalId = input.AnimalId, GroupId = input.GroupId,
-            TargetRevision = input.Revision, TokenHash = Hash(value), ProtectedValue = protector.CreateProtector(id.ToString()).Protect(value) };
+            WaterProjectId = input.WaterProjectId, ShareId = input.ShareId, TargetRevision = input.Revision, TokenHash = Hash(value), ProtectedValue = protector.CreateProtector(id.ToString()).Protect(value) };
         await TargetAsync(label, input.Revision, ct);
         db.Add(label);
         await SaveAsync(label.Id, "Etiket oluşturuldu", ct);

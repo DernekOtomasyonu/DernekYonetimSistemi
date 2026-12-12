@@ -61,7 +61,7 @@ public sealed class ProxyAuthorizationService(DernekDbContext db,ITenantContext 
         var(id,actor)=await ScopeAsync(false,ct);var order=await OrderAsync(id,orderId,ct);
         if(order.Status==CampaignOrderStatus.Cancelled||order.Operation.Status==CampaignOperationStatus.Closed)throw new InvalidOperationException("Kapalı siparişte birim hazırlanamaz.");
         var lines=await db.CampaignOrderLines.AsNoTracking().Where(x=>x.TenantId==id&&x.OrderId==orderId).ToListAsync(ct);
-        if(lines.Count==0||lines.Any(x=>x.ProductKind!=CampaignProductKind.FixedContribution)||lines.Sum(x=>(long)x.Quantity)>50000)
+        if(!ShareLifecycle.CanPrepare(lines))
             throw new InvalidOperationException("Geçerli sabit pay satırları gereklidir (en fazla 50.000 birim).");
         var existing=await db.CampaignShares.AsNoTracking().Where(x=>x.TenantId==id&&x.OrderId==orderId).ToListAsync(ct);
         if(existing.Count>0)
@@ -70,13 +70,7 @@ public sealed class ProxyAuthorizationService(DernekDbContext db,ITenantContext 
             throw new InvalidOperationException("Birim kayıtları sipariş satırlarıyla tutarsız; inceleme gerekir.");
         }
         if(order.Revision!=revision)throw new InvalidOperationException("Sipariş değişmiş.");
-        var change=Guid.NewGuid();
-        foreach(var line in lines)
-            for(var i=1;i<=line.Quantity;i++)
-            {
-                var unit=new CampaignShare{TenantId=id,Code=$"UNIT-{Guid.NewGuid():N}",OrderId=orderId,OrderLineId=line.Id,UnitNumber=i};
-                db.CampaignShares.Add(unit);ShareLifecycle.Change(db,unit,CampaignShareStatus.Draft,actor,change,"Identity prepared",true);
-            }
+        ShareLifecycle.Prepare(db, order, lines, actor);
         await SaveAsync(order,actor,OperationEventKind.ShareUnitsPrepared,"taslak birim kimlikleri hazırlandı",ct);
     }
 

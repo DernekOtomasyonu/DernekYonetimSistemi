@@ -96,6 +96,15 @@
             }
         </UiDrawer>
     }
+    else if (Module == "addresses")
+    {
+        <PageHeader Eyebrow="Platform Admin" Title="Adres Tanımları" Subtitle="Bir ülke ve üst konum seçerek adres sicilini inceleyin veya alt konum ekleyin." />
+        <UiCard Title="Adres sicili" Icon="location_on"><AddressPicker Manage="true" /></UiCard>
+    }
+    else if (Module == "banks")
+    {
+        <BankDefinitionsSection />
+    }
     else if (Module == "donors")
     {
         <AdminDonorsSection />
@@ -175,6 +184,8 @@
         new(AppRoutes.AdminDonors, "Tüm Bağışçılar", "groups", "Platform"),
         new(AppRoutes.AdminDonations, "Bağış Hareketleri", "volunteer_activism", "Platform"),
         new("/admin/movements", "Dernek Hareketleri", "receipt_long", "Platform"),
+        new("/admin/addresses", "Adres Tanımları", "location_on", "Tanımlar"),
+        new("/admin/banks", "Banka Tanımları", "account_balance", "Tanımlar"),
         new("/admin/automation", "Otomasyon & Denetim", "shield", "Platform"),
     ];
 
@@ -197,7 +208,7 @@
         _error = "";
         try
         {
-            if (Module is "donors" or "donations") return;
+            if (Module is "donors" or "donations" or "banks" or "addresses") return;
             _dashboard = await AdminService.GetDashboardAsync();
             _tenants = await AdminService.ListTenantsAsync();
             _movements = await AdminService.ListGlobalMovementsAsync();

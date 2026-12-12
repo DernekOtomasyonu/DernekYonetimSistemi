@@ -396,3 +396,13 @@ Mini App saha uçlarında geçersiz veya süresi dolmuş imzalı oturum HTTP 401
 Belgeli davet için `POST /api/v1/donors/{id}/access-invitations/{requestId}/issue` güncel `revision` alır. Yetkili yönetici geçerli kodu yalnız bu yanıtta alır. Üye portalının giriş ve çıkış formları istek doğrulama belirteci taşır. Hatalı kodla HTML form gönderimi açıklamalı giriş ekranına döner. API istemcisinde geçersiz kod HTTP 401 döndürür.
 
 `GET /api/v1/field-operations/media/{id}/decisions` yetkili görev kapsamı ve gizlilik iznini denetler, kararları tarih ve dayanak belgesi başlığıyla getirir. Bağışçı kanıt indirmesinde güncel yayın durumu ve sipariş/hisse sahipliği dosyayı okuyan SQL sorgusunda denetlenir. Yetkili video istekleri HTTP Range destekler.
+
+### Telegram görev listesindeki saha grubu
+
+`GET /telegram/{slug}/field/tasks` yanıtındaki her görev mevcut alanlarına ek olarak onaylı aktif bir kurban saha grubuna bağlıysa `group: { id, name }` taşır. Kuyu aşamasında aynı alan projenin kimliğini ve başlığını içerir. Gruplanmamış görevlerde değer null olabilir. Atama ve imzalı Telegram personel doğrulaması sunucuda uygulanır. Grup taraması kişinin atanmış işlerini açar. Medya yükleme önceki gibi seçili görevin `taskId` değeriyle yapılır. Grubu görmek diğer personelin görevlerine erişim sağlamaz.
+
+Etiket oluşturma komutunda `animalId`, `groupId`, `shareId` ve `waterProjectId` alanlarından tam biri gönderilir. `revision` seçilen kaydın sürümüdür. Basılı etiket her iki sembolde de aynı sayısal kodu taşır. Telegram saha sorgusu hisse için kesinleşen plan ve hayvan görevini, kuyu için atanmış proje aşamasını doğrular. Çözümleme sonucu hisse için `shareId`, kuyu için `waterProjectId` içerir. Kod tek başına bağışçı oturumu veya video erişimi sağlamaz.
+
+Atanmış hayvan görevinin `shares` dizisi her kesinleşmiş yer için `position` (hayvandaki hisse sırası) ve `donor` (bağışçı adı) taşır. Liste görevdeki hayvan ve kesinleşmiş plan ile sınırlandırılır. Saha personeli seçili görev için birden fazla fotoğraf ve video yükleyebilir.
+
+Kurban planı satırları `draftGroupNumber` ve `product` alanlarını taşır. Küpesi henüz atanmayan satırlarda `animalTag` boş kalır. Grup diğer hisseleri beklerken `GROUP_PENDING`, finans veya yetkilendirme koşulları tamamlanmamış hisse için `SHARE_INELIGIBLE` döner.

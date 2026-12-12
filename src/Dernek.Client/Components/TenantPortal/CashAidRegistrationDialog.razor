@@ -6,15 +6,13 @@
         <div class="record-form-grid">
             <UiTextField Label="Yararlanıcı / Hane" Required="true" @bind-Value="_beneficiary" />
             <UiTextField Label="Hane Büyüklüğü" Type="number" Required="true" @bind-Value="_household" />
-            <UiTextField Label="Ülke" Required="true" @bind-Value="_country" />
-            <UiTextField Label="Şehir" Required="true" @bind-Value="_city" />
-            <UiTextField Label="Bölge / İlçe" @bind-Value="_region" />
+            <AddressPicker Depth="2" @bind-Country="_country" @bind-City="_city" @bind-District="_region"  />
         </div>
     </RecordFormSection>
     <RecordFormSection Title="Yardım bilgileri" Icon="volunteer_activism">
         <div class="record-form-grid">
             <UiSelect Label="Yardım Programı" Items="EnumSelect.Of<CashAidProgram>()" @bind-Value="_program" />
-            <UiTextField Label="Tutar (TRY)" Type="number" Required="true" @bind-Value="_amount" />
+            <UiAmountField Label="Tutar (TRY)" Required="true" @bind-Value="_amount" />
             <UiSelect Label="Yardım Sıklığı" Items="EnumSelect.Of<CashAidFrequency>()" @bind-Value="_frequency" />
         </div>
     </RecordFormSection>

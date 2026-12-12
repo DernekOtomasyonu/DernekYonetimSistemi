@@ -1,0 +1,72 @@
+@inject IMemberPortalService Service
+
+<UiCard Title="Sosyal medya profilleri" Icon="share" Class="mb">
+    <Actions><UiButton Small="true" Variant="Outlined" Icon="add" OnClick="() => Edit(null)">Profil ekle</UiButton></Actions>
+    <ChildContent>
+        <UiAlert Text="@_error" IsError="true" />
+        @if (_links.Count == 0 && _error.Length == 0)
+        {
+            <p class="muted small">Henüz sosyal medya profili eklemediniz.</p>
+        }
+        @foreach (var link in _links)
+        {
+            <div class="member-social-row" @key="link.Id">
+                <a href="@link.Url" target="_blank" rel="noopener noreferrer"><strong>@link.Platform</strong><span>@link.Url</span></a>
+                <UiButton Small="true" Icon="edit" OnClick="() => Edit(link)">Düzenle</UiButton>
+            </div>
+        }
+    </ChildContent>
+</UiCard>
+<UiDialog Visible="_editing" Title="@(_row == null ? "Sosyal profil ekle" : "Sosyal profili düzenle")" Icon="share" OnClose="Close">
+    <ChildContent>
+        <UiAlert Text="@_formError" IsError="true" />
+        <UiSelect Label="Platform" Items="Platforms" @bind-Value="_platform" Disabled="_busy" />
+        @if (_platform == "Diğer") { <UiTextField Label="Platform adı" @bind-Value="_custom" Disabled="_busy" /> }
+        <UiTextField Label="@AddressLabel" Placeholder="@Placeholder" @bind-Value="_url" Disabled="_busy" />
+    </ChildContent>
+    <Footer>
+        @if (_row != null) { <UiButton Variant="Danger" Disabled="_busy" OnClick="() => _confirmRemove = true">Kaldır</UiButton> }
+        <UiButton Disabled="_busy" OnClick="Close">Vazgeç</UiButton>
+        <UiButton Variant="Primary" Disabled="_busy" Icon="save" OnClick="Save">Kaydet</UiButton>
+    </Footer>
+</UiDialog>
+<UiDialog Visible="_confirmRemove" Title="Profil bağlantısı kaldırılsın mı?" OnClose="() => _confirmRemove = false">
+    <ChildContent><p>@_row?.Platform bağlantısı profilinizden kaldırılacak.</p></ChildContent>
+    <Footer><UiButton OnClick="() => _confirmRemove = false">Vazgeç</UiButton><UiButton Variant="Danger" Disabled="_busy" OnClick="Remove">Kaldır</UiButton></Footer>
+</UiDialog>
+@code {
+    [Parameter, EditorRequired] public Guid MemberId { get; set; }
+    private static readonly UiSelect.SelectItem[] Platforms = new[] { "Instagram", "Telegram", "WhatsApp", "Facebook", "TikTok", "ResearchCave", "X", "LinkedIn", "YouTube", "Web sitesi", "Diğer" }
+        .Select(name => new UiSelect.SelectItem(name, name)).ToArray();
+    private List<MemberSocialLink> _links = [];
+    private MemberSocialLink? _row;
+    private bool _editing, _busy, _confirmRemove;
+    private string _platform = "", _custom = "", _url = "", _error = "", _formError = "";
+    private string AddressLabel => _platform switch { "WhatsApp" => "Profil adresi veya telefon numarası", "Telegram" => "Profil adresi veya kullanıcı adı", _ => "Profil adresi" };
+    private string Placeholder => _platform switch { "Telegram" => "@kullanici", "WhatsApp" => "+90 5xx xxx xx xx", "Instagram" => "https://www.instagram.com/kullanici", _ => "https://…" };
+    protected override async Task OnInitializedAsync()
+    {
+        try { _links = await Service.SocialLinksAsync(MemberId); }
+        catch { _error = "Sosyal medya profilleri yüklenemedi."; }
+    }
+    private void Edit(MemberSocialLink? link)
+    {
+        _row = link;
+        _platform = link == null ? "Instagram" : Platforms.Any(p => p.Value == link.Platform) ? link.Platform : "Diğer";
+        _custom = _platform == "Diğer" ? link?.Platform ?? "" : "";
+        _url = link?.Url ?? "";
+        _formError = ""; _editing = true;
+    }
+    private void Close() { if (!_busy) _editing = false; }
+    private Task Save() => Change(() => Service.SaveSocialLinkAsync(MemberId, _row?.Id, _row?.Revision, _platform == "Diğer" ? _custom : _platform, _url));
+    private Task Remove() => Change(() => Service.RemoveSocialLinkAsync(MemberId, _row!.Id, _row.Revision));
+    private async Task Change(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true; _confirmRemove = false; _formError = "";
+        try { await action(); _links = await Service.SocialLinksAsync(MemberId); _error = ""; _editing = false; }
+        catch (InvalidOperationException e) { _formError = e.Message; }
+        catch { _formError = "Sosyal profil güncellenemedi."; }
+        finally { _busy = false; }
+    }
+}

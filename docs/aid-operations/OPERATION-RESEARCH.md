@@ -28,7 +28,9 @@ Kurumlar kendi iç gruplandırma yazılımlarını veya algoritmalarını kamuya
 - Operation: idari plan/gerçekleşme kaydı; onay, yetkili doğrulaması, istisna ve denetim izleri.
 - Evidence: tek dosya, yetkili ilişkilendirme ve yayın incelemesi; bağışçının kendi kaydı dışındaki PII erişilebilir değil.
 
-## 3. Mevcut ERP karşılıkları ve boşluk
+## 3. İlk analizdeki ERP karşılıkları ve boşluklar
+
+Bu tablo ilk tasarım tarihindeki durumu gösterir. Güncel uygulama karşılığı bölüm 9’da ve geliştirme planının faz teslimlerindedir.
 
 | Bileşen | Mevcut | Tamamlanacak |
 |---|---|---|
@@ -69,3 +71,45 @@ Mevcut Mini App video giriş formu tek başına işlem bağlamını kanıtlamaz.
 ## 8. Sonraki geliştirme
 
 Mevcut planın faz sırası korunur: kampanya/sezon ve ürün tanımının tamamlanması, bağışçı ve tahsilat, vekâlet ve kişi adına kayıt, fiyat, yetkili operasyon kayıtları, QR, saha personeli/görev, Telegram ve medya, bağışçı portalı, su kuyusu, raporlama. Bu araştırma uygulama kodu veya canlı işlem oluşturmaz. Kaynaklardan alınan iş kuralları pilot dernek yetkililerince doğrulanmadan aktif edilmez.
+
+## 9. Merkezden sahaya örnek iş günü ve uygulamadaki karşılığı
+
+### Kim kiminle eşleştirilir?
+
+Bir aile üyesi üç farklı kişi adına ödeme yaptığında bir bağışçı, bir sipariş ve üç ayrı hisse izlenir. Her hisse için adına işlem yapılan kişi ve vekâlet kapsamı kontrol edilir. Aynı ad ve soyadı taşıyan iki kişiyi birleştirmek ya da bütün hisseleri otomatik olarak ödeyenin adına yazmak yanlış teslimata yol açabilir. Dağıtımı alacak haneleri saha ortağı ihtiyaç tespitine göre belirler. Kurban hissesinin izlenebilirliği için her bağışçıya bir hane seçmek gerekmez. İHH, önce bölge raporu hazırlandığını, yerel ortakların ihtiyaç tespitine katıldığını ve görevli ekiplerin bölgeye vekâletlerle gittiğini anlatır. [İHH kurban organizasyonu](https://ihh.org.tr/sss/kurban)
+
+Hayvanın hissedarları ile saha çalışma grubu farklı büyüklüklerde olabilir. TDV büyükbaş için bir ila yedi ortak bildirir. Onaylı kapasitesi yedi olan iki hayvanın aynı saha grubunda bulunması, **iki ayrı yedi paylık kayıt** oluşturur. Her videonun hangi hayvanın hangi hisselerini kapsadığı buradan bulunur. Derneğin yetkili inceleyicisi tür ve kapasite kuralını belgelendirir. Bayramın belirli dönemiyle yıl boyu alınan adak başvurularının takvimleri de ayrı yönetilir. TDV yıl içi yurt dışı organizasyonu için örneğin iki ila dört haftalık genel bir süre verir ve saha koşullarıyla değişebileceğini belirtir. [TDV kurban açıklamaları](https://tdv.org/tr-TR/faaliyetlerimiz/kurban/) · [TDV yıl içi yurt dışı vekâleti](https://bagis.tdv.org/kurban/vekaleten-kurban-yurt-disi-15)
+
+### Panelden yönetim
+
+| Sorumlu | İşlem | Ekranda kontrol edilecek sonuç |
+|---|---|---|
+| Kampanya yöneticisi | Dönemi, operasyon bölgesini, ürünü, para birimini, geçerlilik tarihini ve hisse birim fiyatını girer. İkinci yetkili fiyatı yayımlar. | Yeni sipariş geçerli fiyatı alır. Önceki siparişte birim fiyat ve adet korunur. |
+| Bağış kabul ve finans | Ödeyen bağışçıyı seçer, hisse adedini ve kişi adına vekâlet kapsamını kaydeder. Kısmi veya tam ödemeyi bankadan gelen kayıtla mutabık kılar. | Ödeme bekleyen, vekâleti eksik ve tahsise hazır kayıtlar ayırt edilir. |
+| Operasyon sorumlusu | Saha, hayvan, tür kuralı ve kapasiteyi kaydeder. Aynı sahadaki hayvanlardan çalışma grubu oluşturur ve onaya sunar. | Aynı hayvan iki aktif grupta görünmez. |
+| Plan sorumlusu | Operasyon için otomatik plan taslağı oluşturur. Sistem sipariş tarihine göre uygun hisseleri aynı ürün ve tür kuralındaki boş yerlere dağıtır. | Her satırda hisse, hayvan ve yer veya engel nedeni görünür. Boşluk kalmazsa sonraki hisseler bekler. |
+| İkinci yetkili | Gerekçeli yer değişikliklerini ve istisnaları inceler. Onaydan sonra kesinleştirme sırasında uygunluk ve sürümler tekrar denetlenir. | Aynı yer iki hisseye satılmaz. Kesinleşmiş kayıt düzeltmesi iz bırakan geri alma sürecine gider. |
+| Saha personeli | Telegram’daki Görevler ekranında kendisine atanmış işi grup başlığı altında bulur veya grup etiketini okutur. İlgili hayvanın görevinden video seçer. | Dosya doğru görev kimliğine bağlanır. Genel faaliyet videosu formu bu ilişkiyi kurmaz. |
+| Merkez ve bağışçı | Yetkili kişi gerçekleşme, yayın izni ve medya kapsamını inceler. Bağışçı kendi kaydına bağlı onaylı duruma ve paylaşılabilir içeriğe erişir. | Dosya yükleme, inceleme, yayın ve bildirim kayıtları ayrı izlenir. İade veya geçersiz plana bağlı görüntünün erişimi tekrar değerlendirilir. |
+
+Örneğin aynı ürün ve türde 15 uygun hisseye karşılık 14 onaylı boş yer varsa taslak 14 öneri ve bir kapasite istisnası üretir. Koordinatör yeni uygun kapasite sağlayabilir. Bir kişi birden fazla hisse aldıysa bugünkü sıralama bütün hisselerinin aynı hayvana veya bölgeye düşmesini garanti etmez. Belirli bir ülke taahhüdü varsa satış o bölgeyi temsil eden kampanya üzerinden açılmalıdır.
+
+### Su kuyusunda katkı ve teslim
+
+Cansuyu tam kuyu, hisseli kuyu ve havuz seçeneklerini ayrı açıklar. İHH, herhangi bir tutarla su çalışmalarına katkı yapılabildiğini, kullanıma açılışta uzman raporu hazırlandığını, fotoğrafların bağışçıya ulaştırıldığını ve bakım sorumluları belirlendiğini bildirir. Bu nedenle havuza bağış yapan kişiye belirli bir kuyunun tamamını finanse ettiği söylenemez. [Cansuyu bağış modelleri](https://cansuyu.org.tr/tr/Su-Kuyusu) · [İHH su kuyusu soruları](https://ihh.org.tr/sss/su-kuyulari)
+
+ERP’de sorumlu önce proje, saha, hedef tutar, para birimi ve finansman modelini tanımlar. Tam sponsor için tek proje ürünü, sabit katkılar için kapasite ve birim fiyat, esnek bağışlar için tutar girilen ürün kullanılır. Örneğin 20 eşit katkılı bir projede 12 teyitli ve 3 bekleyen pay varsa teyitli oran %60’tır. Teknik ilerleme ayrıca onaylanmış aşama ağırlıklarından hesaplanır. Fonlama %100 olduğunda kuyu otomatik olarak teslim edilmez. Önerilen aşamalar saha kabulü, yapım raporu, su kontrol belgesi, yerel teslim ve bakım sorumlusunun kaydıdır. Kamuya açık tabela adı ayrıca doğrulanmalıdır. Teslim videosu ve açılış fotoğrafı proje aşamasından erişilir.
+
+### Kapsam ve karar
+
+Mevcut etiketin hedefi hayvan veya onaylı saha grubudur. Kişisel adak için önerilen yeni hedef her siparişin ilgili hissesidir. Aynı kişi adına iki ayrı tarihte alınan adak iki bağımsız takip kaydı oluşturur. Basılı QR ve barkod aynı opak değeri taşır. İsim, telefon, vekâlet metni ve medya adresi etikete yazılmaz. Atama değişirse etiket güncel yetkili göreve çözümlenir. İptal, iade, süresi biten vekâlet ve kesinleşmemiş atama senaryolarında görev ve medya erişimi engellenir. Bu genişletme için hedef seçimi, PostgreSQL ilişkisi, iptal/yeniden basım ve çapraz dernek testleri birlikte kabul edilmelidir.
+
+Bir saha grubuna topluca yüklenen videonun hangi hayvanları kapsadığı her zaman belli değildir. Bu sürümde personel grup içinden görev seçer. Böylece bir hayvanın videosunun aynı saha grubundaki diğer hayvanların hissedarlarına yanlışlıkla açılması önlenir. Kurumların kendi iç sıralama yöntemleri ve kullanıcının derneğindeki fiilî vekâlet devri, adak teslim süresi ve bildirim politikası kamu kaynaklarından doğrulanamadı.
+
+### Kurban kaydında bağışçı seçimi ve veri giriş standardı
+
+Kamuya açık örnekler ERP’deki bağışçı siciliyle vekâlet sahibinin aynı kavram olarak ele alınmasını gerektirmiyor. TDV, vekâletin kimin adına yürütüleceğine ilişkin bilgilerin girilmesini ister. Kızılay ve İHH, işlem bilgisi için iletişim kanalı kullanır. Bunlar kurumların kendi iş akışlarıdır. Başkası adına yapılan bir işlemde ödeme yapan, adına işlem yapılan kişi ve bilgilendirme alıcısı gerektiğinde ayrı kayıtlarla temsil edilir. Doğrudan kurban kayıt formundaki bağışçı seçimi mevcut bağışçı sicilini bağlar. Belgeli vekâlet ayrı operasyon akışında kaydedilir. [TDV vekâleten kurban](https://bagis.tdv.org/kurban/vekaleten-kurban-yurt-ici-14) · [Kızılay kurban soruları](https://www.kizilay.org.tr/SSS?id=5) · [İHH kurban soruları](https://ihh.org.tr/sss/kurban)
+
+Kayıt görevlisi önce sicilde ada veya kayıt numarasına göre arar. Eşleşme yoksa aynı iş akışında yeni bağışçı kaydı açar ve kurban formuna döner. Form, kayıt kaynağına göre üye seçimi veya kişi ve kurum adını gösterir. Telefon ve e-posta temel iletişim alanlarıdır. e-Alındı, adres, aydınlatma ve iletişim tercihleri kendi bölümlerinde açılır. Ülke mevcut doğrulama için gereklidir ve adres bölümünün özetinde görünür. e-Alındı bilgileri seçildiğinde koşullu doğrulama devreye girer. Bu düzen, form alanlarının işlem amacına göre sorulması ve isteğe bağlı alanların açıkça işaretlenmesi ilkelerini uygular. [GOV.UK form yapısı](https://www.gov.uk/service-manual/design/form-structure) · [Baymard zorunlu ve isteğe bağlı alanlar](https://baymard.com/research-articles/required-optional-form-fields) · [KVKK veri işleme envanteri rehberi](https://www.kvkk.gov.tr/SharedFolderServer/CMSFiles/224af10e-ff71-4cc9-9e18-c6c142f8da05.pdf#page=11)
+
+Kampanyasız manuel grup ekranında her grup bir hayvanı temsil eder. Yönetici türü seçince planlama kapasitesi küçükbaşta bir, büyükbaşta yedi olarak hesaplanır. Büyükbaş taslağı yediye ulaşmadan kaydedilebilir. Grup saklanırken aynı üst sınır sunucuda uygulanır. Önceki kayıtlar açılabilir. Sınırı aşan eski gruplar düzeltilene kadar yeniden kaydedilemez. [Din İşleri Yüksek Kurulu kurban açıklaması](https://www.diyanet.gov.tr/icerik/44984) · [TDV kurban açıklamaları](https://tdv.org/tr-TR/faaliyetlerimiz/kurban/)

@@ -36,6 +36,10 @@ public class DernekDbContext : DbContext
     public DbSet<GovernanceDecision> GovernanceDecisions => Set<GovernanceDecision>();
     public DbSet<RegisterBook> RegisterBooks => Set<RegisterBook>();
     public DbSet<RegisterEntry> RegisterEntries => Set<RegisterEntry>();
+    public DbSet<TransferReference> TransferReferences => Set<TransferReference>();
+    public DbSet<AddressDirectoryBranch> AddressBranches => Set<AddressDirectoryBranch>();
+    public DbSet<AddressSeedRevision> AddressSeedRevisions => Set<AddressSeedRevision>();
+    public DbSet<BankDefinition> Banks => Set<BankDefinition>();
     public DbSet<FinanceAccount> FinanceAccounts => Set<FinanceAccount>();
     public DbSet<CollectionAuthority> CollectionAuthorities => Set<CollectionAuthority>();
     public DbSet<ExternalReceipt> ExternalReceipts => Set<ExternalReceipt>();
@@ -97,6 +101,13 @@ public class DernekDbContext : DbContext
         base.OnModelCreating(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(DernekDbContext).Assembly);
 
+        modelBuilder.Entity<Donation>().HasOne<SustainableProgram>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.SustainableProgramId })
+            .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<SocialAidTracking>().HasOne<HrStaff>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.CaseworkerStaffId })
+            .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+
         modelBuilder.Entity<InKindInventory>().HasAlternateKey(x => new { x.TenantId, x.Id });
         modelBuilder.Entity<InventoryMovement>(b =>
         {
@@ -105,6 +116,15 @@ public class DernekDbContext : DbContext
             b.HasIndex(x => new { x.TenantId, x.InventoryId, x.CreatedAtUtc });
             b.Property(x => x.Destination).HasMaxLength(200);
             b.ToTable(t => t.HasCheckConstraint("CK_InventoryMovement_Amounts", "\"Quantity\" >= 0 AND \"PreviousStock\" >= 0 AND \"RemainingStock\" >= 0 AND ((\"Kind\" = 'Dispatch' AND \"Quantity\" > 0 AND \"PreviousStock\" - \"Quantity\" = \"RemainingStock\") OR (\"Kind\" IN ('OpeningBalance', 'Receipt') AND \"PreviousStock\" + \"Quantity\" = \"RemainingStock\"))"));
+        });
+        modelBuilder.Entity<MemberSocialLink>(b =>
+        {
+            b.HasOne<Member>().WithMany().HasForeignKey(x => new { x.TenantId, x.MemberId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Cascade);
+            b.HasIndex(x => new { x.TenantId, x.MemberId, x.Url }).IsUnique();
+            b.Property(x => x.Platform).HasMaxLength(60);
+            b.Property(x => x.Url).HasMaxLength(500);
+            b.Property(x => x.Revision).IsConcurrencyToken();
         });
         modelBuilder.Entity<Member>().HasAlternateKey(x => new { x.TenantId, x.Id });
         modelBuilder.Entity<MemberProfileImage>(b =>
@@ -316,6 +336,14 @@ public class DernekDbContext : DbContext
         modelBuilder.Entity<CampaignAnimalGroup>().ToTable(t => t.HasCheckConstraint("CK_AnimalGroup_Review",
             """("ApprovedBy" IS NULL AND "ApprovedAtUtc" IS NULL) OR ("ApprovedBy" IS NOT NULL AND "ApprovedBy" <> "CreatedBy" AND "ApprovedAtUtc" IS NOT NULL AND NOT "Cancelled")"""));
         modelBuilder.Entity<OperationReportExport>().HasIndex(x => new { x.TenantId, x.OwnerId, x.ExpiresUtc });
+        modelBuilder.Entity<ProjectAttendance>(b =>
+        {
+            b.HasIndex(x => new { x.TenantId, x.ProjectId, x.MemberId }).IsUnique();
+            b.HasOne<ProjectEvent>().WithMany().HasForeignKey(x => new { x.TenantId, x.ProjectId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<Member>().WithMany().HasForeignKey(x => new { x.TenantId, x.MemberId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        });
         modelBuilder.Entity<WaterProject>().HasOne<ProjectEvent>().WithMany().HasForeignKey(x => new { x.TenantId, x.ProjectEventId })
             .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<WaterProject>().HasOne<CampaignOperation>().WithMany().HasForeignKey(x => new { x.TenantId, x.OperationId })
@@ -436,13 +464,36 @@ public class DernekDbContext : DbContext
                 .HasPrincipalKey(x => new { x.TenantId, x.OperationId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<CampaignAnimalGroup>().WithMany().HasForeignKey(x => new { x.TenantId, x.OperationId, x.GroupId })
                 .HasPrincipalKey(x => new { x.TenantId, x.OperationId, x.Id }).OnDelete(DeleteBehavior.Restrict);
-            b.ToTable(t => t.HasCheckConstraint("CK_TrackingLabel_Target", """("AnimalId" IS NULL) <> ("GroupId" IS NULL)"""));
+            b.HasIndex(x => new { x.TenantId, x.WaterProjectId }).IsUnique().HasFilter(""" "RevokedAtUtc" IS NULL AND "WaterProjectId" IS NOT NULL """);
+            b.HasIndex(x => new { x.TenantId, x.ShareId }).IsUnique().HasFilter(""" "RevokedAtUtc" IS NULL AND "ShareId" IS NOT NULL """);
+            b.HasOne<WaterProject>().WithMany().HasForeignKey(x => new { x.TenantId, x.OperationId, x.WaterProjectId })
+                .HasPrincipalKey(x => new { x.TenantId, x.OperationId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<CampaignShare>().WithMany().HasForeignKey(x => new { x.TenantId, x.ShareId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.ToTable(t => t.HasCheckConstraint("CK_TrackingLabel_Target", """CASE WHEN "AnimalId" IS NULL THEN 0 ELSE 1 END + CASE WHEN "GroupId" IS NULL THEN 0 ELSE 1 END + CASE WHEN "WaterProjectId" IS NULL THEN 0 ELSE 1 END + CASE WHEN "ShareId" IS NULL THEN 0 ELSE 1 END = 1"""));
         });
         modelBuilder.Entity<CampaignAllocationPlan>().HasOne<CampaignOperation>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.OperationId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<CampaignAllocationPlan>().HasOne<EvidenceDocument>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.ReversalEvidenceId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<CampaignAllocationPlan>().Property(x => x.Revision).IsConcurrencyToken();
+        modelBuilder.Entity<QurbaniShareGroup>(b =>
+        {
+            b.HasAlternateKey(x => new { x.TenantId, x.Id });
+            b.Property(x => x.Revision).IsConcurrencyToken();
+            b.Property(x => x.Name).HasMaxLength(120);
+            b.ToTable(t => t.HasCheckConstraint("CK_QurbaniShareGroup_Capacity", "\"Capacity\" > 0"));
+        });
+        modelBuilder.Entity<QurbaniRecord>().HasAlternateKey(x => new { x.TenantId, x.Id });
+        modelBuilder.Entity<QurbaniShareGroupMember>(b =>
+        {
+            b.HasOne(x => x.Record).WithMany().HasForeignKey(x => new { x.TenantId, x.QurbaniRecordId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<QurbaniShareGroup>().WithMany(x => x.Members).HasForeignKey(x => new { x.TenantId, x.GroupId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(x => new { x.TenantId, x.QurbaniRecordId, x.ShareNumber }).IsUnique();
+            b.ToTable(t => t.HasCheckConstraint("CK_QurbaniShareGroupMember_Number", "\"ShareNumber\" > 0"));
+        });
         modelBuilder.Entity<CampaignAllocationItem>(b =>
         {
             b.HasOne<CampaignAllocationPlan>().WithMany().HasForeignKey(x => new { x.TenantId, x.OperationId, x.PlanId })
@@ -530,6 +581,18 @@ public class DernekDbContext : DbContext
         modelBuilder.Entity<GovernanceDecision>().HasIndex(x => new { x.TenantId, x.MeetingId, x.DecisionNumber }).IsUnique();
         modelBuilder.Entity<RegisterEntry>().HasIndex(x => new { x.TenantId, x.BookId, x.Sequence }).IsUnique();
         modelBuilder.Entity<Member>().Property(x => x.MembershipStatus).HasDefaultValue(MembershipStatus.Active).IsConcurrencyToken();
+        modelBuilder.Entity<TransferReference>().HasOne<FinanceAccount>().WithMany()
+            .HasForeignKey(x => new { x.TenantId, x.AccountId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<TransferReference>().Property(x => x.Amount).HasPrecision(18, 2);
+        modelBuilder.Entity<AddressDirectoryBranch>().HasKey(b => new { b.CountryCode, b.Level, b.ParentId });
+        modelBuilder.Entity<AddressDirectoryBranch>().Property(b => b.CountryCode).HasMaxLength(2);
+        modelBuilder.Entity<BankDefinition>().Property(b => b.Name).HasMaxLength(150);
+        modelBuilder.Entity<BankDefinition>().Property(b => b.NameKey).HasMaxLength(200);
+        modelBuilder.Entity<BankDefinition>().Property(b => b.CountryCode).HasMaxLength(2);
+        modelBuilder.Entity<BankDefinition>().HasIndex(b => new { b.CountryCode, b.NameKey }).IsUnique();
+        modelBuilder.Entity<BankDefinition>().HasIndex(b => b.NameKey).IsUnique().HasFilter("\"CountryCode\" IS NULL");
+        modelBuilder.Entity<BankDefinition>().Property(b => b.Revision).IsConcurrencyToken();
+        modelBuilder.Entity<FinanceAccount>().HasOne(a => a.Bank).WithMany().HasForeignKey(a => a.BankId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<FinanceAccount>().Property(x => x.Name).HasMaxLength(150);
         modelBuilder.Entity<FinanceAccount>().HasIndex(x => new { x.TenantId, x.Name }).IsUnique();
         modelBuilder.Entity<ExternalReceipt>().Property(x => x.OfficialNumber).HasMaxLength(150);

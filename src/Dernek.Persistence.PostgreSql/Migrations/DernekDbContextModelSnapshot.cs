@@ -74,6 +74,37 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.ToTable("AccountingPeriods");
                 });
 
+            modelBuilder.Entity("Dernek.Domain.Entities.AddressDirectoryBranch", b =>
+                {
+                    b.Property<string>("CountryCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<int>("Level")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ParentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Payload")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("CountryCode", "Level", "ParentId");
+
+                    b.ToTable("AddressBranches");
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.AddressSeedRevision", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("AddressSeedRevisions");
+                });
+
             modelBuilder.Entity("Dernek.Domain.Entities.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
@@ -206,6 +237,72 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("AutomationRules");
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.BankDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Address")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Category")
+                        .HasColumnType("text");
+
+                    b.Property<string>("ClearingCode")
+                        .HasColumnType("text");
+
+                    b.Property<string>("CountryCode")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)");
+
+                    b.Property<bool>("Digital")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Fax")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Phone")
+                        .HasColumnType("text");
+
+                    b.Property<string>("RegistryNote")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceUrl")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Website")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameKey")
+                        .IsUnique()
+                        .HasFilter("\"CountryCode\" IS NULL");
+
+                    b.HasIndex("CountryCode", "NameKey")
+                        .IsUnique();
+
+                    b.ToTable("Banks");
                 });
 
             modelBuilder.Entity("Dernek.Domain.Entities.BankStatement", b =>
@@ -523,6 +620,9 @@ namespace Dernek.Persistence.PostgreSql.Migrations
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("DraftGroupNumber")
+                        .HasColumnType("integer");
 
                     b.Property<string>("EditReason")
                         .HasColumnType("text");
@@ -2551,6 +2651,9 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<Guid?>("SustainableProgramId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -2572,6 +2675,8 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.HasIndex("TenantId", "ProjectId");
 
                     b.HasIndex("TenantId", "ReceiptNo");
+
+                    b.HasIndex("TenantId", "SustainableProgramId");
 
                     b.ToTable("Donations");
                 });
@@ -3495,11 +3600,17 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AcceptsDonations")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("AccountIdentifier")
                         .HasColumnType("text");
 
                     b.Property<bool>("Active")
                         .HasColumnType("boolean");
+
+                    b.Property<Guid?>("BankId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Code")
                         .IsRequired()
@@ -3533,6 +3644,8 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BankId");
 
                     b.HasIndex("TenantId");
 
@@ -4244,6 +4357,54 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.ToTable("MemberProfileImages");
                 });
 
+            modelBuilder.Entity("Dernek.Domain.Entities.MemberSocialLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CreatedAtUtc");
+
+                    b.HasIndex("TenantId", "MemberId", "Url")
+                        .IsUnique();
+
+                    b.ToTable("MemberSocialLink");
+                });
+
             modelBuilder.Entity("Dernek.Domain.Entities.OperationEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4728,6 +4889,9 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.Property<Guid?>("RevokedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ShareId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TargetRevision")
                         .HasColumnType("uuid");
 
@@ -4740,6 +4904,9 @@ namespace Dernek.Persistence.PostgreSql.Migrations
 
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("WaterProjectId")
+                        .HasColumnType("uuid");
 
                     b.HasKey("Id");
 
@@ -4755,16 +4922,26 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .IsUnique()
                         .HasFilter(" \"RevokedAtUtc\" IS NULL AND \"GroupId\" IS NOT NULL ");
 
+                    b.HasIndex("TenantId", "ShareId")
+                        .IsUnique()
+                        .HasFilter(" \"RevokedAtUtc\" IS NULL AND \"ShareId\" IS NOT NULL ");
+
                     b.HasIndex("TenantId", "TokenHash")
                         .IsUnique();
+
+                    b.HasIndex("TenantId", "WaterProjectId")
+                        .IsUnique()
+                        .HasFilter(" \"RevokedAtUtc\" IS NULL AND \"WaterProjectId\" IS NOT NULL ");
 
                     b.HasIndex("TenantId", "OperationId", "AnimalId");
 
                     b.HasIndex("TenantId", "OperationId", "GroupId");
 
+                    b.HasIndex("TenantId", "OperationId", "WaterProjectId");
+
                     b.ToTable("OperationTrackingLabel", t =>
                         {
-                            t.HasCheckConstraint("CK_TrackingLabel_Target", "(\"AnimalId\" IS NULL) <> (\"GroupId\" IS NULL)");
+                            t.HasCheckConstraint("CK_TrackingLabel_Target", "CASE WHEN \"AnimalId\" IS NULL THEN 0 ELSE 1 END + CASE WHEN \"GroupId\" IS NULL THEN 0 ELSE 1 END + CASE WHEN \"WaterProjectId\" IS NULL THEN 0 ELSE 1 END + CASE WHEN \"ShareId\" IS NULL THEN 0 ELSE 1 END = 1");
                         });
                 });
 
@@ -5140,6 +5317,45 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.ToTable("ProductivityTasks");
                 });
 
+            modelBuilder.Entity("Dernek.Domain.Entities.ProjectAttendance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CreatedAtUtc");
+
+                    b.HasIndex("TenantId", "MemberId");
+
+                    b.HasIndex("TenantId", "ProjectId", "MemberId")
+                        .IsUnique();
+
+                    b.ToTable("ProjectAttendance");
+                });
+
             modelBuilder.Entity("Dernek.Domain.Entities.ProjectEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5498,6 +5714,99 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.ToTable("QurbaniRecords");
                 });
 
+            modelBuilder.Entity("Dernek.Domain.Entities.QurbaniShareGroup", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Capacity")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Species")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CreatedAtUtc");
+
+                    b.ToTable("QurbaniShareGroup", t =>
+                        {
+                            t.HasCheckConstraint("CK_QurbaniShareGroup_Capacity", "\"Capacity\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.QurbaniShareGroupMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("QurbaniRecordId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("ShareNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CreatedAtUtc");
+
+                    b.HasIndex("TenantId", "GroupId");
+
+                    b.HasIndex("TenantId", "QurbaniRecordId", "ShareNumber")
+                        .IsUnique();
+
+                    b.ToTable("QurbaniShareGroupMember", t =>
+                        {
+                            t.HasCheckConstraint("CK_QurbaniShareGroupMember_Number", "\"ShareNumber\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("Dernek.Domain.Entities.RegisterBook", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5806,6 +6115,9 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("CaseworkerStaffId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasColumnType("text");
@@ -5850,6 +6162,8 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "CaseworkerStaffId");
 
                     b.HasIndex("TenantId", "CreatedAtUtc");
 
@@ -6227,6 +6541,9 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("DonationAmountPresets")
+                        .HasColumnType("text");
+
                     b.Property<string>("FacebookUrl")
                         .IsRequired()
                         .HasMaxLength(512)
@@ -6395,6 +6712,48 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .IsUnique();
 
                     b.ToTable("TenantAccessProfiles");
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.TransferReference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId");
+
+                    b.HasIndex("TenantId", "AccountId");
+
+                    b.HasIndex("TenantId", "CreatedAtUtc");
+
+                    b.ToTable("TransferReferences");
                 });
 
             modelBuilder.Entity("Dernek.Domain.Entities.WaterProject", b =>
@@ -7051,6 +7410,15 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.Navigation("Product");
                 });
 
+            modelBuilder.Entity("Dernek.Domain.Entities.Donation", b =>
+                {
+                    b.HasOne("Dernek.Domain.Entities.SustainableProgram", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "SustainableProgramId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Dernek.Domain.Entities.Donor", b =>
                 {
                     b.HasOne("Dernek.Domain.Entities.Member", null)
@@ -7245,6 +7613,16 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Dernek.Domain.Entities.FinanceAccount", b =>
+                {
+                    b.HasOne("Dernek.Domain.Entities.BankDefinition", "Bank")
+                        .WithMany()
+                        .HasForeignKey("BankId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Bank");
+                });
+
             modelBuilder.Entity("Dernek.Domain.Entities.HrStaff", b =>
                 {
                     b.HasOne("Dernek.Domain.Entities.OrganizationTeam", "Team")
@@ -7267,6 +7645,16 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                 });
 
             modelBuilder.Entity("Dernek.Domain.Entities.MemberProfileImage", b =>
+                {
+                    b.HasOne("Dernek.Domain.Entities.Member", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MemberId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.MemberSocialLink", b =>
                 {
                     b.HasOne("Dernek.Domain.Entities.Member", null)
                         .WithMany()
@@ -7382,6 +7770,12 @@ namespace Dernek.Persistence.PostgreSql.Migrations
 
             modelBuilder.Entity("Dernek.Domain.Entities.OperationTrackingLabel", b =>
                 {
+                    b.HasOne("Dernek.Domain.Entities.CampaignShare", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ShareId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Dernek.Domain.Entities.CampaignAnimal", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "OperationId", "AnimalId")
@@ -7393,6 +7787,29 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .HasForeignKey("TenantId", "OperationId", "GroupId")
                         .HasPrincipalKey("TenantId", "OperationId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Dernek.Domain.Entities.WaterProject", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "OperationId", "WaterProjectId")
+                        .HasPrincipalKey("TenantId", "OperationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.ProjectAttendance", b =>
+                {
+                    b.HasOne("Dernek.Domain.Entities.Member", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "MemberId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Dernek.Domain.Entities.ProjectEvent", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ProjectId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Dernek.Domain.Entities.ProxyAuthorization", b =>
@@ -7449,6 +7866,34 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                     b.Navigation("Share");
                 });
 
+            modelBuilder.Entity("Dernek.Domain.Entities.QurbaniShareGroupMember", b =>
+                {
+                    b.HasOne("Dernek.Domain.Entities.QurbaniShareGroup", null)
+                        .WithMany("Members")
+                        .HasForeignKey("TenantId", "GroupId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Dernek.Domain.Entities.QurbaniRecord", "Record")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "QurbaniRecordId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Record");
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.SocialAidTracking", b =>
+                {
+                    b.HasOne("Dernek.Domain.Entities.HrStaff", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CaseworkerStaffId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Dernek.Domain.Entities.TenantAccessProfile", b =>
                 {
                     b.HasOne("Dernek.Domain.Entities.EvidenceDocument", null)
@@ -7462,6 +7907,16 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .HasForeignKey("TenantId", "RegistryRegionId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.TransferReference", b =>
+                {
+                    b.HasOne("Dernek.Domain.Entities.FinanceAccount", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "AccountId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Dernek.Domain.Entities.WaterProject", b =>
@@ -7536,6 +7991,11 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .HasPrincipalKey("TenantId", "OperationId", "SiteId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Dernek.Domain.Entities.QurbaniShareGroup", b =>
+                {
+                    b.Navigation("Members");
                 });
 #pragma warning restore 612, 618
         }

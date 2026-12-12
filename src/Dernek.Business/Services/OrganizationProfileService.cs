@@ -7,8 +7,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dernek.Business.Services;
 
+public sealed record DonationPresets(string? Version, decimal[] Amounts)
+{
+    public static decimal[] Parse(string? stored) => stored == null ? [100m, 250m, 500m, 1000m] : System.Text.Json.JsonSerializer.Deserialize<decimal[]>(stored)!;
+}
+
 public interface IOrganizationProfileService
 {
+    Task<DonationPresets> GetDonationPresetsAsync(CancellationToken ct = default);
+    Task SaveDonationPresetsAsync(string? version, decimal[] amounts, CancellationToken ct = default);
     Task<OrganizationProfileDto> GetAsync(CancellationToken ct = default);
     Task SaveDetailsAsync(OrganizationDetailsDto details, CancellationToken ct = default);
     Task SaveSocialAsync(OrganizationSocialProfilesDto social, CancellationToken ct = default);
@@ -17,6 +24,30 @@ public interface IOrganizationProfileService
 public sealed class OrganizationProfileService(DernekDbContext db, ITenantContext tenantContext, ICurrentUserContext user) : IOrganizationProfileService
 {
     private Guid TenantId => tenantContext.TenantId ?? throw new InvalidOperationException("Önce bir dernek seçiniz.");
+
+    public async Task<DonationPresets> GetDonationPresetsAsync(CancellationToken ct = default)
+    {
+        var id = TenantId;
+        var stored = await db.Tenants.Where(t => t.Id == id).Select(t => t.DonationAmountPresets).SingleAsync(ct);
+        return new(stored, DonationPresets.Parse(stored));
+    }
+
+    public async Task SaveDonationPresetsAsync(string? version, decimal[] amounts, CancellationToken ct = default)
+    {
+        var id = TenantId;
+        var actor = user.UserId ?? throw new UnauthorizedAccessException();
+        await PermissionPolicy.EnsureAsync(db, id, actor, PermissionArea.Finance, ct);
+        if (amounts.Any(x => x <= 0 || decimal.Round(x, 2) != x) || amounts.Distinct().Count() != amounts.Length)
+            throw new InvalidOperationException("Birbirinden farklı, pozitif ve en fazla iki ondalıklı tutarlar girin.");
+        var stored = System.Text.Json.JsonSerializer.Serialize(amounts);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await db.Tenants.Where(t => t.Id == id && t.DonationAmountPresets == version)
+            .ExecuteUpdateAsync(set => set.SetProperty(t => t.DonationAmountPresets, stored), ct) == 0)
+            throw new InvalidOperationException("Tutarlar başka bir oturumda değişti. Sayfayı yenileyin.");
+        AuditHelper.Append(db, tenantContext, user, "Hazır bağış tutarları güncellendi", "Ayarlar");
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+    }
 
     public async Task<OrganizationProfileDto> GetAsync(CancellationToken ct = default)
     {

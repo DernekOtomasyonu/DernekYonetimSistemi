@@ -16,7 +16,7 @@ public sealed class SpeciesRuleFundingTests
         var reviewer=new AppUser{TenantId=tenantId,Role=UserRole.TenantAdmin,Code="RULE-REVIEWER",Email=$"rule-{Guid.NewGuid():N}@test.invalid"};
         var proof=new EvidenceDocument{TenantId=tenantId,Code="RULE-PROOF",Title="Synthetic administrative rule"};
         var donor=new Donor{TenantId=tenantId,Code="RULE-DONOR",Name="Rule test donor"};
-        var account=new FinanceAccount{TenantId=tenantId,Code="RULE-ACCOUNT",Name="Rule test bank",Kind=FinanceAccountKind.Bank,Currency=CurrencyCode.TRY};
+        var account=new FinanceAccount{TenantId=tenantId,Code="RULE-ACCOUNT",Bank=new BankDefinition{Name="Test bank RULE",NameKey="TEST-RULE",CountryCode="TR"},Name="Rule test bank",Kind=FinanceAccountKind.Bank,Currency=CurrencyCode.TRY};
         db.AddRange(creator,reviewer,proof,donor,account);await db.SaveChangesAsync();tenant.Set(tenantId,null,null);actor.Set("Creator",null,creator.Id);
         var operations=new CampaignOperationService(db,tenant,actor);var catalog=new CampaignCatalogService(db,tenant,actor);
         var finance=new FinanceService(db,tenant,actor);var orders=new CampaignOrderService(db,tenant,actor,finance);

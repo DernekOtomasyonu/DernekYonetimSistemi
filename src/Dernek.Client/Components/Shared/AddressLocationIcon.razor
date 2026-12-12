@@ -1,0 +1,13 @@
+@if (Level == -1 && CountryDirectory.Codes.Contains(Code))
+{
+    <img class="address-country-flag" src="@($"_content/Dernek.Client/flags/{Code.ToLowerInvariant()}.svg")" width="32" height="32" alt="" loading="lazy" />
+}
+else
+{
+    <span class="@($"address-kind address-kind-{Level}")"><UiIcon Name="@Icon" /></span>
+}
+@code {
+    [Parameter] public int Level { get; set; }
+    [Parameter] public string Code { get; set; } = "";
+    private string Icon => Level switch { -1 => "public", 0 => "location_city", 1 => "domain", 2 => "holiday_village", 3 => "signpost", _ => "door_front" };
+}

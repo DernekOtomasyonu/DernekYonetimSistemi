@@ -26,6 +26,7 @@ public sealed class CampaignAllocationItem : TenantEntity
     public Guid OperationId { get; set; }
     public Guid ShareId { get; set; }
     public Guid ShareRevision { get; set; }
+    public int? DraftGroupNumber { get; set; }
     public Guid? SlotId { get; set; }
     public Guid? AnimalRevision { get; set; }
     public string? Issue { get; set; }

@@ -52,12 +52,11 @@
         <UiSelect Label="@L("Bölge sicili","Region registry")" Items="@RegionItems" @bind-Value="_regionId" />
         @if (string.IsNullOrEmpty(_regionId))
         {
-            <UiTextField Label="@L("Ülke (serbest)","Country (free text)")" @bind-Value="_country" />
-            <UiTextField Label="@L("Bölge (serbest)","Region (free text)")" @bind-Value="_region" />
+            <AddressPicker Depth="1" @bind-Country="_country" @bind-City="_region" English="@English" />
         }
         <UiTextField Label="@L("Başlangıç (UTC)","Start (UTC)")" Type="date" @bind-Value="_start" Required="true" />
         <UiTextField Label="@L("Bitiş (UTC)","End (UTC)")" Type="date" @bind-Value="_end" Required="true" />
-        <UiTextField Label="@L("Hedef (TRY)","Target (TRY)")" Type="number" @bind-Value="_target" Required="true" />
+        <UiAmountField Label="@L("Hedef (TRY)","Target (TRY)")" @bind-Value="_target" Required="true" />
         <UiTextField Label="@L("Kapasite (isteğe bağlı)","Capacity (optional)")" Type="number" @bind-Value="_capacity" />
     </RecordFormSection>
 </RecordFormDialog>
@@ -76,7 +75,7 @@
 </div>
 <RecordFormDialog English="@English" Visible="@_regionEditing" Title="@L("Yeni Bölge","New region")" Saving="@_busy" Error="@_error" OnClose="CloseRegion" OnSave="SaveRegionAsync">
     <RecordFormSection Title="@L("Bölge bilgileri","Region details")">
-        <UiTextField Label="@L("ISO ülke kodu (TR, DE, GB)","ISO country code (TR, DE, GB)")" @bind-Value="_regionCountry" Required="true" />
+        <AddressPicker Depth="0" CountryAsCode="true" English="@English" @bind-Country="_regionCountry" />
         <UiTextField Label="@L("Bölge adı","Region name")" @bind-Value="_regionName" Required="true" />
         <UiSelect Label="@L("Üst bölge (isteğe bağlı)","Parent region (optional)")" Items="@ParentRegionItems" @bind-Value="_regionParent" />
         <UiTextField Label="@L("IANA saat dilimi (Europe/Istanbul)","IANA time zone (Europe/Istanbul)")" @bind-Value="_regionZone" Required="true" />
@@ -160,7 +159,7 @@
         }else{
             <UiSelect Label="@L("Ürün","Product")" Items="@ProductItems" @bind-Value="_catalogParent" Disabled="@_editCatalogId.HasValue" />
             <UiSelect Label="@L("Para birimi","Currency")" Items="EnumSelect.Of<CurrencyCode>()" @bind-Value="_catalogKind" />
-            <UiTextField Label="@L("Tutar","Amount")" Type="number" @bind-Value="_catalogAmount" Required="true" />
+            <UiAmountField Label="@L("Tutar","Amount")" @bind-Value="_catalogAmount" Required="true" />
         }
         @if(_catalogMode!="product"){
             <UiTextField Label="@L("Başlangıç (UTC)","Start (UTC)")" Type="date" @bind-Value="_catalogStart" Required="true" />

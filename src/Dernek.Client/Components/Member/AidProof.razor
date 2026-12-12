@@ -1,0 +1,4 @@
+<details class="aid-proof"><summary>Belgeyi görüntüle</summary>
+    <iframe loading="lazy" sandbox="" src="@($"/api/v1/donor/me/proofs/{Id}")" title="Yayımlanan belge"></iframe>
+</details>
+@code { [Parameter] public Guid Id { get; set; } }

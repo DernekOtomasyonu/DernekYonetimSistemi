@@ -35,6 +35,7 @@ public class SocialAidTracking : TenantEntity
     public string QuantityOrAmountLabel { get; set; } = "";
     public decimal AmountTry { get; set; }
     public DateTime DeliveredDate { get; set; }
+    public Guid? CaseworkerStaffId { get; set; }
     public string Caseworker { get; set; } = "";
     public string ReceiptNo { get; set; } = "";
     public ProofStatus ProofStatus { get; set; } = ProofStatus.PendingApproval;
@@ -96,4 +97,28 @@ public class SustainableProgram : TenantEntity
     public decimal MonthlyCommitmentTry { get; set; }
     public int FundedPct { get; set; }
     public SustainableStatus Status { get; set; } = SustainableStatus.Active;
+}
+
+public sealed class QurbaniShareGroup : TenantEntity
+{
+    public string Name { get; set; } = "";
+    public CampaignSpeciesKind Species { get; set; }
+    public int Capacity { get; set; }
+    public Guid Revision { get; set; } = Guid.NewGuid();
+    public List<QurbaniShareGroupMember> Members { get; set; } = [];
+
+    public static int CapacityFor(CampaignSpeciesKind species) => species switch
+    {
+        CampaignSpeciesKind.SmallLivestock => 1,
+        CampaignSpeciesKind.LargeLivestock => 7,
+        _ => throw new ArgumentOutOfRangeException(nameof(species))
+    };
+}
+
+public sealed class QurbaniShareGroupMember : TenantEntity
+{
+    public Guid GroupId { get; set; }
+    public Guid QurbaniRecordId { get; set; }
+    public QurbaniRecord Record { get; set; } = null!;
+    public int ShareNumber { get; set; }
 }

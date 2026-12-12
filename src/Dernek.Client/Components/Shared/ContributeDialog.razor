@@ -1,3 +1,5 @@
+@inject DonationFormService Forms
+@using System.Globalization
 @* Project, campaign and member contribution dialog. Staff must select a registered donor. *@
 <UiDialog Visible="Visible" Title="@Title" Icon="volunteer_activism" OnClose="OnClose" ShowDefaultFooter="false">
     <UiAlert Text="@_error" IsError="true" />
@@ -7,7 +9,18 @@
         <DonorPicker Donors="@Donors" @bind-Value="_donorId" Disabled="@_saving" />
         <UiSelect Label="Ödeme kanalı" @bind-Value="_channel" Items="EnumSelect.Of<DonationChannel>()" Disabled="@_saving" />
     }
-    <UiTextField Label="Tutar (TRY)" Type="number" @bind-Value="_amount" Disabled="@_saving" />
+    <UiAmountField Label="Tutar (TRY)" @bind-Value="_amount" Disabled="@_saving" />
+    @if (_presets.Length > 0)
+    {
+        <div class="amount-presets" role="group" aria-label="Hazır bağış tutarları">
+            @foreach (var amount in _presets)
+            {
+                <button type="button" class="ui-btn ui-btn--sm" aria-pressed="@(SelectedAmount == amount ? "true" : "false")"
+                        disabled="@_saving" @onclick="() => _amount = amount.ToString(CultureInfo.InvariantCulture)">@UiFormat.MoneyTry(amount)</button>
+            }
+        </div>
+    }
+    @if (SelectedAmount > 0 && _channel == nameof(DonationChannel.BankTransfer)) { <DonationBankDetails Info="_form" /> }
     <div class="ui-field">
         <label>Finansman modu</label>
         <UiSegmented Value="@_mode" ValueChanged="v => _mode = v"
@@ -32,10 +45,20 @@
     private string _amount = "", _mode = nameof(FundingMode.Flexible), _donorId = "", _channel = nameof(DonationChannel.BankTransfer), _error = "";
     private bool _wasVisible, _saving;
 
-    protected override void OnParametersSet()
+    private DonationFormInfo? _form;
+    private decimal[] _presets => _form?.Presets ?? [];
+    private decimal? SelectedAmount => decimal.TryParse(_amount, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ? amount : null;
+    protected override async Task OnParametersSetAsync()
     {
-        if (Visible && !_wasVisible) { _error = _amount = _donorId = ""; _mode = nameof(FundingMode.Flexible); _channel = nameof(DonationChannel.BankTransfer); }
+        var opening = Visible && !_wasVisible;
         _wasVisible = Visible;
+        if (opening) { _error = _amount = _donorId = ""; _mode = nameof(FundingMode.Flexible); _channel = nameof(DonationChannel.BankTransfer); }
+        if (opening)
+        {
+            _form = null;
+            try { _form = await Forms.ReadAsync(); }
+            catch { _error = "Hazır tutarlar yüklenemedi. Tutarı elle girebilirsiniz."; }
+        }
     }
 
     private async Task ConfirmAsync()
