@@ -88,7 +88,7 @@ public sealed class QurbaniManagementTests
     }
 
     [Fact]
-    public async Task QurbaniSection_And_GroupsPanel_RenderCleanlyAndPrefillFromPendingShare()
+    public async Task QurbaniSection_ChoosesSpeciesForPendingShareAndExpandsSavedGroup()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -131,17 +131,35 @@ public sealed class QurbaniManagementTests
             var groupsRoot = await renderer.RenderAsync<QurbaniSection>(new Dictionary<string, object?> { ["Section"] = "groups" });
             Assert.True(renderer.ContainsText(groupsRoot, "Bekleyen Hisseler"));
             Assert.True(renderer.ContainsText(groupsRoot, "Marmara Lojistik Vakfı"));
-            Assert.True(renderer.HasButtonWithAriaPressed(groupsRoot, "Kartlar", "true"));
+            Assert.True(renderer.HasButtonWithAriaPressed(groupsRoot, "Ağaç", "true"));
 
-            // Clicking "Grup Oluştur" must auto-select Büyükbaş and pre-select all 5 shares
             await renderer.ClickButtonAsync(groupsRoot, "Grup Oluştur");
             Assert.True(renderer.ContainsText(groupsRoot, "Yeni Hisse Grubu"));
+            Assert.True(renderer.ContainsText(groupsRoot, "Tür seçin"));
+            Assert.False(renderer.RadioIsChecked(groupsRoot, CampaignSpeciesKind.LargeLivestock));
+            Assert.False(renderer.RadioIsChecked(groupsRoot, CampaignSpeciesKind.SmallLivestock));
+
+            await renderer.ChooseSpeciesAsync(groupsRoot, CampaignSpeciesKind.LargeLivestock);
+            Assert.True(renderer.RadioIsChecked(groupsRoot, CampaignSpeciesKind.LargeLivestock));
             Assert.True(renderer.ContainsText(groupsRoot, "5 / 7 hisse · 2 boş"));
+            await renderer.ClickButtonAsync(groupsRoot, "Marmara Lojistik Vakfı hissesini azalt", "aria-label");
+            await renderer.ClickButtonAsync(groupsRoot, "Marmara Lojistik Vakfı hissesini azalt", "aria-label");
+            await renderer.ClickButtonAsync(groupsRoot, "Marmara Lojistik Vakfı hissesini azalt", "aria-label");
+            await renderer.ClickButtonAsync(groupsRoot, "Marmara Lojistik Vakfı hissesini azalt", "aria-label");
+            await renderer.ChooseSpeciesAsync(groupsRoot, CampaignSpeciesKind.SmallLivestock);
+            Assert.True(renderer.RadioIsChecked(groupsRoot, CampaignSpeciesKind.SmallLivestock));
+            Assert.True(renderer.ContainsText(groupsRoot, "1 / 1 hisse · Tamamlandı"));
             await renderer.ClickButtonAsync(groupsRoot, "Grubu Kaydet");
 
             var savedGroup = await db.Set<QurbaniShareGroup>().Include(g => g.Members).SingleAsync();
-            Assert.Equal(CampaignSpeciesKind.LargeLivestock, savedGroup.Species);
-            Assert.Equal(5, savedGroup.Members.Count);
+            Assert.Equal(CampaignSpeciesKind.SmallLivestock, savedGroup.Species);
+            Assert.Single(savedGroup.Members);
+            Assert.False(renderer.HasTreeChild(groupsRoot));
+
+            await renderer.ClickButtonAsync(groupsRoot, $"{savedGroup.Name} hissedarlarını göster", "aria-label");
+            Assert.True(renderer.HasTreeChild(groupsRoot));
+            await renderer.ClickButtonAsync(groupsRoot, $"{savedGroup.Name} hissedarlarını gizle", "aria-label");
+            Assert.False(renderer.HasTreeChild(groupsRoot));
         });
     }
 
@@ -217,12 +235,34 @@ public sealed class QurbaniManagementTests
                 e.Body.TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute)
                     .Any(f => f.AttributeName == "aria-pressed" && Equals(f.AttributeValue, expected)));
 
-        public Task ClickButtonAsync(int root, string text)
+        public Task ClickButtonAsync(int root, string text, string? attribute = null)
         {
-            var button = Elements(root).Single(e => e.Element.ElementName == "button" && e.Body.Any(f => MatchesText(f, text)));
-            var onclick = button.Body.TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).Single(f => f.AttributeName == "onclick");
+            var button = Elements(root).Single(e => e.Element.ElementName == "button" &&
+                (attribute is null ? e.Body.Any(f => MatchesText(f, text)) :
+                    Attributes(e.Body).Any(f => f.AttributeName == attribute && Equals(f.AttributeValue, text))));
+            var onclick = Attributes(button.Body).Single(f => f.AttributeName == "onclick");
             return DispatchEventAsync(onclick.AttributeEventHandlerId, null, new MouseEventArgs());
         }
+
+        public bool RadioIsChecked(int root, CampaignSpeciesKind species) =>
+            SpeciesRadio(root, species).Any(f => f.AttributeName == "checked" && Equals(f.AttributeValue, true));
+
+        public Task ChooseSpeciesAsync(int root, CampaignSpeciesKind species)
+        {
+            var change = SpeciesRadio(root, species).Single(f => f.AttributeName == "onchange");
+            return DispatchEventAsync(change.AttributeEventHandlerId, null, new ChangeEventArgs { Value = species.ToString() });
+        }
+
+        public bool HasTreeChild(int root) => Elements(root).Any(e => e.Element.ElementName == "tr" &&
+            Attributes(e.Body).Any(f => f.AttributeName == "class" && Equals(f.AttributeValue, "qg-tree-child")));
+
+        private IEnumerable<RenderTreeFrame> SpeciesRadio(int root, CampaignSpeciesKind species) => Attributes(
+            Elements(root).Single(e => e.Element.ElementName == "input" &&
+                Attributes(e.Body).Any(f => f.AttributeName == "value" && Equals(f.AttributeValue?.ToString(), species.ToString())) &&
+                Attributes(e.Body).Any(f => f.AttributeName == "type" && Equals(f.AttributeValue, "radio"))).Body);
+
+        private static IEnumerable<RenderTreeFrame> Attributes(IEnumerable<RenderTreeFrame> body) =>
+            body.TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute);
     }
 }
 #pragma warning restore BL0006

@@ -112,6 +112,7 @@
                             <td class="ui-grid-index-cell">@index</td>
                             @RowTemplate(item)
                         </tr>
+                        @ChildRowsTemplate?.Invoke(item)
                     }
                 }
             </tbody>
@@ -159,6 +160,7 @@
     [Parameter] public IEnumerable<TItem>? Items { get; set; }
     [Parameter, EditorRequired] public UiGridSchema<TItem> Schema { get; set; } = default!;
     [Parameter, EditorRequired] public RenderFragment<TItem> RowTemplate { get; set; } = default!;
+    [Parameter] public RenderFragment<TItem>? ChildRowsTemplate { get; set; }
     [Parameter] public bool ShowSearch { get; set; }
     [Parameter] public string SearchText { get; set; } = "";
     [Parameter] public EventCallback<string> SearchTextChanged { get; set; }

@@ -17,6 +17,7 @@
 
     var filteredGroups = data.Groups
         .Where(MatchesGroup)
+        .Where(g => _speciesFilter.Length == 0 || g.Species.ToString() == _speciesFilter)
         .Where(g => _groupFilter switch
         {
             "open" => !IsFull(g),
@@ -55,10 +56,7 @@
     <div class="qg-workspace">
         <aside class="qg-pending-pane" aria-labelledby="pending-pane-title">
             <header class="qg-pane-head">
-                <div>
-                    <h2 id="pending-pane-title">Bekleyen Hisseler</h2>
-                    <span class="qg-pane-sub">Aynı kapsamlı kayıtları gruplayın</span>
-                </div>
+                <h2 id="pending-pane-title">Bekleyen Hisseler</h2>
                 <span class="qg-count-pill @(pendingTotal > 0 ? "warn" : "")">@pendingTotal</span>
             </header>
 
@@ -120,101 +118,121 @@
 
         <section class="qg-groups-pane" aria-labelledby="groups-pane-title">
             <div class="qg-toolbar">
-                <div class="qg-toolbar-left">
-                    <h2 id="groups-pane-title" class="qg-sr-title">Kurban Grupları</h2>
-                    <div class="qg-filter-pills" role="group" aria-label="Grup durumu filtresi">
-                        <button type="button" class="qg-pill @(_groupFilter == "all" ? "active" : "")" @onclick='() => _groupFilter = "all"'>Tümü <span>@data.Groups.Count</span></button>
-                        <button type="button" class="qg-pill @(_groupFilter == "open" ? "active" : "")" @onclick='() => _groupFilter = "open"'>Açık <span>@openGroups.Count</span></button>
-                        <button type="button" class="qg-pill @(_groupFilter == "full" ? "active" : "")" @onclick='() => _groupFilter = "full"'>Dolu <span>@fullGroups.Count</span></button>
-                    </div>
+                <div class="qg-toolbar-heading">
+                    <h2 id="groups-pane-title">Kurban Grupları</h2>
+                    <UiButton Variant="Primary" Icon="add" Disabled="@(data.Pending.Count == 0)" OnClick="() => Open(null)">Yeni Grup</UiButton>
                 </div>
-
-                <div class="qg-toolbar-right">
+                <div class="qg-toolbar-controls">
                     <div class="qg-search-box qg-group-search">
                         <UiIcon Name="search" />
-                        <input type="search" aria-label="Gruplarda ara" placeholder="Grup, küpe veya hissedar ara..."
+                        <input type="search" aria-label="Gruplarda ara" placeholder="Grup, küpe veya hissedar ara"
                                @bind="_groupSearch" @bind:event="oninput" />
                     </div>
+                    <select class="qg-filter" aria-label="Grup durumu" @bind="_groupFilter">
+                        <option value="all">Tüm durumlar (@data.Groups.Count)</option>
+                        <option value="open">Kapasitesi açık (@openGroups.Count)</option>
+                        <option value="full">Kapasitesi dolu (@fullGroups.Count)</option>
+                    </select>
+                    <select class="qg-filter" aria-label="Hayvan türü" @bind="_speciesFilter">
+                        <option value="">Tüm hayvan türleri</option>
+                        @foreach (var species in AnimalTypes)
+                        {
+                            <option value="@species">@SpeciesName(species)</option>
+                        }
+                    </select>
                     <div class="qg-view-switch" role="group" aria-label="Grup görünümü">
-                        <button type="button" class="@(!_listView ? "active" : "")" aria-pressed="@(!_listView ? "true" : "false")" @onclick="() => _listView = false">
+                        <button type="button" aria-pressed="@(_listView ? "true" : "false")" @onclick="() => _listView = true">
+                            <UiIcon Name="account_tree" /><span>Ağaç</span>
+                        </button>
+                        <button type="button" aria-pressed="@(!_listView ? "true" : "false")" @onclick="() => _listView = false">
                             <UiIcon Name="grid_view" /><span>Kartlar</span>
                         </button>
-                        <button type="button" class="@(_listView ? "active" : "")" aria-pressed="@(_listView ? "true" : "false")" @onclick="() => _listView = true">
-                            <UiIcon Name="table_rows" /><span>Tablo</span>
-                        </button>
                     </div>
-                    <UiButton Variant="Primary" Icon="add" Disabled="@(data.Pending.Count == 0)" OnClick="() => Open(null)">Yeni Grup</UiButton>
                 </div>
             </div>
 
-            @if (filteredGroups.Count == 0)
+            @if (data.Groups.Count == 0 || (!_listView && filteredGroups.Count == 0))
             {
                 <div class="qg-empty-board">
                     <UiIcon Name="workspaces" />
                     <strong>@(data.Groups.Count == 0 ? "Henüz hisse grubu oluşturulmadı" : "Filtreye uygun grup bulunamadı")</strong>
-                    <p class="muted small">@(data.Groups.Count == 0 ? "Soldaki bekleyen hisselerden birini seçerek veya 'Yeni Grup' düğmesiyle ilk hayvan grubunu kurabilirsiniz." : "Arama kelimesini veya durum filtresini değiştirin.")</p>
-                    @if (data.Groups.Count == 0 && data.Pending.Count > 0)
-                    {
-                        <UiButton Variant="Primary" Icon="add" OnClick="() => Open(null)">İlk Grubu Oluştur</UiButton>
-                    }
+                    <p class="muted small">@(data.Groups.Count == 0 ? "Bekleyen bir hisseyle veya Yeni Grup düğmesiyle başlayın." : "Arama terimini veya filtreleri değiştirin.")</p>
                 </div>
             }
             else if (_listView)
             {
-                <UiCard Title="Kurban Grupları" Icon="workspaces" Flush="true">
-                    <div class="qg-table-wrap">
-                        <table class="qg-table">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Grup / Küpe</th>
-                                    <th scope="col">Kapsam</th>
-                                    <th scope="col">Hissedarlar</th>
-                                    <th scope="col">Doluluk</th>
-                                    <th scope="col">Durum</th>
-                                    <th scope="col" style="text-align:right">İşlem</th>
+                <UiGrid TItem="QurbaniShareGroup" Schema="@GroupSchema" Items="@filteredGroups" SearchText="@_groupSearch"
+                        Title="Grup Listesi" Icon="account_tree" Class="qurbani-grid qg-tree-grid"
+                        DefaultColumnFilters="false" EmptyTitle="Filtreye uygun grup bulunamadı"
+                        EmptyText="Arama terimini veya filtreleri değiştirin.">
+                    <RowTemplate Context="group">
+                        @{
+                            var cap = QurbaniShareGroup.CapacityFor(group.Species);
+                            var locked = IsLocked(group);
+                            var sample = group.Members.FirstOrDefault()?.Record;
+                            var expanded = _expandedGroups.Contains(group.Id);
+                            var memberCount = group.Members.Select(m => m.QurbaniRecordId).Distinct().Count();
+                        }
+                        <td class="qg-tree-name">
+                            <div class="qg-tree-parent">
+                                <button type="button" class="qg-disclosure" aria-expanded="@(expanded ? "true" : "false")"
+                                        disabled="@(memberCount == 0)" aria-label="@($"{group.Name} hissedarlarını {(expanded ? "gizle" : "göster")}")"
+                                        @onclick="() => ToggleGroup(group.Id)">
+                                    <UiIcon Name="@(expanded ? "expand_more" : "chevron_right")" />
+                                </button>
+                                <div>
+                                    <strong>@group.Name</strong>
+                                    <div class="qg-sub">@memberCount hissedar</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td><span class="qg-species @(group.Species == CampaignSpeciesKind.SmallLivestock ? "small-stock" : "")">@SpeciesName(group.Species)</span></td>
+                        <td>
+                            @if (sample is not null)
+                            {
+                                <div>@sample.Country · @sample.Region</div>
+                                <div class="qg-sub">@DisplayNames.Of(sample.Period) · @DisplayNames.Of(sample.QurbaniType)</div>
+                            }
+                        </td>
+                        <td class="num">
+                            <div class="qg-capacity">
+                                <strong>@group.Members.Count / @cap</strong>
+                                <progress value="@Math.Min(group.Members.Count, cap)" max="@cap" aria-label="@($"{group.Name} hisse doluluğu")"></progress>
+                            </div>
+                        </td>
+                        <td><StatusBadge Text="@GroupStatusText(group, cap, locked)" /></td>
+                        <td class="qg-tree-action">
+                            @if (locked)
+                            {
+                                <span class="qg-lock-note"><UiIcon Name="lock" />Kilitli</span>
+                            }
+                            else
+                            {
+                                <UiButton Variant="Tonal" Small="true" Icon="edit" OnClick="() => Open(group)">Düzenle</UiButton>
+                            }
+                        </td>
+                    </RowTemplate>
+                    <ChildRowsTemplate Context="group">
+                        @if (_expandedGroups.Contains(group.Id))
+                        {
+                            @foreach (var member in group.Members.GroupBy(m => m.QurbaniRecordId).OrderBy(m => m.First().Record.DonorName))
+                            {
+                                var record = member.First().Record;
+                                <tr class="qg-tree-child" @key="(group.Id, record.Id)">
+                                    <td class="ui-grid-index-cell"></td>
+                                    <td class="qg-tree-child-name">
+                                        <div><UiIcon Name="subdirectory_arrow_right" /><span>@record.DonorName</span></div>
+                                    </td>
+                                    <td></td>
+                                    <td><span class="qg-sub">@record.CertificateNo</span></td>
+                                    <td class="num">@member.Count() hisse</td>
+                                    <td><StatusBadge Text="@DisplayNames.Of(record.SlaughterStatus)" /></td>
+                                    <td></td>
                                 </tr>
-                            </thead>
-                            <tbody>
-                                @foreach (var group in filteredGroups)
-                                {
-                                    var cap = QurbaniShareGroup.CapacityFor(group.Species);
-                                    var locked = IsLocked(group);
-                                    var sample = group.Members.FirstOrDefault()?.Record;
-                                    <tr>
-                                        <td>
-                                            <strong>@group.Name</strong>
-                                            <div class="qg-sub">@SpeciesName(group.Species)</div>
-                                        </td>
-                                        <td>
-                                            @if (sample is not null)
-                                            {
-                                                <div>@sample.Country · @sample.Region</div>
-                                                <div class="qg-sub">@DisplayNames.Of(sample.Period) · @DisplayNames.Of(sample.QurbaniType)</div>
-                                            }
-                                        </td>
-                                        <td>
-                                            @string.Join(", ", group.Members.GroupBy(m => m.QurbaniRecordId).Select(g => $"{g.First().Record.DonorName} ({g.Count()})"))
-                                        </td>
-                                        <td class="num"><strong>@group.Members.Count / @cap</strong></td>
-                                        <td>
-                                            <StatusBadge Text="@GroupStatusText(group, cap, locked)" />
-                                        </td>
-                                        <td style="text-align:right;white-space:nowrap">
-                                            @if (locked)
-                                            {
-                                                <span class="qg-sub">Kesim tamam</span>
-                                            }
-                                            else
-                                            {
-                                                <UiButton Variant="Tonal" Small="true" Icon="edit" OnClick="() => Open(group)">Düzenle</UiButton>
-                                            }
-                                        </td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                </UiCard>
+                            }
+                        }
+                    </ChildRowsTemplate>
+                </UiGrid>
             }
             else
             {
@@ -336,35 +354,36 @@
                       SubmitDisabled="@(_species == null || SelectedCount == 0 || Remaining < 0)"
                       OnClose="Close" OnSave="Save">
         <section class="editor-section" aria-labelledby="group-animal-heading">
-            <h2 id="group-animal-heading">1. Hayvan Türü ve Grup Adı</h2>
-            <div class="animal-options" role="group" aria-labelledby="group-animal-heading">
-                @foreach (var species in AnimalTypes)
-                {
-                    var limit = QurbaniShareGroup.CapacityFor(species);
-                    var selected = _species == species;
-                    var blocked = species == CampaignSpeciesKind.SmallLivestock && SelectedCount > 1;
-                    <button type="button" class="@(selected ? "is-selected" : "")"
-                            aria-pressed="@(selected ? "true" : "false")"
-                            disabled="@(_saving || blocked)"
-                            @onclick="() => SelectSpecies(species)">
-                        <span class="animal-opt-head">
-                            <strong>@SpeciesName(species)</strong>
-                            @if (selected) { <UiIcon Name="check_circle" /> }
-                        </span>
-                        <small>@(limit == 1 ? "Tek hisse (1/1)" : "En fazla 7 hisse")</small>
-                    </button>
-                }
-            </div>
-            @if (SelectedCount > 1)
-            {
-                <p class="picker-note">1'den fazla hisse seçiliyken Küçükbaş seçilemez.</p>
-            }
+            <fieldset class="animal-picker" disabled="@_saving">
+                <legend id="group-animal-heading">Hayvan türü</legend>
+                <div class="animal-options" aria-describedby="species-selection-hint">
+                    @foreach (var species in AnimalTypes)
+                    {
+                        var limit = QurbaniShareGroup.CapacityFor(species);
+                        var selected = _species == species;
+                        var blocked = species == CampaignSpeciesKind.SmallLivestock && SelectedCount > 1;
+                        <label class="animal-option" @key="species">
+                            <input type="radio" name="@_speciesInputName" value="@species" checked="@selected"
+                                   disabled="@blocked" @onchange="() => SelectSpecies(species)" />
+                            <span class="animal-option-label">
+                                <strong>@SpeciesName(species)</strong>
+                                <small>@(limit == 1 ? "Tek hisse" : $"En fazla {limit} hisse")</small>
+                            </span>
+                            <span class="animal-option-selected" aria-hidden="true"><UiIcon Name="check" />Seçili</span>
+                        </label>
+                    }
+                </div>
+                <p id="species-selection-hint" class="picker-note">
+                    @(SelectedCount > 1 ? "Küçükbaşa geçmek için seçili hisse sayısını bire düşürün."
+                        : _species is null ? "Hisseleri eklemek için hayvan türünü seçin." : null)
+                </p>
+            </fieldset>
             <UiTextField Label="Grup adı veya küpe referansı (isteğe bağlı)" Placeholder="Örn: Gaziantep Büyükbaş #1 veya Küpe No" @bind-Value="_name" Disabled="@_saving" />
         </section>
 
         <section class="editor-section" aria-labelledby="group-share-heading">
             <div class="group-heading editor-heading">
-                <h2 id="group-share-heading">2. Hissedarlar</h2>
+                <h2 id="group-share-heading">Hissedarlar</h2>
                 <span role="status" class="pending-quantity">
                     @(_species == null ? "Tür seçin" : $"{SelectedCount} / {Capacity} hisse · " + (Remaining < 0 ? $"{-Remaining} fazla" : Remaining == 0 ? "Tamamlandı" : $"{Remaining} boş"))
                 </span>
@@ -473,11 +492,25 @@
     private Dictionary<Guid, int> _selected = [];
     private Guid _groupId;
     private Guid? _editingGroupId, _seedRecordId, _revision;
-    private bool _waitingForDraftShare, _saving, _listView, _confirmDissolve;
+    private bool _waitingForDraftShare, _saving, _confirmDissolve, _listView = true;
+    private readonly HashSet<Guid> _expandedGroups = [];
+    private readonly string _speciesInputName = $"qurbani-species-{Guid.NewGuid():N}";
+    private string _speciesFilter = "";
     private string _draftNotice = "", _search = "", _groupSearch = "", _groupFilter = "all", _pickerQuery = "", _name = "", _error = "", _formError = "", _message = "";
     private int? _loadedVersion;
 
     private static readonly CampaignSpeciesKind[] AnimalTypes = [CampaignSpeciesKind.LargeLivestock, CampaignSpeciesKind.SmallLivestock];
+    private static readonly UiGridSchema<QurbaniShareGroup> GroupSchema = new(
+        g => g.Id,
+        [
+            new("Grup / Küpe", g => g.Name, g => g.Name),
+            new("Hayvan Türü", g => SpeciesName(g.Species), g => SpeciesName(g.Species)),
+            new("Kapsam / Belge", GroupLocation, GroupLocation),
+            new("Hisse", g => g.Members.Count, g => $"{g.Members.Count} / {QurbaniShareGroup.CapacityFor(g.Species)}", Numeric: true),
+            new("Durum", GroupStatusText, GroupStatusText),
+            new("İşlem", null, null, Action: true)
+        ]);
+
     private CampaignSpeciesKind? _species;
     private int Capacity => _species.HasValue ? QurbaniShareGroup.CapacityFor(_species.Value) : 0;
     private int SelectedCount => _selected.Values.Sum();
@@ -489,11 +522,12 @@
     {
         get
         {
-            var first = CurrentContext;
-            return _options.Where(o => _selected.ContainsKey(o.Record.Id) ||
+            var first = CurrentContext ?? _options.FirstOrDefault(o => o.Record.Id == _seedRecordId)?.Record;
+            return _options.Where(o => _selected.ContainsKey(o.Record.Id) || o.Record.Id == _seedRecordId ||
                 ((first == null || Scope(o.Record) == Scope(first)) &&
                 (ErpLogic.ContainsTr(o.Record.DonorName, _pickerQuery) || ErpLogic.ContainsTr(o.Record.CertificateNo, _pickerQuery) || ErpLogic.ContainsTr(o.Record.Region, _pickerQuery))))
-                .OrderByDescending(o => _selected.ContainsKey(o.Record.Id)).ThenBy(o => o.Record.DonorName);
+                .OrderByDescending(o => o.Record.Id == _seedRecordId || _selected.ContainsKey(o.Record.Id))
+                .ThenBy(o => o.Record.DonorName);
         }
     }
 
@@ -502,6 +536,19 @@
     private static string SpeciesName(CampaignSpeciesKind species) => species == CampaignSpeciesKind.LargeLivestock ? "Büyükbaş" : "Küçükbaş";
     private static bool IsFull(QurbaniShareGroup g) => g.Members.Count >= QurbaniShareGroup.CapacityFor(g.Species);
     private static bool IsLocked(QurbaniShareGroup g) => g.Members.Any(m => m.Record.SlaughterStatus == SlaughterStatus.SlaughterCompleted);
+
+    private static string? GroupLocation(QurbaniShareGroup group) =>
+        group.Members.FirstOrDefault()?.Record is { } r
+            ? $"{r.Country} · {r.Region} · {DisplayNames.Of(r.Period)} · {DisplayNames.Of(r.QurbaniType)}"
+            : null;
+
+    private static string GroupStatusText(QurbaniShareGroup group) =>
+        GroupStatusText(group, QurbaniShareGroup.CapacityFor(group.Species), IsLocked(group));
+
+    private void ToggleGroup(Guid id)
+    {
+        if (!_expandedGroups.Add(id)) _expandedGroups.Remove(id);
+    }
 
     private static string GroupStatusText(QurbaniShareGroup g, int cap, bool locked)
     {
@@ -563,6 +610,7 @@
         {
             await using var scope = OpenAidScope();
             _data = await scope.ServiceProvider.GetRequiredService<IAidService>().QurbaniGroupsAsync();
+            _expandedGroups.IntersectWith(_data.Groups.Select(g => g.Id));
         }
         catch (UnauthorizedAccessException) { _error = "Kurban gruplarını görüntüleme yetkiniz yok."; }
         catch { _error = "Kurban grupları yüklenemedi."; }
@@ -578,7 +626,10 @@
     private bool MatchesGroup(QurbaniShareGroup group) =>
         string.IsNullOrWhiteSpace(_groupSearch) ||
         ErpLogic.ContainsTr(group.Name, _groupSearch) ||
-        group.Members.Any(m => ErpLogic.ContainsTr(m.Record.DonorName, _groupSearch) || ErpLogic.ContainsTr(m.Record.Region, _groupSearch));
+        ErpLogic.ContainsTr(SpeciesName(group.Species), _groupSearch) ||
+        ErpLogic.ContainsTr(GroupLocation(group), _groupSearch) ||
+        group.Members.Any(m => ErpLogic.ContainsTr(m.Record.DonorName, _groupSearch) ||
+                               ErpLogic.ContainsTr(m.Record.CertificateNo, _groupSearch));
 
     private IEnumerable<QurbaniShareGroup> CompatibleGroups(QurbaniPendingShare pending) =>
         (_data?.Groups ?? []).Where(g => g.Members.Count < QurbaniShareGroup.CapacityFor(g.Species) &&
@@ -606,10 +657,8 @@
         RefreshOptions(group);
         _seedRecordId = first;
 
-        // Auto-select species when opening from a pending share so the user immediately sees it pre-filled
-        var initialSpecies = group?.Species ?? (first.HasValue ? CampaignSpeciesKind.LargeLivestock : (CampaignSpeciesKind?)null);
-        _species = null;
-        if (initialSpecies is { } sp) SelectSpecies(sp);
+        _species = group?.Species;
+        if (_species is { } existingSpecies) SelectSpecies(existingSpecies);
     }
 
     private Task AddToDraft(QurbaniRecord? context, bool preselectDonor)

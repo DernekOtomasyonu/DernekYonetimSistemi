@@ -4,7 +4,7 @@
 @inject CampaignAnimalService AnimalRegistry
 @inject NavigationManager Navigation
 
-<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Kurban Organizasyonu" Subtitle="Bağışçı kayıtları, hisse gruplama ve kesim medya takibini tek merkezden yönetin.">
+<PageHeader Title="Kurban Organizasyonu">
     <Actions>
         <UiButton Variant="Primary" Icon="add" OnClick="() => _entryOpen = true">Yeni Kurban Kaydı</UiButton>
     </Actions>
@@ -13,12 +13,12 @@
 <UiAlert Text="@_message" />
 
 <nav class="qurbani-tabs" aria-label="Kurban bölümleri">
-    <a class="qurbani-tab @(_section == "records" ? "active" : "")" href="@AppRoutes.AssociationSacrificePath(null)">
+    <a class="qurbani-tab @(_section == "records" ? "active" : "")" aria-current="@(_section == "records" ? "page" : null)" href="@AppRoutes.AssociationSacrificePath(null)">
         <UiIcon Name="receipt_long" />
         <span>Bağışçı Kayıtları</span>
         <span class="qurbani-tab-badge">@_records.Count</span>
     </a>
-    <a class="qurbani-tab @(_section == "groups" ? "active" : "")" href='@AppRoutes.AssociationSacrificePath("groups")'>
+    <a class="qurbani-tab @(_section == "groups" ? "active" : "")" aria-current="@(_section == "groups" ? "page" : null)" href='@AppRoutes.AssociationSacrificePath("groups")'>
         <UiIcon Name="workspaces" />
         <span>Hisse Gruplama</span>
         @if (PendingSharesCount > 0)
@@ -32,7 +32,7 @@
     </a>
     @if (_registryCampaigns is { Count: > 0 })
     {
-        <a class="qurbani-tab @(_section == "field" ? "active" : "")" href='@AppRoutes.AssociationSacrificePath("field")'>
+        <a class="qurbani-tab @(_section == "field" ? "active" : "")" aria-current="@(_section == "field" ? "page" : null)" href='@AppRoutes.AssociationSacrificePath("field")'>
             <UiIcon Name="assignment" />
             <span>Saha Operasyonu</span>
         </a>
@@ -72,22 +72,18 @@ else
         <KpiCard Title="Toplam Tutar" Icon="payments" Value="@UiFormat.MoneyTry(TotalAmountTry)" Subtitle="@(TotalSharesCount > 0 ? $"Ort. {UiFormat.MoneyTry(TotalAmountTry / TotalSharesCount)} / hisse" : "Kayıt bekleniyor")" AccentClass="orange" />
     </div>
 
-    <div class="qurbani-filterbar" role="region" aria-label="Kayıt filtreleri">
-        <div class="qurbani-filter-pills" role="group" aria-label="Durum filtresi">
-            <button type="button" class="qurbani-pill @(_statusFilter == "all" ? "active" : "")" @onclick='() => _statusFilter = "all"'>Tümü <span>@_rows.Count</span></button>
-            <button type="button" class="qurbani-pill @(_statusFilter == "ungrouped" ? "active" : "")" @onclick='() => _statusFilter = "ungrouped"'>Grup Bekleyen <span>@_rows.Count(r => r.PendingShares > 0 && r.Record.SlaughterStatus != SlaughterStatus.SlaughterCompleted)</span></button>
-            <button type="button" class="qurbani-pill @(_statusFilter == "grouped" ? "active" : "")" @onclick='() => _statusFilter = "grouped"'>Gruplanmış <span>@_rows.Count(r => r.Groups.Count > 0)</span></button>
-            <button type="button" class="qurbani-pill @(_statusFilter == "completed" ? "active" : "")" @onclick='() => _statusFilter = "completed"'>Kesim Tamamlandı <span>@_rows.Count(r => r.Record.SlaughterStatus == SlaughterStatus.SlaughterCompleted)</span></button>
-            <button type="button" class="qurbani-pill @(_statusFilter == "media_awaiting" ? "active" : "")" @onclick='() => _statusFilter = "media_awaiting"'>Medya Bekleyen <span>@_rows.Count(r => r.Record.MediaStatus == MediaStatus.Awaiting)</span></button>
-        </div>
-        <div class="qurbani-period-filter">
-            <UiSelect Label="Dönem" Items="@PeriodFilterOptions" @bind-Value="_periodFilter" />
-        </div>
-    </div>
-
-    <UiGrid TItem="QurbaniRow" Schema="@RowSchema" Title="Kurban Kayıtları" Icon="workspaces" Items="@FilteredRows"
-            ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı, sertifika, ülke veya grup ara..."
+    <UiGrid TItem="QurbaniRow" Schema="@RowSchema" Title="Kurban Kayıtları" Icon="receipt_long" Items="@FilteredRows"
+            Class="qurbani-grid qurbani-record-grid" ShowSearch="true" @bind-SearchText="_query"
+            SearchPlaceholder="Bağışçı, sertifika, ülke veya grup ara"
             DefaultColumnFilters="false" EmptyTitle="Kurban kaydı bulunamadı" EmptyText="Seçili filtreleri değiştirin veya yeni bir kurban kaydı ekleyin.">
+        <ToolbarActions>
+            <div class="qurbani-record-filter">
+                <UiSelect Label="Durum" Items="@StatusFilterOptions" @bind-Value="_statusFilter" />
+            </div>
+            <div class="qurbani-record-filter">
+                <UiSelect Label="Dönem" Items="@PeriodFilterOptions" @bind-Value="_periodFilter" />
+            </div>
+        </ToolbarActions>
         <RowTemplate Context="row">
             @{
                 var q = row.Record;
@@ -101,7 +97,7 @@ else
                 <div class="qurbani-cell-sub">@q.Country@if (!string.IsNullOrWhiteSpace(q.Region)) { <text> · @q.Region</text> }</div>
             </td>
             <td>
-                <div class="qurbani-cell-main">@q.Shares hisse</div>
+                <div class="qurbani-cell-main qurbani-share-count">@q.Shares hisse</div>
                 <div class="qurbani-group-tags">
                     @if (row.Groups.Count > 0)
                     {
@@ -280,11 +276,20 @@ else
         [
             new("Bağışçı", x => x.Record.DonorName, x => $"{x.Record.DonorName} · {x.Record.CertificateNo}"),
             new("Kurban & Konum", x => $"{DisplayNames.Of(x.Record.Period)} {x.Record.Country}", x => $"{DisplayNames.Of(x.Record.Period)} · {DisplayNames.Of(x.Record.QurbaniType)} · {x.Record.Country} · {x.Record.Region}"),
-            new("Hisse & Grup", x => x.Record.Shares, x => $"{x.Record.Shares} hisse · {x.GroupText}", Numeric: true),
+            new("Hisse & Grup", x => x.Record.Shares, x => $"{x.Record.Shares} hisse · {x.GroupText}"),
             new("Tutar", x => x.Record.AmountTry, x => UiFormat.MoneyTry(x.Record.AmountTry), Numeric: true),
             new("Durum", x => DisplayNames.Of(x.Record.SlaughterStatus), x => $"{DisplayNames.Of(x.Record.SlaughterStatus)} · Medya: {DisplayNames.Of(x.Record.MediaStatus)}"),
             new("İşlem", null, null, Action: true)
         ]);
+
+    private static readonly UiSelect.SelectItem[] StatusFilterOptions =
+    [
+        new("all", "Tüm Durumlar"),
+        new("ungrouped", "Grup Bekleyen"),
+        new("grouped", "Gruplanmış"),
+        new("completed", "Kesim Tamamlandı"),
+        new("media_awaiting", "Medya Bekleyen")
+    ];
 
     private static readonly UiSelect.SelectItem[] PeriodFilterOptions =
     [

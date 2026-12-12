@@ -1,144 +1,63 @@
 .qurbani-tabs {
     display: flex;
     flex-wrap: wrap;
-    gap: .45rem;
-    padding: .3rem;
-    border: 1px solid var(--ui-border);
-    border-radius: .75rem;
-    background: var(--ui-surface);
-    width: fit-content;
-    max-width: 100%;
+    gap: .25rem 1.2rem;
+    border-bottom: 1px solid var(--ui-border);
 }
 
 .qurbani-tab {
     display: inline-flex;
     align-items: center;
-    gap: .45rem;
-    min-height: 2.35rem;
-    padding: .4rem .85rem;
-    border-radius: .55rem;
+    gap: .5rem;
+    min-height: 2.75rem;
+    padding: .4rem .35rem;
+    margin-bottom: -1px;
+    border-bottom: 3px solid transparent;
     color: var(--ui-text2);
-    font-size: .86rem;
-    font-weight: 550;
-    transition: background .15s, color .15s;
+    font-size: .88rem;
+    font-weight: 600;
 }
 
-.qurbani-tab:hover {
-    background: var(--ui-surface2);
+.qurbani-tab:hover,
+.qurbani-tab:focus-visible {
     color: var(--ui-text);
 }
 
 .qurbani-tab.active {
-    background: var(--ui-primary);
-    color: #fff;
-    font-weight: 600;
+    border-color: var(--ui-primary);
+    color: var(--ui-primary);
 }
 
 .qurbani-tab ::deep .material-symbols-outlined {
-    font-size: 1.1rem;
+    font-size: 1.15rem;
 }
 
 .qurbani-tab-badge {
-    padding: .1rem .45rem;
-    border-radius: 999px;
+    padding: .1rem .4rem;
+    border-radius: .25rem;
     font-size: .72rem;
     font-weight: 650;
     font-variant-numeric: tabular-nums;
     background: var(--ui-surface2);
     color: var(--ui-text2);
-}
-
-.qurbani-tab.active .qurbani-tab-badge {
-    background: rgba(255, 255, 255, .2);
-    color: #fff;
 }
 
 .qurbani-tab-badge.warn {
-    background: #fff3e0;
-    color: #c65100;
+    background: color-mix(in srgb, var(--ui-warn) 12%, var(--ui-surface));
+    color: var(--ui-warn);
 }
 
-html.ui-dark .qurbani-tab-badge.warn {
-    background: #433321;
-    color: #ffc78b;
-}
-
-.qurbani-tab.active .qurbani-tab-badge.warn {
-    background: rgba(255, 255, 255, .24);
-    color: #fff;
-}
-
-.qurbani-filterbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: .65rem;
-    margin-bottom: .9rem;
-}
-
-.qurbani-filter-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .4rem;
-}
-
-.qurbani-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: .4rem;
-    min-height: 2.1rem;
-    padding: .3rem .75rem;
-    border: 1px solid var(--ui-border);
-    border-radius: 999px;
-    background: var(--ui-surface);
-    color: var(--ui-text2);
-    font: inherit;
-    font-size: .8rem;
-    font-weight: 550;
-    cursor: pointer;
-    transition: background .12s, border-color .12s, color .12s;
-}
-
-.qurbani-pill:hover {
-    background: var(--ui-surface2);
-    color: var(--ui-text);
-}
-
-.qurbani-pill.active {
-    border-color: var(--ui-primary);
-    background: var(--ui-primary-light);
-    color: var(--ui-primary);
-    font-weight: 650;
-}
-
-.qurbani-pill span {
-    font-size: .72rem;
-    opacity: .8;
-    font-variant-numeric: tabular-nums;
-}
-
-.qurbani-period-filter {
-    min-width: 11.5rem;
-}
-
-.qurbani-period-filter ::deep .ui-field {
+.qurbani-record-filter ::deep .ui-field {
     margin: 0;
-    display: flex;
-    align-items: center;
-    gap: .45rem;
 }
 
-.qurbani-period-filter ::deep .ui-field label {
-    margin: 0;
+.qurbani-record-filter ::deep .ui-field label {
     font-size: .78rem;
     white-space: nowrap;
 }
 
-.qurbani-period-filter ::deep .ui-field select {
-    min-height: 2.1rem;
-    padding-block: .25rem;
-    font-size: .82rem;
+.qurbani-share-count {
+    font-variant-numeric: tabular-nums;
 }
 
 .qurbani-donor-col {
@@ -171,13 +90,9 @@ html.ui-dark .qurbani-tab-badge.warn {
     padding: .12rem .5rem;
     border-radius: 999px;
     background: var(--ui-primary-light);
-    color: var(--ui-primary-dark);
+    color: var(--ui-primary);
     font-size: .72rem;
     font-weight: 600;
-}
-
-html.ui-dark .qurbani-group-link {
-    color: var(--ui-primary);
 }
 
 .qurbani-group-link:hover {
@@ -336,10 +251,6 @@ html.ui-dark .qurbani-group-link {
         grid-template-columns: 1fr;
     }
     .qurbani-tabs {
-        width: 100%;
-    }
-    .qurbani-tab {
-        flex: 1 1 auto;
-        justify-content: center;
+        column-gap: .75rem;
     }
 }

@@ -969,3 +969,37 @@ html.ui-dark .record-form-dialog .ui-dialog-head{background:#1565c0}
 .ui-grid-context button:hover,
 .ui-grid-context button:focus-visible { background: var(--ui-primary-light); }
 .ui-grid tbody tr:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: -2px; }
+
+/* Kurban çalışma alanındaki liste ve hiyerarşik görünüm aynı tablo yüzeyini kullanır. */
+html .ui-data-grid.qurbani-grid {
+    --grid-line: var(--ui-divider);
+    --grid-header: var(--ui-surface2);
+    --grid-row: var(--ui-surface);
+    --grid-hover: var(--ui-primary-light);
+    --grid-selected: var(--ui-primary-light);
+    --grid-accent: var(--ui-primary);
+    --grid-action: var(--ui-primary);
+    --grid-toolbar: var(--ui-surface);
+    --grid-toolbar-text: var(--ui-text);
+    --grid-toolbar-hover: var(--ui-surface2);
+    margin-block: 0;
+}
+.qurbani-grid .ui-grid-titlebar,
+.qurbani-grid .ui-grid-footer {
+    padding-inline: .85rem;
+}
+.qurbani-grid .ui-grid-title-icon { color: var(--ui-primary); }
+.qurbani-grid .ui-grid-heading h2 { font-size: 1rem; }
+.qurbani-grid .ui-grid-tools {
+    padding: .55rem .85rem .65rem;
+    border-top: 1px solid var(--grid-line);
+}
+.qurbani-grid .ui-grid-tools .ui-grid-filters { margin-inline-start: 0; }
+.qurbani-grid .ui-grid-titlebar .ui-grid-export { border-color: var(--grid-line); }
+.qurbani-grid table.ui-grid th {
+    height: 2.4rem;
+    font-size: .8rem;
+}
+.qurbani-grid table.ui-grid tbody tr:focus-within td { background: var(--grid-hover); }
+.qurbani-grid table.ui-grid tbody tr > td:not(:last-child) { border-inline-end: 1px solid var(--grid-line); }
+.qurbani-record-grid table.ui-grid { min-width: 49rem; }
