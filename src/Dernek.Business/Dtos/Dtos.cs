@@ -37,11 +37,15 @@ public sealed record DuesComplianceSummary(int Total, int Paid, int Overdue, int
     }
 }
 
-public sealed record CashflowSummary(decimal TotalIn, decimal TotalOut, decimal Net);
+public sealed record CashflowSummary(decimal TotalIn, decimal TotalOut, decimal Net)
+{
+    public IReadOnlySet<Guid> ReviewIds { get; init; } = new HashSet<Guid>();
+}
 
 public sealed record TenantDashboard(
     int MemberCount, DuesComplianceSummary Dues, decimal CashInTry, decimal CashOutTry, decimal NetTry,
-    int PendingCashflow, int PendingCashAid, int CriticalStock, decimal QurbaniShares, int ActiveCampaigns);
+    int PendingCashflow, int PendingCashAid, int CriticalStock, decimal QurbaniShares, int ActiveCampaigns,
+    int CashflowReviewCount = 0);
 
 public sealed record PlatformDashboard(
     int TenantCount, int ActiveTenants, int TotalMembers, decimal MonthlyVolumeTry, int AvgCompliancePct, int PendingMovements);

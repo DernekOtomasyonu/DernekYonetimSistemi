@@ -24,6 +24,12 @@
         <KpiCard Title="Aidat Durumu" Icon="" Value="@($"%{_dashboard.Dues.CompliancePct}")" Subtitle="@($"Gecikmiş: {_dashboard.Dues.Overdue} · Bekleyen: {_dashboard.Dues.Pending}")" />
         <KpiCard Title="Nakit Bakiyesi (TL)" Icon="" Value="@UiFormat.MoneyTry(_dashboard.NetTry)" Subtitle="@($"Giriş {UiFormat.MoneyTry(_dashboard.CashInTry)} · Çıkış {UiFormat.MoneyTry(_dashboard.CashOutTry)}")" />
     </div>
+    @if (_dashboard.CashflowReviewCount > 0)
+    {
+        <p role="status">Ödeme belgesi veya TL tutarı doğrulanamayan @_dashboard.CashflowReviewCount hareket bakiyenin dışında tutuldu.
+            <a href="@AppRoutes.AssociationModulePath("dues-cashflow")">Nakit defterinde incele</a>
+        </p>
+    }
 }
 
 @if (_loading)

@@ -1,5 +1,7 @@
 @page "/"
-@inject IAdminService AdminService
+@inject TenantContextInitializer TenantInit
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
 
 <PageTitle>Dernek ve Vakıf Yönetimi | DernekOtomasyonu</PageTitle>
 
@@ -23,7 +25,7 @@
         <div class="kpi-grid">
             <KpiCard Title="Aktif Dernek / Vakıf" Icon="account_balance" Value="@_dashboard.TenantCount.ToString()" Subtitle="@($"{_dashboard.ActiveTenants} aktif lisans")" />
             <KpiCard Title="Sistem Geneli Üye" Icon="group" Value="@_dashboard.TotalMembers.ToString("N0")" Subtitle="@($"Ortalama aidat uyumu %{_dashboard.AvgCompliancePct}")" AccentClass="green" />
-            <KpiCard Title="İşlenen Fon & Bağış Hacmi" Icon="payments" Value="@ErpLogic.FormatMoney(_dashboard.MonthlyVolumeTry, CurrencyCode.TRY)" Subtitle="Tüm bağlı dernekler toplamı" AccentClass="orange" />
+            <KpiCard Title="Aylık Fon Hacmi" Icon="payments" Value="@ErpLogic.FormatMoney(_dashboard.MonthlyVolumeTry, CurrencyCode.TRY)" Subtitle="Bu ayın belgeli ve onaylı girişleri" AccentClass="orange" />
             <KpiCard Title="Onay Bekleyen İşlem" Icon="pending_actions" Value="@_dashboard.PendingMovements.ToString()" Subtitle="Sistem geneli mutabakat" AccentClass="red" />
         </div>
     </div>
@@ -86,7 +88,12 @@
 
     protected override async Task OnInitializedAsync()
     {
-        try { _dashboard = await AdminService.GetDashboardAsync(); }
+        try
+        {
+            if ((await TenantInit.ApplyAsync())?.Role != AppRoles.PlatformAdmin) return;
+            await using var scope = TenantInit.OpenPlatformScope(ScopeFactory);
+            _dashboard = await scope.ServiceProvider.GetRequiredService<IAdminService>().GetDashboardAsync();
+        }
         catch { _dashboard = null; }
     }
 }

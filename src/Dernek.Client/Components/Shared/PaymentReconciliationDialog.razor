@@ -1,5 +1,7 @@
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
+@inject TenantContextInitializer TenantInit
 @inject IFinanceService FinanceService
-@inject ComplianceService Compliance
 
 <RecordFormDialog Visible="@(Entry is not null)" Title="Ödemeyi Onayla" Icon="account_balance" Class="payment-review-dialog"
                   SaveLabel="Onayla" Error="@_error" OnClose="OnClose" OnSave="ConfirmAsync" Loading="@_loading"
@@ -70,6 +72,7 @@
     private string _account = "", _reference = "", _tryAmount = "", _paymentEvidence = "", _error = "";
     private string _sourceCountry = "", _foreignNotice = "", _paymentDate = "";
     private Guid? _previousId;
+    private int _loadVersion;
     private bool _loading, _saving;
     private IEnumerable<UiSelect.SelectItem> PaymentAccountItems =>
         new[] { new UiSelect.SelectItem("", "Hesap seçiniz") }.Concat(_accounts
@@ -89,7 +92,8 @@
     {
         if (_previousId == Entry?.Id) return;
         _previousId = Entry?.Id;
-        if (Entry is null) return;
+        var version = ++_loadVersion;
+        if (Entry is not { } entry) { _loading = false; return; }
 
         _loading = true;
         _accounts = [];
@@ -99,17 +103,25 @@
         _account = _reference = _tryAmount = _paymentEvidence = _sourceCountry = _foreignNotice = _error = "";
         try
         {
-            _accounts = await FinanceService.ListAccountsAsync();
-            _evidence = await Compliance.ListEvidenceAsync();
-            _notices = Entry?.DonationId.HasValue == true
-                ? (await Compliance.ListAsync()).Where(x => x.Kind == ComplianceKind.ForeignAidNotice &&
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            var finance = scope.ServiceProvider.GetRequiredService<IFinanceService>();
+            var compliance = scope.ServiceProvider.GetRequiredService<ComplianceService>();
+            var accounts = await finance.ListAccountsAsync();
+            var evidence = await compliance.ListEvidenceAsync();
+            var notices = entry.DonationId.HasValue
+                ? (await compliance.ListAsync()).Where(x => x.Kind == ComplianceKind.ForeignAidNotice &&
                     x.Status == ComplianceStatus.Completed && x.ReviewOutcome == ReviewOutcome.Verified).ToList()
                 : [];
+            if (version != _loadVersion) return;
+            _accounts = accounts;
+            _evidence = evidence;
+            _notices = notices;
         }
+        catch (Exception) when (version != _loadVersion) { }
         catch (UnauthorizedAccessException) { _error = "Ödeme bilgilerini ve arşiv belgelerini görüntülemek için yetki gerekiyor."; }
         catch (InvalidOperationException ex) { _error = ex.Message; }
         catch (Exception) { _error = "Ödeme bilgileri yüklenemedi."; }
-        finally { _loading = false; }
+        finally { if (version == _loadVersion) _loading = false; }
     }
 
     private async Task ConfirmAsync()

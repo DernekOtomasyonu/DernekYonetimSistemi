@@ -285,10 +285,29 @@ app.MapGet(AppRoutes.AuthLogout, async (HttpContext ctx) =>
 // PlatformAdmin -> kiracı impersonation (claim: imp_tenant_id). Dernek portalinda "Admin'e don" ile cikar.
 app.MapPost("/auth/admin-enter-tenant/{tenantId:guid}", async (HttpContext ctx, Guid tenantId) =>
 {
-    if (!ctx.User.IsInRole(AppRoles.PlatformAdmin)) { ctx.Response.StatusCode = StatusCodes.Status403Forbidden; return; }
-    var auth = ctx.RequestServices.GetRequiredService<IAuthService>();
-    var tenant = (await auth.ListTenantsAsync()).FirstOrDefault(t => t.Id == tenantId);
+    var db = ctx.RequestServices.GetRequiredService<DernekDbContext>();
+    if (!ctx.User.IsInRole(AppRoles.PlatformAdmin) ||
+        !Guid.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ||
+        !await db.Users.AnyAsync(u => u.Id == actor && u.Role == UserRole.PlatformAdmin && u.IsActive, ctx.RequestAborted))
+    {
+        // Genel hata sayfası boş 403 yanıtını /not-found üzerinden 404'e dönüştürmesin.
+        ctx.Response.ContentLength = 0;
+        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return;
+    }
+    var tenant = await db.Tenants.AsNoTracking().SingleOrDefaultAsync(t => t.Id == tenantId && t.Status == TenantStatus.Active, ctx.RequestAborted);
     if (tenant is null) { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return; }
+    var destination = AppRoutes.AssociationHome;
+    if (ctx.Request.Query.TryGetValue("payment", out var requested))
+    {
+        if (!Guid.TryParse(requested, out var payment) || !await db.CashflowEntries.IgnoreQueryFilters().AnyAsync(c =>
+                c.Id == payment && c.TenantId == tenantId && c.Status == MovementStatus.Pending, ctx.RequestAborted))
+        {
+            ctx.Response.Redirect(AppRoutes.AdminMovements);
+            return;
+        }
+        destination = $"{AppRoutes.AssociationModulePath("dues-cashflow")}?payment={payment}";
+    }
 
     var claims = ctx.User.Claims.Where(c => c.Type is not (AppClaims.TenantId or AppClaims.TenantSlug or AppClaims.TenantName or AppClaims.ImpersonatingTenantId)).ToList();
     claims.Add(new Claim(AppClaims.ImpersonatingTenantId, tenant.Id.ToString()));
@@ -296,7 +315,7 @@ app.MapPost("/auth/admin-enter-tenant/{tenantId:guid}", async (HttpContext ctx, 
     claims.Add(new Claim(AppClaims.TenantName, tenant.Name));
     var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme, ClaimTypes.Name, ClaimTypes.Role);
     await ctx.SignInAsync(new ClaimsPrincipal(identity));
-    ctx.Response.Redirect(AppRoutes.AssociationHome);
+    ctx.Response.Redirect(destination);
 }).DisableAntiforgery();
 
 app.MapPost("/auth/exit-impersonation", async (HttpContext ctx) =>

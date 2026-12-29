@@ -31,11 +31,15 @@ public sealed class TenantContextInitializer : IDisposable
     }
 
     // Uzun süren yüklemeleri Blazor devresinin ortak DbContext ömründen ayır.
-    public AsyncServiceScope OpenOperationScope(IServiceScopeFactory factory)
+    public AsyncServiceScope OpenOperationScope(IServiceScopeFactory factory) => OpenScope(factory, platform: false);
+    public AsyncServiceScope OpenPlatformScope(IServiceScopeFactory factory) => OpenScope(factory, platform: true);
+
+    private AsyncServiceScope OpenScope(IServiceScopeFactory factory, bool platform)
     {
         lock (_stateLock)
         {
-            if (_tenant.TenantId == null || _currentUser.UserId == null) throw new UnauthorizedAccessException();
+            if (_currentUser.UserId == null || (platform ? !_tenant.IsPlatformAdmin : _tenant.TenantId == null))
+                throw new UnauthorizedAccessException();
             var scope = factory.CreateAsyncScope();
             scope.ServiceProvider.GetRequiredService<ITenantContext>()
                 .Set(_tenant.TenantId, _tenant.TenantSlug, _tenant.TenantName, _tenant.IsPlatformAdmin);

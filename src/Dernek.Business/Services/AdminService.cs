@@ -15,8 +15,7 @@ public interface IAdminService
     Task<List<GlobalMovementItem>> ListGlobalMovementsAsync(CancellationToken ct = default);
     Task<List<GlobalDonationItem>> ListGlobalDonationsAsync(CancellationToken ct = default);
     Task<List<GlobalDonorItem>> ListGlobalDonorsAsync(CancellationToken ct = default);
-    Task ApproveMovementAsync(Guid cashflowId, CancellationToken ct = default);
-    Task ToggleTenantStatusAsync(Guid tenantId, CancellationToken ct = default);
+    Task SetTenantStatusAsync(Guid tenantId, TenantStatus status, CancellationToken ct = default);
 }
 
 public sealed class AdminService : IAdminService
@@ -27,49 +26,48 @@ public sealed class AdminService : IAdminService
     public AdminService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user)
     { _db = db; _tenant = tenant; _user = user; }
 
+    private IQueryable<CashflowEntry> MonthlyIncome(DateTime today)
+    {
+        var start = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = today.AddDays(1);
+        return FinanceService.DocumentedPayments(_db.CashflowEntries.IgnoreQueryFilters().AsNoTracking(),
+                _db.EvidenceDocuments.IgnoreQueryFilters())
+            .Where(c => c.Direction == FlowDirection.In && c.Date >= start && c.Date < end);
+    }
+
     public async Task<PlatformDashboard> GetDashboardAsync(CancellationToken ct = default)
     {
-        var db = _db;
-        var tenants = await db.Tenants.AsNoTracking().ToListAsync(ct);
-        var memberCount = await db.Members.IgnoreQueryFilters().CountAsync(m => m.MembershipStatus == MembershipStatus.Active, ct);
-        var cashIn = await db.CashflowEntries.IgnoreQueryFilters().Where(c => c.Direction == FlowDirection.In && c.Status == MovementStatus.Approved)
-            .SumAsync(c => c.Currency == CurrencyCode.TRY ? c.Amount : c.Amount / (c.Currency == CurrencyCode.USD ? 0.0285m : c.Currency == CurrencyCode.EUR ? 0.0264m : 0.0226m), ct);
-        var pending = await db.CashflowEntries.IgnoreQueryFilters().CountAsync(c => c.Status == MovementStatus.Pending, ct);
-        var avg = 0;
-        if (tenants.Count > 0)
-        {
-            var pcts = new List<int>();
-            foreach (var t in tenants)
-            {
-                var ms = await db.Members.IgnoreQueryFilters().Where(m => m.TenantId == t.Id && m.MembershipStatus == MembershipStatus.Active).Select(m => m.DuesStatus).ToListAsync(ct);
-                pcts.Add(ms.Count == 0 ? 0 : (int)Math.Round((double)ms.Count(s => s == DuesStatus.Paid) / ms.Count * 100));
-            }
-            avg = (int)Math.Round(pcts.Average());
-        }
-        return new PlatformDashboard(tenants.Count, tenants.Count(t => t.Status == TenantStatus.Active), memberCount, cashIn, avg, pending);
+        var tenants = await ListTenantsAsync(ct);
+        var pending = await _db.CashflowEntries.IgnoreQueryFilters().CountAsync(c => c.Status == MovementStatus.Pending, ct);
+        return new PlatformDashboard(tenants.Count, tenants.Count(t => t.Tenant.Status == TenantStatus.Active),
+            tenants.Sum(t => t.MemberCount), tenants.Sum(t => t.MonthlyVolumeTry),
+            tenants.Count == 0 ? 0 : (int)Math.Round(tenants.Average(t => t.DuesCompliancePct)), pending);
     }
 
     public async Task<List<TenantListItem>> ListTenantsAsync(CancellationToken ct = default)
     {
-        var db = _db;
-        var tenants = await db.Tenants.AsNoTracking().OrderBy(t => t.City).ThenBy(t => t.Name).ToListAsync(ct);
-        var result = new List<TenantListItem>();
-        foreach (var t in tenants)
+        await PermissionPolicy.RequirePlatformAsync(_db, _tenant, _user, ct);
+        var tenants = await _db.Tenants.AsNoTracking().OrderBy(t => t.City).ThenBy(t => t.Name).ToListAsync(ct);
+        var members = await _db.Members.IgnoreQueryFilters().Where(m => m.MembershipStatus == MembershipStatus.Active)
+            .GroupBy(m => m.TenantId).Select(g => new { Id = g.Key, Total = g.Count(), Paid = g.Count(m => m.DuesStatus == DuesStatus.Paid) })
+            .ToDictionaryAsync(m => m.Id, ct);
+        var branches = await _db.Branches.IgnoreQueryFilters().GroupBy(b => b.TenantId)
+            .Select(g => new { Id = g.Key, Total = g.Count() }).ToDictionaryAsync(b => b.Id, b => b.Total, ct);
+        var income = await MonthlyIncome(DateTime.UtcNow.Date).GroupBy(c => c.TenantId)
+            .Select(g => new { Id = g.Key, Total = g.Sum(c => c.ConfirmedAmountTry!.Value) })
+            .ToDictionaryAsync(c => c.Id, c => c.Total, ct);
+        return tenants.Select(t =>
         {
-            var members = await db.Members.IgnoreQueryFilters().Where(m => m.TenantId == t.Id && m.MembershipStatus == MembershipStatus.Active).Select(m => m.DuesStatus).ToListAsync(ct);
-            var branchCount = await db.Branches.IgnoreQueryFilters().CountAsync(b => b.TenantId == t.Id, ct);
-            var volume = await db.CashflowEntries.IgnoreQueryFilters().Where(c => c.TenantId == t.Id && c.Direction == FlowDirection.In)
-                .SumAsync(c => c.Amount, ct);
-            var pct = members.Count == 0 ? 0 : (int)Math.Round((double)members.Count(s => s == DuesStatus.Paid) / members.Count * 100);
-            result.Add(new TenantListItem(t, members.Count, branchCount, volume, pct));
-        }
-        return result;
+            var stats = members.GetValueOrDefault(t.Id);
+            var pct = stats == null ? 0 : (int)Math.Round(100d * stats.Paid / stats.Total);
+            return new TenantListItem(t, stats?.Total ?? 0, branches.GetValueOrDefault(t.Id), income.GetValueOrDefault(t.Id), pct);
+        }).ToList();
     }
 
     public async Task<List<GlobalMovementItem>> ListGlobalMovementsAsync(CancellationToken ct = default)
     {
         var db = _db;
-        RequirePlatformAdmin();
+        await PermissionPolicy.RequirePlatformAsync(_db, _tenant, _user, ct);
         var rows = await db.CashflowEntries.IgnoreQueryFilters().AsNoTracking().OrderByDescending(c => c.Date).ThenByDescending(c => c.CreatedAtUtc).ToListAsync(ct);
         var names = await db.Tenants.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name, ct);
         var linked = (await db.Donations.IgnoreQueryFilters().AsNoTracking().ToListAsync(ct)).ToDictionary(d => (d.TenantId, d.Id));
@@ -79,7 +77,7 @@ public sealed class AdminService : IAdminService
 
     public async Task<List<GlobalDonationItem>> ListGlobalDonationsAsync(CancellationToken ct = default)
     {
-        RequirePlatformAdmin();
+        await PermissionPolicy.RequirePlatformAsync(_db, _tenant, _user, ct);
         var names = await _db.Tenants.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name, ct);
         var donations = await _db.Donations.IgnoreQueryFilters().AsNoTracking()
             .OrderByDescending(d => d.Date).ThenByDescending(d => d.CreatedAtUtc).ToListAsync(ct);
@@ -88,7 +86,7 @@ public sealed class AdminService : IAdminService
 
     public async Task<List<GlobalDonorItem>> ListGlobalDonorsAsync(CancellationToken ct = default)
     {
-        RequirePlatformAdmin();
+        await PermissionPolicy.RequirePlatformAsync(_db, _tenant, _user, ct);
         var names = await _db.Tenants.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Name, ct);
         var donors = await _db.Donors.IgnoreQueryFilters().AsNoTracking().ToListAsync(ct);
         var donations = await _db.Donations.IgnoreQueryFilters().AsNoTracking().ToListAsync(ct);
@@ -125,28 +123,22 @@ public sealed class AdminService : IAdminService
         }).OrderBy(d => d.Name).ThenBy(d => d.TenantName).ToList();
     }
 
-    private void RequirePlatformAdmin()
-    {
-        if (!_tenant.IsPlatformAdmin)
-            throw new UnauthorizedAccessException("Bu liste yalnızca platform yöneticisine açıktır.");
-    }
-
-    public async Task ApproveMovementAsync(Guid cashflowId, CancellationToken ct = default)
-    {
-        RequirePlatformAdmin();
-        await Task.CompletedTask;
-        throw new InvalidOperationException("Ödeme belgesi ve finans hesabı ile mutabakat için ilgili derneğin finans ekranını kullanınız.");
-    }
-
-    public async Task ToggleTenantStatusAsync(Guid tenantId, CancellationToken ct = default)
-    {
-        var db = _db;
-        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct);
-        if (tenant is null) return;
-        tenant.Status = tenant.Status == TenantStatus.Active ? TenantStatus.UnderReview : TenantStatus.Active;
-        AuditHelper.Append(db, _tenant, _user, $"{tenant.Code} dernek durumu güncellendi", "Platform Admin", "Süper Admin");
-        await db.SaveChangesAsync(ct);
-    }
+    public Task SetTenantStatusAsync(Guid tenantId, TenantStatus status, CancellationToken ct = default) =>
+        CommandTransaction.RunAsync(_db, tenantId, async () =>
+        {
+            await PermissionPolicy.RequirePlatformAsync(_db, _tenant, _user, ct);
+            if (!Enum.IsDefined(status)) throw new InvalidOperationException("Dernek durumu geçersiz.");
+            var targets = _db.Tenants.Where(t => t.Id == tenantId);
+            var code = await targets.Select(t => t.Code).SingleOrDefaultAsync(ct)
+                ?? throw new InvalidOperationException("Dernek bulunamadı.");
+            if (await targets.Where(t => t.Status != status).ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, status)
+                .SetProperty(t => t.UpdatedAtUtc, DateTime.UtcNow), ct) == 1)
+            {
+                AuditHelper.Append(_db, _tenant, _user, $"{code} dernek durumu {status} olarak güncellendi", "Platform Admin");
+                await _db.SaveChangesAsync(ct);
+            }
+            return tenantId;
+        }, ct);
 }
 
 public interface IAutomationService
@@ -167,12 +159,14 @@ public sealed class AutomationService : IAutomationService
 
     public async Task<List<AutomationRule>> ListAsync(CancellationToken ct = default)
     {
+        await PermissionPolicy.RequirePlatformAsync(_db, _tenant, _user, ct);
         var db = _db;
         return await db.AutomationRules.AsNoTracking().OrderBy(a => a.Code).ToListAsync(ct);
     }
 
     public async Task ToggleAsync(Guid id, CancellationToken ct = default)
     {
+        await PermissionPolicy.RequirePlatformAsync(_db, _tenant, _user, ct);
         var db = _db;
         var rule = await db.AutomationRules.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (rule is null) return;
@@ -183,6 +177,7 @@ public sealed class AutomationService : IAutomationService
 
     public async Task RunAsync(Guid id, CancellationToken ct = default)
     {
+        await PermissionPolicy.RequirePlatformAsync(_db, _tenant, _user, ct);
         var db = _db;
         var rule = await db.AutomationRules.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (rule is null || !rule.Enabled) return;
@@ -201,6 +196,7 @@ public sealed class AutomationService : IAutomationService
 
     public async Task<List<AuditLogEntry>> RecentAuditAsync(int take = 20, CancellationToken ct = default)
     {
+        await PermissionPolicy.RequirePlatformAsync(_db, _tenant, _user, ct);
         var db = _db;
         return await db.AuditLogs.AsNoTracking().OrderByDescending(a => a.CreatedAtUtc).Take(take).ToListAsync(ct);
     }

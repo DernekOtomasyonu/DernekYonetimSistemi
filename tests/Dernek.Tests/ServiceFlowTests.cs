@@ -219,6 +219,98 @@ public class ServiceFlowTests : IDisposable
         await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>access.ListAuditAsync());
     }
 
+    private async Task SetPlatformAdminAsync(DernekDbContext db)
+    {
+        _tenant.Set(null, null, null, isPlatformAdmin: true);
+        var admin = new AppUser { Code = "PLATFORM", Role = UserRole.PlatformAdmin, Email = "platform@test.invalid" };
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+        _user.Set("Platform", null, admin.Id);
+    }
+
+    [Fact]
+    public async Task PlatformViewsAndStatusRequireActivePlatformActor()
+    {
+        using var db = Create();
+        var admin = new AdminService(db, _tenant, _user);
+        var automation = new AutomationService(db, _tenant, _user);
+        await SetRecorderAsync(db);
+        _tenant.Set(null, null, null, isPlatformAdmin: true);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => admin.GetDashboardAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => admin.ListTenantsAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => admin.SetTenantStatusAsync(_t1.Id, TenantStatus.UnderReview));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => automation.RecentAuditAsync());
+        await SetPlatformAdminAsync(db);
+        await admin.SetTenantStatusAsync(_t1.Id, TenantStatus.UnderReview);
+        await admin.SetTenantStatusAsync(_t1.Id, TenantStatus.UnderReview);
+        Assert.Single(await automation.RecentAuditAsync());
+        Assert.Equal(0, (await admin.GetDashboardAsync()).ActiveTenants);
+        await admin.SetTenantStatusAsync(_t1.Id, TenantStatus.Active);
+        Assert.Equal(1, (await admin.GetDashboardAsync()).ActiveTenants);
+        await db.Users.Where(x => x.Id == _user.UserId).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => admin.ListGlobalMovementsAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => admin.ListGlobalDonorsAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => admin.ListGlobalDonationsAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => admin.SetTenantStatusAsync(_t1.Id, TenantStatus.UnderReview));
+    }
+
+    [Fact]
+    public async Task MonthlyPlatformTotalIncludesOnlyDocumentedIncomeInConfirmedTry()
+    {
+        using var db = Create();
+        await SetPlatformAdminAsync(db);
+        var proof = new EvidenceDocument { Code = "PROOF", TenantId = _t1.Id };
+        var today = DateTime.UtcNow.Date;
+        var first = new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        CashflowEntry Entry(string code, decimal amount, decimal? confirmed) => new()
+        {
+            TenantId = _t1.Id, Code = code, Amount = amount, Currency = CurrencyCode.USD, Date = today,
+            PaymentEvidenceDocumentId = proof.Id, ConfirmedAmountTry = confirmed, Status = MovementStatus.Approved
+        };
+        var prior = Entry("OLD", 8, 240); prior.Date = first.AddDays(-1);
+        var pending = Entry("PENDING", 4, null); pending.Status = MovementStatus.Pending;
+        var expense = Entry("EXPENSE", 3, 90); expense.Direction = FlowDirection.Out;
+        var missing = Entry("NO-PROOF", 5, 150); missing.PaymentEvidenceDocumentId = Guid.NewGuid();
+        db.AddRange(proof, prior, pending, expense, missing, Entry("NO-TRY", 10, null), Entry("CURRENT", 2, 61.75m));
+        await db.SaveChangesAsync();
+        var admin = new AdminService(db, _tenant, _user);
+        var dashboard = await admin.GetDashboardAsync();
+        Assert.Equal(61.75m, dashboard.MonthlyVolumeTry);
+        Assert.Equal(1, dashboard.PendingMovements);
+        Assert.Equal(61.75m, Assert.Single(await admin.ListTenantsAsync()).MonthlyVolumeTry);
+    }
+
+    [Fact]
+    public async Task TenantCashReportsUseDocumentedAmountsAndFlagUnverifiedRows()
+    {
+        using var db = Create();
+        await SetRecorderAsync(db);
+        var proof = new EvidenceDocument { Code = "DOC", TenantId = _t1.Id };
+        CashflowEntry Entry(string code, CurrencyCode currency, decimal amount, decimal? confirmed) => new()
+        {
+            TenantId = _t1.Id, Code = code, Currency = currency, Amount = amount, Date = DateTime.UtcNow.Date,
+            PaymentEvidenceDocumentId = proof.Id, ConfirmedAmountTry = confirmed, Status = MovementStatus.Approved
+        };
+        var missing = Entry("MISSING", CurrencyCode.USD, 8, null);
+        var wrong = Entry("WRONG", CurrencyCode.TRY, 10, 120);
+        var unknown = Entry("NO-DOC", CurrencyCode.USD, 7, 220);
+        unknown.PaymentEvidenceDocumentId = Guid.NewGuid();
+        var expense = Entry("OUT", CurrencyCode.TRY, 10, 10);
+        expense.Direction = FlowDirection.Out;
+        db.AddRange(proof, missing, wrong, unknown, expense, Entry("USD", CurrencyCode.USD, 2, 61.75m));
+        await db.SaveChangesAsync();
+        var finance = new FinanceService(db, _tenant, _user);
+        var summary = await finance.CashflowSummaryAsync(CurrencyCode.TRY);
+        Assert.True(summary.ReviewIds.SetEquals([missing.Id, wrong.Id, unknown.Id]));
+        Assert.Equal(51.75m, summary.Net);
+        var dashboard = await finance.GetDashboardAsync();
+        Assert.Equal(summary.Net, dashboard.NetTry);
+        Assert.Equal(3, dashboard.CashflowReviewCount);
+        var usd = await finance.CashflowSummaryAsync(CurrencyCode.USD);
+        Assert.Equal(2m, usd.Net);
+        Assert.True(usd.ReviewIds.SetEquals([missing.Id, unknown.Id]));
+    }
+
     private async Task SetRecorderAsync(DernekDbContext db)
     {
         var actor = new AppUser { TenantId = _t1.Id, Code = "RECORDER", Role = UserRole.TenantAdmin, Email = "recorder@test.invalid" };
@@ -801,7 +893,7 @@ public class ServiceFlowTests : IDisposable
         Assert.Equal(0m, (await db.Donors.FindAsync(otherDonor.Id))!.TotalDonatedTry);
         Assert.Equal(1000m, (await db.ProjectEvents.FindAsync(project.Id))!.SpentTry);
         Assert.Equal(10000m, (await db.Campaigns.FindAsync(campaign.Id))!.RaisedTry);
-        _tenant.Set(null, null, null, isPlatformAdmin: true);
+        await SetPlatformAdminAsync(db);
         var global = await new AdminService(db, _tenant, _user).ListGlobalDonorsAsync();
         Assert.Equal(2, global.Count(i => i.Name == donor.Name));
         Assert.Single(global.Single(i => i.RegisteredDonor?.Id == donor.Id).Donations);
@@ -961,7 +1053,7 @@ public class ServiceFlowTests : IDisposable
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => admin.ListGlobalDonorsAsync());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => admin.ListGlobalDonationsAsync());
 
-        _tenant.Set(null, null, null, isPlatformAdmin: true);
+        await SetPlatformAdminAsync(db);
         var donors = await admin.ListGlobalDonorsAsync();
         Assert.Equal(3, donors.Count);
         Assert.Equal(100, Assert.Single(donors, d => d.TenantId == _t1.Id).RecordedDonationTotalTry);

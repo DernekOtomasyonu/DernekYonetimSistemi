@@ -1,4 +1,5 @@
-@inject IAdminService AdminService
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
 @inject TenantContextInitializer TenantInit
 
 <PageHeader Eyebrow="Platform Admin" Title="Tüm Bağış Hareketleri" Subtitle="Dernek ayrımı olmadan bağış işlemleri, makbuzlar, ödeme kanalları ve mutabakat durumları." />
@@ -33,7 +34,11 @@
     protected override async Task OnInitializedAsync()
     {
         await TenantInit.ApplyAsync();
-        try { _donations = await AdminService.ListGlobalDonationsAsync(); }
+        try
+        {
+            await using var scope = TenantInit.OpenPlatformScope(ScopeFactory);
+            _donations = await scope.ServiceProvider.GetRequiredService<IAdminService>().ListGlobalDonationsAsync();
+        }
         catch (Exception ex) { _error = ex.Message; }
     }
 }

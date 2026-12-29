@@ -1,5 +1,5 @@
-@inject IAdminService AdminService
-@inject IAutomationService AutomationService
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
 @inject TenantContextInitializer TenantInit
 
 <PortalShell WorkspaceTitle="Platform Süper Yönetici" RoleLabel="Platform Admin" UserName="@_user?.Name" NavItems="@NavItems.ToArray()">
@@ -17,7 +17,7 @@
         <div class="kpi-grid">
             <KpiCard Title="Kayıtlı Dernek / Vakıf" Icon="account_balance" Value="@_dashboard.TenantCount.ToString()" Subtitle="@($"{_dashboard.ActiveTenants} aktif lisans")" />
             <KpiCard Title="Sistem Geneli Üye" Icon="group" Value="@_dashboard.TotalMembers.ToString("N0")" Subtitle="@($"Ortalama aidat uyumu %{_dashboard.AvgCompliancePct}")" AccentClass="green" />
-            <KpiCard Title="Aylık Toplam Fon Hacmi" Icon="payments" Value="@UiFormat.MoneyTry(_dashboard.MonthlyVolumeTry)" Subtitle="Tüm bağlı dernekler toplamı" AccentClass="orange" />
+            <KpiCard Title="Aylık Toplam Fon Hacmi" Icon="payments" Value="@UiFormat.MoneyTry(_dashboard.MonthlyVolumeTry)" Subtitle="Bu ayın belgeli ve onaylı girişleri" AccentClass="orange" />
             <KpiCard Title="Onay Bekleyen İşlem" Icon="pending_actions" Value="@_dashboard.PendingMovements.ToString()" Subtitle="Sistem geneli mutabakat" AccentClass="red" />
         </div>
         <div class="form-row dashboard-columns">
@@ -32,7 +32,7 @@
                         </div>
                         <StatusBadge Text="@DisplayNames.Of(t.Tenant.Status)" />
                         <form method="post" action="/auth/admin-enter-tenant/@t.Tenant.Id" data-enhance="false" style="display:inline">
-                            <UiButton Type="submit" Variant="Tonal" Small="true" Icon="arrow_forward">Panele Geç</UiButton>
+                            <UiButton Type="submit" Disabled="@(t.Tenant.Status != TenantStatus.Active)" Variant="Tonal" Small="true" Icon="arrow_forward">Panele Geç</UiButton>
                         </form>
                     </div>
                 }
@@ -46,7 +46,7 @@
                             <div style="font-weight:500">@m.Entry.Description</div>
                             <div class="small muted">@m.TenantName · @UiFormat.Date(m.Entry.Date)</div>
                         </div>
-                        <b>@UiFormat.MoneyTry(m.Entry.Amount)</b>
+                        <b>@UiFormat.Money(m.Entry.Amount, m.Entry.Currency)</b>
                     </div>
                 }
             </UiCard>
@@ -68,7 +68,7 @@
                 <td style="text-align:right">
                     <UiButton Variant="Text" Small="true" OnClick="() => _inspected = t">İncele</UiButton>
                     <form method="post" action="/auth/admin-enter-tenant/@t.Tenant.Id" data-enhance="false" style="display:inline">
-                        <UiButton Type="submit" Variant="Tonal" Small="true">Panele Geç</UiButton>
+                        <UiButton Type="submit" Disabled="@(t.Tenant.Status != TenantStatus.Active)" Variant="Tonal" Small="true">Panele Geç</UiButton>
                     </form>
                 </td>
             </RowTemplate>
@@ -87,10 +87,10 @@
                 </UiCard>
                 <div class="mt">
                     <form method="post" action="/auth/admin-enter-tenant/@_inspected.Tenant.Id" data-enhance="false">
-                        <UiButton Type="submit" Variant="Primary" Block="true" Icon="dashboard">Bu Derneğin ERP Paneline Geç</UiButton>
+                        <UiButton Type="submit" Disabled="@(_inspected.Tenant.Status != TenantStatus.Active)" Variant="Primary" Block="true" Icon="dashboard">Bu Derneğin ERP Paneline Geç</UiButton>
                     </form>
                     <div class="mt">
-                        <UiButton Variant="Outlined" Block="true" OnClick="ToggleStatusAsync">@(_inspected.Tenant.Status == TenantStatus.Active ? "İnceleme Moduna Al" : "Lisansı Aktifleştir")</UiButton>
+                        <UiButton Variant="Outlined" Block="true" Disabled="@_changingStatus" OnClick="ToggleStatusAsync">@(_inspected.Tenant.Status == TenantStatus.Active ? "İnceleme Moduna Al" : "Lisansı Aktifleştir")</UiButton>
                     </div>
                 </div>
             }
@@ -128,11 +128,13 @@
                 <td class="num">@(m.Entry.Direction == FlowDirection.In ? "+" : "-")@UiFormat.Money(m.Entry.Amount, m.Entry.Currency)</td>
                 <td><StatusBadge Text="@DisplayNames.Of(m.Entry.Status)" /></td>
                 <td style="text-align:right">
-                    @if (m.Entry.Status == MovementStatus.Pending)
+                    @if (m.Entry.Status == MovementStatus.Pending && _tenants.Any(t => t.Tenant.Id == m.Entry.TenantId && t.Tenant.Status == TenantStatus.Active))
                     {
-                        <UiButton Variant="Tonal" Small="true" Icon="check" OnClick="() => ApproveAsync(m.Entry.Id)">Onayla</UiButton>
+                        <form method="post" action="@($"/auth/admin-enter-tenant/{m.Entry.TenantId}?payment={m.Entry.Id}")" data-enhance="false">
+                            <UiButton Type="submit" Variant="Tonal" Small="true" Icon="account_balance">Finansta İncele</UiButton>
+                        </form>
                     }
-                    else { <span class="muted small">Kayıtlı</span> }
+                    else { <span class="muted small">@(m.Entry.Status == MovementStatus.Pending ? "Dernek etkin değil" : "Kayıtlı")</span> }
                 </td>
             </RowTemplate>
         </UiGrid>
@@ -196,20 +198,43 @@
         try
         {
             if (Module is "donors" or "donations" or "banks" or "addresses") return;
+            await using var scope = TenantInit.OpenPlatformScope(ScopeFactory);
             if (Module == "audit")
             {
-                _audit = await AutomationService.RecentAuditAsync(20);
+                _audit = await scope.ServiceProvider.GetRequiredService<IAutomationService>().RecentAuditAsync(20);
                 return;
             }
-            _dashboard = await AdminService.GetDashboardAsync();
-            _tenants = await AdminService.ListTenantsAsync();
-            _movements = await AdminService.ListGlobalMovementsAsync();
+            var admin = scope.ServiceProvider.GetRequiredService<IAdminService>();
+            if (Module == "overview") _dashboard = await admin.GetDashboardAsync();
+            if (Module is "overview" or "associations" or "movements") _tenants = await admin.ListTenantsAsync();
+            if (Module is "overview" or "movements") _movements = await admin.ListGlobalMovementsAsync();
             if (_inspected is not null)
                 _inspected = _tenants.FirstOrDefault(t => t.Tenant.Id == _inspected.Tenant.Id) ?? _inspected;
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (Exception)
+        {
+            _dashboard = null;
+            _inspected = null;
+            _tenants = []; _movements = []; _audit = [];
+            _error = "Platform kayıtları yüklenemedi. Oturumu ve yetkinizi kontrol edin.";
+        }
     }
 
-    private async Task ApproveAsync(Guid id) { try { await AdminService.ApproveMovementAsync(id); _message = "Hareket onaylandı."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
-    private async Task ToggleStatusAsync() { if (_inspected is null) return; await AdminService.ToggleTenantStatusAsync(_inspected.Tenant.Id); _message = "Dernek durumu güncellendi."; await ReloadAsync(); }
+    private bool _changingStatus;
+    private async Task ToggleStatusAsync()
+    {
+        if (_changingStatus || _inspected is not { } selected) return;
+        _changingStatus = true;
+        _message = _error = "";
+        try
+        {
+            var next = selected.Tenant.Status == TenantStatus.Active ? TenantStatus.UnderReview : TenantStatus.Active;
+            await using var scope = TenantInit.OpenPlatformScope(ScopeFactory);
+            await scope.ServiceProvider.GetRequiredService<IAdminService>().SetTenantStatusAsync(selected.Tenant.Id, next);
+            _message = "Dernek durumu güncellendi.";
+            await ReloadAsync();
+        }
+        catch (Exception) { _error = "Dernek durumu güncellenemedi. Listeyi yenileyin."; }
+        finally { _changingStatus = false; }
+    }
 }

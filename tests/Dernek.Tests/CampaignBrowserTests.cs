@@ -16,6 +16,42 @@ public sealed class LocalPortalCollection { }
 public sealed class CampaignBrowserTests
 {
     [LocalBrowserFact]
+    public async Task PlatformReviewOpensTheSelectedPendingMovementWithoutApprovingIt()
+    {
+        var url = new Uri(Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_URL")!);
+        Assert.True(url.IsLoopback && url.Scheme == "http");
+        var connection = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_DB");
+        await using var db = new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseNpgsql(connection!).Options, new TenantContext());
+        Assert.StartsWith("dernek_codex_test_", db.Database.GetDbConnection().Database, StringComparison.OrdinalIgnoreCase);
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_EXECUTABLE") });
+        await using var context = await browser.NewContextAsync(new() { Locale = "tr-TR", ViewportSize = new() { Width = 390, Height = 844 } });
+        var page = await context.NewPageAsync();
+        var denied = await context.APIRequest.PostAsync(new Uri(url, $"/auth/admin-enter-tenant/{Guid.NewGuid()}").AbsoluteUri, new() { MaxRedirects = 0 });
+        Assert.Equal(403, denied.Status);
+        await page.GotoAsync(new Uri(url, "/admin/login").AbsoluteUri);
+        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.WaitForURLAsync("**/admin");
+        await page.GotoAsync(new Uri(url, "/admin/movements").AbsoluteUri);
+        var form = page.Locator("form[action*='?payment=']").First;
+        var target = new Uri(url, await form.GetAttributeAsync("action"));
+        Assert.Equal(url.Authority, target.Authority);
+        var tenantId = Guid.Parse(target.Segments.Last());
+        var paymentId = Guid.Parse(target.Query["?payment=".Length..]);
+        var stale = await context.APIRequest.PostAsync(new Uri(url, $"{target.AbsolutePath}?payment={Guid.Empty}").AbsoluteUri, new() { MaxRedirects = 0 });
+        Assert.Equal(302, stale.Status);
+        Assert.Equal("/admin/movements", stale.Headers["location"]);
+        await form.GetByRole(AriaRole.Button, new() { Name = "Finansta İncele" }).ClickAsync();
+        await page.WaitForURLAsync($"**/association/modules/dues-cashflow?payment={paymentId}");
+        var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Ödemeyi Onayla" });
+        await Assertions.Expect(dialog.GetByLabel("Ödeme hesabı")).ToBeVisibleAsync();
+        var movement = await db.CashflowEntries.IgnoreQueryFilters().AsNoTracking()
+            .SingleAsync(c => c.Id == paymentId && c.TenantId == tenantId);
+        await Assertions.Expect(dialog.GetByText(movement.Code, new() { Exact = true })).ToBeVisibleAsync();
+        Assert.Equal(MovementStatus.Pending, movement.Status);
+    }
+
+    [LocalBrowserFact]
     public async Task CrowdfundingPermitAndDocumentedCloseOnMobile()
     {
         var url = new Uri(Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_URL")!);

@@ -72,16 +72,33 @@ public sealed class FinanceService : IFinanceService
         await _db.SaveChangesAsync(ct); await tx.CommitAsync(ct);
     }
 
+    internal static IQueryable<CashflowEntry> DocumentedPayments(IQueryable<CashflowEntry> rows, IQueryable<EvidenceDocument> evidence) =>
+        rows.Where(c => c.Status == MovementStatus.Approved && c.Amount > 0 && c.ConfirmedAmountTry > 0 &&
+            (c.Currency != CurrencyCode.TRY || c.Amount == c.ConfirmedAmountTry) && c.PaymentEvidenceDocumentId != null &&
+            evidence.Any(e => e.TenantId == c.TenantId && e.Id == c.PaymentEvidenceDocumentId));
+
     public async Task<CashflowSummary> CashflowSummaryAsync(CurrencyCode target, CancellationToken ct = default)
     {
-        var entries = await ListCashflowAsync(ct);
-        decimal tin = 0, tout = 0;
-        foreach (var e in entries.Where(e => e.Status == MovementStatus.Approved))
+        var (tenantId, _) = await FinanceActorAsync(ct);
+        return await SummarizeAsync(tenantId, target, ct);
+    }
+
+    private async Task<CashflowSummary> SummarizeAsync(Guid tenantId, CurrencyCode target, CancellationToken ct)
+    {
+        var rows = _db.CashflowEntries.AsNoTracking().Where(c => c.TenantId == tenantId);
+        var verified = DocumentedPayments(rows, _db.EvidenceDocuments.Where(e => e.TenantId == tenantId)).Select(c => c.Id);
+        // TL için belgeli karşılığı, döviz için yalnız aynı para birimindeki asıl tutarı göster.
+        var entries = await rows.Where(c => c.Status == MovementStatus.Approved &&
+                (target == CurrencyCode.TRY || c.Currency == target))
+            .Select(c => new { c.Id, c.Direction, Valid = verified.Contains(c.Id),
+                Value = target == CurrencyCode.TRY ? c.ConfirmedAmountTry : c.Amount }).ToListAsync(ct);
+        decimal Total(FlowDirection direction) => entries.Where(e => e.Valid && e.Direction == direction).Sum(e => e.Value ?? 0);
+        var income = Total(FlowDirection.In);
+        var spending = Total(FlowDirection.Out);
+        return new CashflowSummary(income, spending, income - spending)
         {
-            var v = target == CurrencyCode.TRY && e.ConfirmedAmountTry.HasValue ? e.ConfirmedAmountTry.Value : ErpLogic.ConvertCurrency(e.Amount, e.Currency, target);
-            if (e.Direction == FlowDirection.In) tin += v; else tout += v;
-        }
-        return new CashflowSummary(tin, tout, tin - tout);
+            ReviewIds = entries.Where(e => !e.Valid).Select(e => e.Id).ToHashSet()
+        };
     }
 
     public async Task<List<Donation>> ListDonationsAsync(CancellationToken ct = default, Guid? donorId = null)
@@ -794,12 +811,7 @@ public sealed class FinanceService : IFinanceService
         var (tenantId, _) = await PermissionPolicy.FinanceScopeAsync(db, _tenant, _user, ct);
         var members = await db.Members.AsNoTracking().Where(m => m.TenantId == tenantId && m.MembershipStatus == MembershipStatus.Active).Select(m => new { m.DuesStatus, m.VotingEligible }).ToListAsync(ct);
         var dues = DuesComplianceSummary.From(members.Select(m => (m.DuesStatus, m.VotingEligible)));
-        var cash = await db.CashflowEntries.AsNoTracking().Where(c => c.TenantId == tenantId)
-            .Select(c => new { c.Status, c.Direction, c.ConfirmedAmountTry, c.Amount, c.Currency }).ToListAsync(ct);
-        decimal Total(FlowDirection direction) => cash.Where(c => c.Status == MovementStatus.Approved && c.Direction == direction)
-            .Sum(c => c.ConfirmedAmountTry ?? ErpLogic.ConvertCurrency(c.Amount, c.Currency, CurrencyCode.TRY));
-        var income = Total(FlowDirection.In);
-        var spending = Total(FlowDirection.Out);
+        var cash = await SummarizeAsync(tenantId, CurrencyCode.TRY, ct);
 
         // Sahaya bağlanan eski belgenin hisseleri siparişte bir kez sayılır.
         var invalidRecords = QurbaniIssue.InvalidIds(db, tenantId);
@@ -811,13 +823,12 @@ public sealed class FinanceService : IFinanceService
             .SumAsync(l => (long)l.Quantity, ct);
         return new TenantDashboard(
             members.Count, dues,
-            income,
-            spending,
-            income - spending,
-            cash.Count(c => c.Status == MovementStatus.Pending),
+            cash.TotalIn, cash.TotalOut, cash.Net,
+            await db.CashflowEntries.CountAsync(c => c.TenantId == tenantId && c.Status == MovementStatus.Pending, ct),
             await db.CashAids.AsNoTracking().CountAsync(a => a.TenantId == tenantId && a.Status == CashAidStatus.PendingApproval, ct),
             await db.InKindInventory.AsNoTracking().CountAsync(i => i.TenantId == tenantId && i.Status == InventoryStatus.CriticalStock, ct),
             direct + ordered,
-            await db.Campaigns.AsNoTracking().CountAsync(c => c.TenantId == tenantId && c.Status == CampaignStatus.Live && c.ClosedAtUtc == null, ct));
+            await db.Campaigns.AsNoTracking().CountAsync(c => c.TenantId == tenantId && c.Status == CampaignStatus.Live && c.ClosedAtUtc == null, ct),
+            cash.ReviewIds.Count);
     }
 }

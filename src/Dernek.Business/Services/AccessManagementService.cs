@@ -9,6 +9,13 @@ namespace Dernek.Business.Services;
 
 internal static class PermissionPolicy
 {
+    internal static async Task RequirePlatformAsync(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user, CancellationToken ct)
+    {
+        if (!tenant.IsPlatformAdmin || user.UserId is not Guid actor ||
+            !await db.Users.AsNoTracking().AnyAsync(u => u.Id == actor && u.Role == UserRole.PlatformAdmin && u.IsActive, ct))
+            throw new UnauthorizedAccessException("Etkin platform yöneticisi oturumu gereklidir.");
+    }
+
     internal static IQueryable<Member> MemberAccount(DernekDbContext db, Guid tenant, Guid actor) =>
         from u in db.Users.AsNoTracking()
         join m in db.Members.AsNoTracking() on new { u.TenantId, Id = u.MemberId }

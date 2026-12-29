@@ -1,3 +1,5 @@
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
 @inject IFinanceService FinanceService
 @inject NavigationManager Nav
 @inject TenantContextInitializer TenantInit
@@ -9,11 +11,17 @@
 <UiAlert Text="@_message" />
 @if (_summary is not null)
 {
+    <p class="muted small">@(Currency == CurrencyCode.TRY ? "Toplamlar belgeli TL karşılıklarını içerir." : $"Toplamlar yalnızca {Currency} cinsinden belgeli hareketleri içerir.")</p>
     <div class="kpi-grid">
         <KpiCard Title="Toplam Giriş" Icon="arrow_downward" Value="@UiFormat.Money(_summary.TotalIn, Currency)" AccentClass="green" />
         <KpiCard Title="Toplam Çıkış" Icon="arrow_upward" Value="@UiFormat.Money(_summary.TotalOut, Currency)" AccentClass="red" />
         <KpiCard Title="Net Bakiye" Icon="account_balance_wallet" Value="@UiFormat.Money(_summary.Net, Currency)" AccentClass="orange" />
     </div>
+    @if (_summary.ReviewIds.Count > 0)
+    {
+        <p role="status">@_summary.ReviewIds.Count hareketin ödeme belgesi veya tutarı doğrulanamadı. Bu hareketler toplamların dışında tutuldu.</p>
+        <UiSwitch Label="Yalnız inceleme gerekenleri göster" @bind-Value="_reviewOnly" />
+    }
 }
 <UiGrid TItem="CashflowEntry" Schema="GridSchemas.Cashflow" Title="Nakit Defteri" Icon="account_balance_wallet" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Açıklama veya şube ara...">
     <RowTemplate Context="c">
@@ -22,7 +30,9 @@
         <td>@DisplayNames.Of(c.Category)</td>
         <td>@c.Branch</td>
         <td class="num" style="color:@(c.Direction == FlowDirection.In ? "var(--ui-ok)" : "var(--ui-error)")">@(c.Direction == FlowDirection.In ? "+" : "-")@UiFormat.Money(c.Amount, c.Currency)</td>
-        <td><StatusBadge Text="@DisplayNames.Of(c.Status)" /></td>
+        <td><StatusBadge Text="@DisplayNames.Of(c.Status)" />
+            @if (_summary?.ReviewIds.Contains(c.Id) == true) { <div class="small">Belge veya tutar incelenmeli</div> }
+        </td>
         <td style="text-align:right">@if (c.DonationId is { } linked && _donations.ContainsKey(linked)) { <UiButton Variant="Text" Small="true" Icon="receipt_long" OnClick="() => _receipt = _donations[linked]">İşlem</UiButton> } @if (c.Status == MovementStatus.Pending) { <UiButton Variant="Tonal" Small="true" Icon="check" OnClick="() => OpenApprovalAsync(c)">Onayla</UiButton> }</td>
     </RowTemplate>
 </UiGrid>
@@ -103,28 +113,56 @@
     private Dictionary<Guid, Donation> _donations = [];
     private Donation? _receipt;
     private CashflowSummary? _summary;
+    private CurrencyCode? _reportCurrency;
+    private bool _reviewOnly;
+    private int _loadVersion;
     private string _query = "", _error = "", _message = "";
 
-    private IEnumerable<CashflowEntry> Filtered => _entries.Where(e => ErpLogic.ContainsTr(e.Description, _query) || ErpLogic.ContainsTr(e.Branch, _query) || ErpLogic.ContainsTr(e.Code, _query));
+    private IEnumerable<CashflowEntry> Filtered => _entries.Where(e => (!_reviewOnly || _summary?.ReviewIds.Contains(e.Id) == true) &&
+        (ErpLogic.ContainsTr(e.Description, _query) || ErpLogic.ContainsTr(e.Branch, _query) || ErpLogic.ContainsTr(e.Code, _query)));
+
+    protected override Task OnParametersSetAsync() => _reportCurrency != Currency ? ReloadAsync() : Task.CompletedTask;
 
     protected override async Task OnInitializedAsync()
     {
         await TenantInit.ApplyAsync();
         await ReloadAsync();
+        if (_error.Length > 0) return;
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(Nav.Uri).Query);
         if (query.TryGetValue("payment", out var value) && Guid.TryParse(value.ToString(), out var paymentId))
         {
-            var pending = _entries.SingleOrDefault(x => x.Id == paymentId && x.Status == MovementStatus.Pending && x.Category == CashflowCategory.DuesIncome);
+            var pending = _entries.SingleOrDefault(x => x.Id == paymentId && x.Status == MovementStatus.Pending);
             if (pending is not null) await OpenApprovalAsync(pending);
-            else _error = "Bekleyen aidat kaydı bulunamadı veya ödeme zaten onaylandı.";
+            else _error = "Bekleyen hareket bulunamadı veya ödeme zaten onaylandı.";
         }
     }
 
     private async Task ReloadAsync()
     {
+        var version = ++_loadVersion;
+        var currency = Currency;
+        if (_reportCurrency != currency) { _summary = null; _reviewOnly = false; }
+        _reportCurrency = currency;
         _error = "";
-        try { _entries = await FinanceService.ListCashflowAsync(); _donations = (await FinanceService.ListDonationsAsync()).ToDictionary(d => d.Id); _summary = await FinanceService.CashflowSummaryAsync(Currency); }
-        catch (Exception ex) { _error = ex.Message; }
+        try
+        {
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            var finance = scope.ServiceProvider.GetRequiredService<IFinanceService>();
+            var entries = await finance.ListCashflowAsync();
+            var donations = (await finance.ListDonationsAsync()).ToDictionary(d => d.Id);
+            var summary = await finance.CashflowSummaryAsync(currency);
+            if (version != _loadVersion) return;
+            _entries = entries;
+            _donations = donations;
+            _summary = summary;
+            if (summary.ReviewIds.Count == 0) _reviewOnly = false;
+        }
+        catch (Exception)
+        {
+            if (version != _loadVersion) return;
+            _entries = []; _donations = []; _summary = null;
+            _error = "Nakit defteri yüklenemedi. Oturumu ve finans yetkinizi kontrol edin.";
+        }
     }
 
 }

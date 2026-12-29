@@ -1,8 +1,9 @@
 @using Microsoft.Extensions.Logging
+@using Microsoft.Extensions.DependencyInjection
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
 @inject TenantContextInitializer TenantInit
-@inject AccessManagementService AccessManagement
+@inject IServiceScopeFactory ScopeFactory
 @inject Microsoft.Extensions.Logging.ILogger<DernekPortal> Logger
 @inject global::Dernek.Data.Tenancy.ITenantContext TenantContext
 
@@ -216,7 +217,8 @@
         try
         {
             _user = await TenantInit.ApplyAsync();
-            _accessProfile = await AccessManagement.MyProfileAsync();
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            _accessProfile = await scope.ServiceProvider.GetRequiredService<AccessManagementService>().MyProfileAsync();
         }
         catch (Exception ex)
         {
