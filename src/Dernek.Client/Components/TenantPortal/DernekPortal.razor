@@ -12,6 +12,7 @@
         @if (_user?.IsImpersonating == true)
         {
             <form method="post" action="/auth/exit-impersonation" data-enhance="false" style="display:inline">
+                <AntiforgeryToken />
                 <UiButton Type="submit" Variant="Outlined" Small="true" Icon="admin_panel_settings">Admin Paneline Dön</UiButton>
             </form>
         }

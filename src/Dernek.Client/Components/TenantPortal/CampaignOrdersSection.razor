@@ -26,7 +26,7 @@ else
         <RowTemplate Context="row">
             <td>@row.Code</td><td>@row.DonorName</td><td>@row.Campaign</td><td class="num">@Money(row.TotalAmount,row.Currency)</td>
             <td class="num">@Money(row.Confirmed,row.Currency)</td><td class="num">@Money(row.Pending,row.Currency)</td>
-            <td>@Status(row)</td><td><UiButton Variant="Text" Small="true" OnClick="()=>OpenDetailAsync(row.Id)">@L("Detaylar","Details")</UiButton></td>
+            <td>@Status(row)</td><td><UiButton Variant="Text" Small="true" Disabled="@_busy" OnClick="()=>OpenDetailAsync(row.Id)">@L("Detaylar","Details")</UiButton></td>
         </RowTemplate>
     </UiGrid>
 }
@@ -272,13 +272,14 @@ else
     private async Task ShowSavedOrderAsync(Guid id, string message)
     {
         _message = message;
+        // Liste yenilenirken ödeme düğmesinin ilk tıklamasını kaybetmemek için detayı en son aç.
+        _detail = null;
         StateHasChanged();
         try
         {
-            _detail = await Orders.GetAsync(id);
-            StateHasChanged();
             await ReloadAsync();
             await Changed.InvokeAsync();
+            _detail = await Orders.GetAsync(id);
         }
         catch (Exception)
         {
@@ -286,7 +287,19 @@ else
             _error = L("İşlem kaydedildi. Güncel kayıtlar yüklenemedi, listeyi yenileyin.", "Saved. Refresh the list to see the latest records.");
         }
     }
-    private async Task OpenDetailAsync(Guid id){try{_error="";_detail=await Orders.GetAsync(id);_detailTab="lines";}catch(Exception){_error=L("Detaylar yüklenemedi.","Could not load details.");}}
+    private async Task OpenDetailAsync(Guid id)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            _error = "";
+            _detail = await Orders.GetAsync(id);
+            _detailTab = "lines";
+        }
+        catch (Exception) { _error = L("Detaylar yüklenemedi.", "Could not load details."); }
+        finally { _busy = false; }
+    }
     private async Task RefreshDetailAsync(){if(_detail is {} current){await ReloadAsync();_detail=await Orders.GetAsync(current.Order.Id);}}
     private void CloseDetail(){if(!_busy)_detail=null;}
     private async Task OpenAction(string action){if(_busy)return;try{_error="";_command=Guid.NewGuid();_reason=_amount=_refundPayment=_evidence="";_channel=nameof(DonationChannel.BankTransfer);if(action=="refund")_files=await Compliance.ListEvidenceAsync();_action=action;}catch(Exception){_error=L("Belge seçenekleri yüklenemedi.","Could not load evidence.");}}

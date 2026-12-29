@@ -94,8 +94,9 @@ public class ErpLogicTests
     [Fact]
     public void PasswordHasher_RoundTrip()
     {
-        var hash = PasswordHasher.Hash("DernekOtomasyonu2026!");
-        Assert.True(PasswordHasher.Verify("DernekOtomasyonu2026!", hash));
+        var value = Guid.NewGuid().ToString("N");
+        var hash = PasswordHasher.Hash(value);
+        Assert.True(PasswordHasher.Verify(value, hash));
         Assert.False(PasswordHasher.Verify("yanlis", hash));
     }
 

@@ -118,7 +118,8 @@ public sealed partial class TelegramService
         }
         else
         {
-            await CallAsync(token, "deleteWebhook", new { drop_pending_updates = false }, ct);
+            var result = await CallAsync(token, "deleteWebhook", new { drop_pending_updates = false }, ct);
+            if (result.ValueKind != JsonValueKind.True) throw new InvalidOperationException("Telegram bağlantının kaldırıldığını doğrulamadı.");
             settings.WebhookSecretHash = null; settings.FieldNotificationsSinceUtc = null;
         }
         AuditHelper.Append(db, tenant, user, "Telegram saha bağlantısı güncellendi", "Telegram");

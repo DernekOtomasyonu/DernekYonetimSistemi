@@ -45,7 +45,7 @@ public sealed class OrderBrowserTests
         var page=await context.NewPageAsync();
         await page.GotoAsync(new Uri(url,"/association/login").AbsoluteUri);
         await Assertions.Expect(page.GetByText("Demo hesabı",new(){Exact=true})).ToBeVisibleAsync();
-        await page.Locator("form:has(input[name=email]) input[name=password]").PressAsync("Enter");
+        await page.Locator("form.login-form .login-example").ClickAsync();
         await page.WaitForURLAsync("**/association");
         await page.GotoAsync(new Uri(url,"/association/modules/donations").AbsoluteUri);
         var ordersTab = page.GetByRole(AriaRole.Button,new(){Name="Kampanya Siparişleri",Exact=true});
@@ -113,7 +113,7 @@ public sealed class OrderBrowserTests
         var page=await context.NewPageAsync();
         await page.GotoAsync(new Uri(url,"/association/login").AbsoluteUri);
         await Assertions.Expect(page.GetByText("Demo hesabı",new(){Exact=true})).ToBeVisibleAsync();
-        await page.Locator("form:has(input[name=email]) input[name=password]").PressAsync("Enter");await page.WaitForURLAsync("**/association");
+        await page.Locator("form.login-form .login-example").ClickAsync();await page.WaitForURLAsync("**/association");
         await page.GotoAsync(new Uri(url,"/association/modules/donations").AbsoluteUri);
         var ordersTab = page.GetByRole(AriaRole.Button,new(){Name="Kampanya Siparişleri",Exact=true});
         await Assertions.Expect(ordersTab).ToBeEnabledAsync();
@@ -126,15 +126,20 @@ public sealed class OrderBrowserTests
         var row=page.GetByRole(AriaRole.Row).Filter(new(){HasText=donor.Name});
         await row.GetByRole(AriaRole.Button,new(){Name="Detaylar",Exact=true}).PressAsync("Enter");
         await page.GetByRole(AriaRole.Button,new(){Name="Vekâlet",Exact=true}).PressAsync("Enter");
-        await page.GetByRole(AriaRole.Button,new(){Name="Birim Kimliklerini Hazırla",Exact=true}).PressAsync("Enter");
+        var prepare = page.GetByRole(AriaRole.Button, new() { Name="Birim Kimliklerini Hazırla", Exact=true });
+        // Yeni siparişin birimleri otomatik oluşur. Hazırlama yalnız eski eksik kayıtlar içindir.
+        Assert.Equal(2, await db.CampaignShares.AsNoTracking().CountAsync(x => x.TenantId == id && x.OrderId == order));
         var reserve = page.GetByRole(AriaRole.Button, new() { Name="Rezervasyon Oluştur", Exact=true });
         await Assertions.Expect(reserve).ToBeEnabledAsync();
+        await Assertions.Expect(prepare).ToBeDisabledAsync();
         await reserve.PressAsync("Enter");
         await page.GetByLabel("Süre (dakika)").FillAsync("30");
         await page.GetByRole(AriaRole.Button,new(){Name="Kaydet",Exact=true}).PressAsync("Enter");
         await Assertions.Expect(page.GetByText("Etkin",new(){Exact=true}).First).ToBeVisibleAsync();
 
-        await page.GetByRole(AriaRole.Button,new(){Name="Yeni Vekâlet Kaydı",Exact=true}).PressAsync("Enter");
+        var authorizationButton = page.GetByRole(AriaRole.Button, new() { Name="Yeni Vekâlet Kaydı", Exact=true });
+        await Assertions.Expect(authorizationButton).ToBeEnabledAsync();
+        await authorizationButton.PressAsync("Enter");
         await page.GetByRole(AriaRole.Button,new(){Name="İlk 5.000 boş birimi seç",Exact=true}).PressAsync("Enter");
         await page.GetByLabel("Belge veren kayıt referansı").FillAsync("Synthetic record");
         await page.GetByLabel("Kısa belge kapsamı").FillAsync("Document coverage test");
@@ -168,7 +173,7 @@ public sealed class OrderBrowserTests
         var page=await context.NewPageAsync();
         await page.GotoAsync(new Uri(url,"/association/login").AbsoluteUri);
         await Assertions.Expect(page.GetByText("Demo hesabı",new(){Exact=true})).ToBeVisibleAsync();
-        await page.Locator("form.login-form button[type=submit]").ClickAsync();await page.WaitForURLAsync("**/association");
+        await page.Locator("form.login-form .login-example").ClickAsync();await page.WaitForURLAsync("**/association");
         await page.GotoAsync(new Uri(url,"/association/modules/campaigns-funding").AbsoluteUri);
         await page.GetByLabel("Dil / Language").SelectOptionAsync("en");
         await page.GetByRole(AriaRole.Button,new(){Name="Administrative rules",Exact=true}).ClickAsync();

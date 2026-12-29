@@ -133,17 +133,26 @@ public sealed class FieldStaffService(DernekDbContext db, CampaignAnimalService 
     }
 
     internal IQueryable<FieldStaffGrant> ActiveMemberships(Guid tenantId, long telegramId) =>
+        Memberships(tenantId, telegramId, allowUpcoming: false);
+
+    // Davet görev başlamadan doğrulanabilir. Görev, medya ve bildirimler dönem açılana kadar kapalı kalır.
+    private IQueryable<FieldStaffGrant> Memberships(Guid tenantId, long telegramId, bool allowUpcoming) =>
         db.Set<FieldStaffGrant>().Where(g => g.TenantId == tenantId && g.ExpectedTelegramId == telegramId && g.RevokedAtUtc == null
+            && db.Tenants.Any(t => t.Id == tenantId && t.Status == TenantStatus.Active)
             && db.Set<OperationFieldTeam>().Any(t => t.TenantId == tenantId && t.Id == g.FieldTeamId &&
+                t.SiteId == g.SiteId && t.OperationId == g.OperationId &&
                 db.HrStaff.Any(h => h.TenantId == tenantId && h.Id == g.StaffId && h.TeamId == t.OrganizationTeamId && h.Status == HrStatus.Active))
             && db.OperationSites.Any(s => s.TenantId == tenantId && s.Id == g.SiteId && s.Active)
-            && db.CampaignOperations.Any(o => o.TenantId == tenantId && o.Id == g.OperationId && o.Status == CampaignOperationStatus.Active));
+            && db.CampaignOperations.Any(o => o.TenantId == tenantId && o.Id == g.OperationId && o.Status == CampaignOperationStatus.Active &&
+                (allowUpcoming || o.StartUtc <= DateTime.UtcNow) && o.EndUtc > DateTime.UtcNow &&
+                (o.SeasonId == null || o.Season!.Status == CampaignSeasonStatus.Active &&
+                    (allowUpcoming || o.Season.StartUtc <= DateTime.UtcNow) && o.Season.EndUtc > DateTime.UtcNow)));
 
     public async Task ClaimAsync(Guid tenantId, long signedTelegramId, FieldClaim input, CancellationToken ct = default, string locale = "tr")
     {
         if (input.Code?.Length != 48) throw new UnauthorizedAccessException();
         var hash = Hash(input.Code);
-        var row = await ActiveMemberships(tenantId, signedTelegramId).SingleOrDefaultAsync(x => x.InviteHash == hash, ct) ?? throw new UnauthorizedAccessException();
+        var row = await Memberships(tenantId, signedTelegramId, allowUpcoming: true).SingleOrDefaultAsync(x => x.InviteHash == hash, ct) ?? throw new UnauthorizedAccessException();
         if (row.VerifiedAtUtc.HasValue || row.ExpiresAtUtc <= DateTime.UtcNow) throw new UnauthorizedAccessException();
         row.Locale = locale == "en" ? "en" : "tr";
         row.VerifiedAtUtc = DateTime.UtcNow; row.ProtectedInvite = null; row.Revision = Guid.NewGuid();

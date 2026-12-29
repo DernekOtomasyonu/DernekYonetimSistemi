@@ -1,5 +1,7 @@
 using Dernek.Business.Services;
 using Dernek.Common.Enums;
+using Dernek.Common.Constants;
+using System.Security.Claims;
 using Dernek.Common.Security;
 using Dernek.Data.Persistence;
 using Dernek.Data.Tenancy;
@@ -90,6 +92,26 @@ public class TenantIsolationTests : IDisposable
         Assert.Null(await auth.LoginTenantAsync(_t1.Id, "admin@dernekotomasyonu.org", "yanlis", UserRole.TenantAdmin));
         Assert.NotNull(await auth.LoginPlatformAdminAsync("super@dernekotomasyonu.org", "sifre2"));
         Assert.Null(await auth.LoginPlatformAdminAsync("admin@dernekotomasyonu.org", "sifre1"));
+    }
+
+    [Fact]
+    public async Task SessionRequiresCurrentRoleAndActiveOrganization()
+    {
+        using var db = CreateContext(new TenantContext());
+        var auth = new AuthService(db);
+        var admin = await db.Users.SingleAsync(u => u.Role == UserRole.TenantAdmin);
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, admin.Id.ToString()),
+            new Claim(ClaimTypes.Role, UserRole.TenantAdmin.ToString()),
+            new Claim(AppClaims.TenantId, _t1.Id.ToString())], "portal"));
+        Assert.True(await auth.SessionActiveAsync(principal));
+        await db.Tenants.Where(t => t.Id == _t1.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, TenantStatus.UnderReview));
+        Assert.False(await auth.SessionActiveAsync(principal));
+        Assert.DoesNotContain(await auth.ListTenantsAsync(), t => t.Id == _t1.Id);
+        await db.Tenants.Where(t => t.Id == _t1.Id).ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, TenantStatus.Active));
+        await db.Users.Where(u => u.Id == admin.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.IsActive, false));
+        Assert.False(await auth.SessionActiveAsync(principal));
+        Assert.Null(await auth.LocalExampleAsync(UserRole.PlatformAdmin));
     }
 
     public void Dispose() => _connection.Dispose();

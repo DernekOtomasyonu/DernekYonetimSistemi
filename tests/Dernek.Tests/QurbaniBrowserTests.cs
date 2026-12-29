@@ -55,7 +55,7 @@ public sealed class QurbaniBrowserTests
     {
         var page = await NewPageAsync(browser, url, errors, mobile);
         await page.GotoAsync(path);
-        await page.Locator("form.login-form .login-submit").ClickAsync();
+        await page.Locator("form.login-form .login-example").ClickAsync();
         await page.WaitForURLAsync(new Uri(url, home).AbsoluteUri);
         return page;
     }

@@ -14,7 +14,7 @@ public sealed partial class TelegramService(DernekDbContext db, ITenantContext t
 {
     public const int MaxVideoBytes = 50 * 1024 * 1024;
     private readonly IDataProtector _protector = protection.CreateProtector("Dernek.Telegram.BotToken.v1");
-    private static readonly HttpClient TelegramHttp = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private static readonly HttpClient TelegramHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(15) };
     public sealed record SettingsView(bool HasToken, string Username, string MiniAppUrl, string MenuText, bool Enabled, DateTime? VerifiedAtUtc, DateTime? MenuConfiguredAtUtc);
     public sealed record VideoInfo(Guid Id, Guid CrmContactId, string SenderName,string? SenderUsername,string FileName,long Size,string Description,TelegramVideoStatus Status,DateTime CreatedAtUtc);
     public sealed record TelegramIdentity(long Id,string Name,string? Username,string Locale="tr");
@@ -66,8 +66,11 @@ public sealed partial class TelegramService(DernekDbContext db, ITenantContext t
     private async Task SaveCoreAsync(Guid id,string token,string appUrl,string menuText,bool enabled,CancellationToken ct)
     {
         var s=await db.TelegramSettings.SingleOrDefaultAsync(x=>x.TenantId==id,ct);
+        if (s != null) await db.Entry(s).ReloadAsync(ct);
         var slug=await db.Tenants.Where(x=>x.Id==id).Select(x=>x.Slug).SingleAsync(ct);
         appUrl=appUrl.Trim();menuText=menuText.Trim();
+        if (s?.FieldNotificationsSinceUtc != null && (!enabled || s.MiniAppUrl.TrimEnd('/') != appUrl.TrimEnd('/')))
+            throw new InvalidOperationException("Botu kapatmadan veya adresi değiştirmeden önce saha bağlantısını kapatın.");
         if(appUrl.Length>500||menuText.Length is <1 or >64)throw new InvalidOperationException("Mini App adresini ve menü metnini kontrol ediniz.");
         if(appUrl.Length>0&&(!Uri.TryCreate(appUrl,UriKind.Absolute,out var uri)||uri.Scheme!="https"||uri.AbsolutePath.TrimEnd('/')!=$"/telegram/{slug}"||!string.IsNullOrEmpty(uri.Query)||!string.IsNullOrEmpty(uri.Fragment)||!string.IsNullOrEmpty(uri.UserInfo)))
             throw new InvalidOperationException($"Mini App için https://alanadınız/telegram/{slug} biçiminde adres giriniz.");
@@ -84,7 +87,9 @@ public sealed partial class TelegramService(DernekDbContext db, ITenantContext t
             var result=await CallAsync(token,"getMe",null,ct);
             var botId=result.GetProperty("id").GetInt64();
             var username=result.GetProperty("username").GetString()??"";
-            if(await db.TelegramSettings.AnyAsync(x=>x.BotId==botId&&x.TenantId!=id,ct))throw new InvalidOperationException("Bu bot başka bir derneğe bağlı.");
+            if (s?.FieldNotificationsSinceUtc != null && s.BotId != botId)
+                throw new InvalidOperationException("Botu değiştirmeden önce mevcut saha bağlantısını kapatın.");
+            if(await db.TelegramSettings.IgnoreQueryFilters().AnyAsync(x=>x.BotId==botId&&x.TenantId!=id,ct))throw new InvalidOperationException("Bu bot başka bir derneğe bağlı.");
             if(s==null){s=new TelegramSettings{TenantId=id,Code=$"TG-{Guid.NewGuid():N}"};db.TelegramSettings.Add(s);}
             if (s.BotId != botId) { s.WebhookSecretHash = null; s.FieldNotificationsSinceUtc = null; }
             s.ProtectedBotToken=_protector.Protect(token);s.BotId=botId;s.BotUsername=username;s.VerifiedAtUtc=DateTime.UtcNow;s.MenuConfiguredAtUtc=null;
@@ -98,7 +103,8 @@ public sealed partial class TelegramService(DernekDbContext db, ITenantContext t
         var s=await db.TelegramSettings.SingleAsync(x=>x.TenantId==id,ct);
         if(!s.Enabled||string.IsNullOrEmpty(s.MiniAppUrl))throw new InvalidOperationException("Etkin bot ve HTTPS Mini App adresi gereklidir.");
         var token=_protector.Unprotect(s.ProtectedBotToken);
-        await CallAsync(token,"setChatMenuButton",new{menu_button=new{type="web_app",text=s.MenuText,web_app=new{url=s.MiniAppUrl}}},ct);
+        var accepted = await CallAsync(token,"setChatMenuButton",new{menu_button=new{type="web_app",text=s.MenuText,web_app=new{url=s.MiniAppUrl}}},ct);
+        if (accepted.ValueKind != JsonValueKind.True) throw new InvalidOperationException("Telegram menü değişikliğini onaylamadı.");
         s.MenuConfiguredAtUtc=DateTime.UtcNow;
         AuditHelper.Append(db,tenant,user,"Telegram Mini App menüsü doğrulandı","Telegram");await db.SaveChangesAsync(ct);
     }

@@ -181,7 +181,7 @@
     private bool _enabled, _busy;
 
     private bool Disabled => _busy || !RendererInfo.IsInteractive;
-    private bool HasSavedAddress => _settings is { HasToken: true, MiniAppUrl.Length: > 0 };
+    private bool HasSavedAddress => _settings is { HasToken: true, Enabled: true, MiniAppUrl.Length: > 0 };
     private bool SettingsChanged => _settings is { } settings &&
         (_token.Length > 0 || _url.Trim() != settings.MiniAppUrl || _menu.Trim() != settings.MenuText || _enabled != settings.Enabled);
 

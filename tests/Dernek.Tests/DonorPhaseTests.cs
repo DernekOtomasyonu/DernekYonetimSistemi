@@ -170,6 +170,17 @@ public sealed class DonorPhaseTests
         var prepared = Assert.Single((await relationships.ListAsync(donor.Id)).Access);
         var delivery = new DonorInvitationDelivery(db, relationships, new ConfigurationBuilder().Build());
         await Assert.ThrowsAsync<InvalidOperationException>(() => delivery.QueueAsync(donor.Id, request, prepared.Revision));
+        var key = $"DonorDelivery:{organization.Id}:Email:";
+        foreach (var invalid in new[] { ("Port", "0"), ("Port", "test"), ("Username", "sender") })
+        {
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [key + "From"] = "test@example.invalid", [key + "Host"] = "smtp.example.invalid",
+                [key + invalid.Item1] = invalid.Item2
+            }).Build();
+            var incomplete = new DonorInvitationDelivery(db, relationships, configuration);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => incomplete.QueueAsync(donor.Id, request, prepared.Revision));
+        }
         Assert.False(await db.OperationEvents.AnyAsync(x => x.Kind == OperationEventKind.DonorInvitationQueued));
         var activity = new DonorActivityService(db);
         var anonymous = new ClaimsPrincipal(new ClaimsIdentity());

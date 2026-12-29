@@ -4,7 +4,7 @@
 
 <PageTitle>Platform Admin Girişi | DernekOtomasyonu</PageTitle>
 
-<LoginForm Role="UserRole.PlatformAdmin" Error="@Error" DemoEmail="superadmin@dernekotomasyonu.org.tr" />
+<LoginForm Role="UserRole.PlatformAdmin" Error="@Error" />
 
 @code {
     private string Error => Nav.Uri.Contains("error=1") ? "E-posta veya şifre hatalı. Tekrar deneyin." : "";

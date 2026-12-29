@@ -77,7 +77,8 @@ Mevcut veriler: seeder demo verileri ve eski MKB/kurban kayıtları içeriyor; g
 | Yöntem | Rota | Davranış |
 |---|---|---|
 | POST | /auth/admin-login, /auth/association-login, /auth/member-login | HTML form, cookie, redirect |
-| GET | /auth/logout | Oturum kapatma (mevcut yöntem) |
+| POST | /auth/logout | Doğrulanmış form ile oturumu kapatma |
+| GET | /health/ready | Temel veritabanı ve yönetici erişimi |
 | POST | /auth/admin-enter-tenant/{tenantId}, /auth/exit-impersonation | Platform claim değişimi |
 | GET | /telegram/{slug} | Etkin tenant botuna ait Mini App HTML |
 | POST | /telegram/{slug}/upload | Signed initData + ham video gövdesi (MP4/WebM), CRM kayıt |
@@ -85,7 +86,7 @@ Mevcut veriler: seeder demo verileri ve eski MKB/kurban kayıtları içeriyor; g
 | GET | /association/team/photos/{staffId} | Yönetici, tenant claim, private fotoğraf |
 | Framework | Blazor routing/static/SignalR circuit | UI ve interactive transport; özel operation API değil |
 
-Genel versioned REST, OpenAPI sözleşmesi, field mobile API, webhooks veya JWT/token oturum mekanizmasına dair kaynakta ayrı uygulama tespit edilmedi. API.md planlanan endpoint'leri mevcut uçlardan ayrı listeler. Login POST ve impersonation gibi bazı eski uçlar antiforgery kapalı; yeni cookie kullanan yazma uçlarında CSRF koruması gerekir. Rate limit mevcut /telegram upload için IP bazlıdır.
+İlk envanterden sonra eklenen kampanya, saha ve bağışçı uçları [API sözleşmesinde](API.md) belgelenir. Portal giriş, çıkış ve dernek geçişi formlarında CSRF doğrulaması uygulanır. Portal girişi ve Telegram yükleme isteklerinde IP tabanlı istek sınırları vardır.
 
 ## 7. Dosya ve medya
 
@@ -207,3 +208,14 @@ Bu çalışma mevcut modüllerdeki bağlantıları ve doğrulamaları kapsar. Ba
 | Platform rolü ve aktiflik bazı işlemlerde yalnızca oturuma dayanıyordu. Hızlı sayfa geçişlerinde sorguların kullandığı bağlantı kapanabiliyordu. | Ortak platform sorgularında kullanıcı, rol ve etkinlik veritabanında doğrulanır. Genel istatistikler sadece platform yöneticilerine gösterilir. Dernek durumu açık hedefle değiştirilir. Aynı durum tekrar istenirse yeni denetim kaydı yazılmaz. Portal ve ödeme verilerinin yüklenmesinde bağımsız servis kapsamları kullanılır. |
 
 **Kurumun teyit edeceği tercihler.** Aylık fon hacmi takvim ayı içindeki brüt girişleri gösterir. İadeler çıkış olarak net bakiyeyi etkiler. Tarihsel kur uydurulmaması için TL dışındaki nakit özetleri seçilen para birimiyle sınırlıdır. Bu ayrım dövizli defter kontrolünde dikkate alınmalıdır. Belgesiz eski hareketlerin gerçek durumunu yetkili finans ekibinin incelemesi gerekir. Geçmiş kayıtlara toplu onay veya veri düzeltmesi uygulanmadı.
+
+### Üretim öncesi ek kontroller · 29 Aralık 2026
+
+| Risk | Alınan önlem ve uygulama sınırı |
+| --- | --- |
+| Bir geliştirme hesabının canlıya taşınması veya kapatılan hesabın çerezle yeniden işlem yapması | Örnek hesaba yalnız yerel geliştirme girişinden erişilir. Geliştirme dışında tanınan örnek kayıtlarla başlatma engellenir. Mevcut gerçek hesaplara ve eski örnek veriye otomatik değişiklik uygulanmaz. Yetki iptali sonraki HTTP isteğinde denetlenir. |
+| İlk ödeme tıklamasının kaybolması | Sipariş kaydından sonra liste ve üst ekran yenilenmeden ödeme düğmesi açılmaz. Ödeme belgesi bağımsız mutabakat bekler. Siparişin kaydedilmesi tahsilat oluşturmaz. |
+| Yanlış alıcıya bildirim veya gerçekte kurulmamış bir bağlantının etkin görünmesi | Davet kuyruğu, gönderim öncesinde güncel iletişim bilgisi, izin, dernek durumu ve kayıt sürümünü tekrar denetler. Telegram botu veya adresi değiştirilmeden önce etkin saha bağlantısı kapatılır. Menü ve bağlantı kaldırma için sağlayıcı onayı gerekir. |
+| Ağ kesintisi nedeniyle çift kayıt ya da yetkisiz cihazda görev verisinin kalması | Tekrar edilen komut ve parçalar sunucuda denetlenir. Geçici ağ kesintisinde bekleyen gönderiler saklanır. Görev listesi erişiminin kapanmasıyla cihazdaki ilgili kayıtlar silinebildiği için operasyon veya sezon bitmeden önce bekleyen işler kontrol edilmelidir. |
+
+Yerel prova sentetik kayıtlar, tarayıcıdaki ağ kesintisi ve yerel HTTPS kullanır. Kurumun gerçek yetki dağılımı, eski mali kayıt incelemesi, sahadaki telefonlar ve dış teslimler için ayrı pilot kanıtı gerekir. Ödeme kanalı seçimi veya banka kaydının sisteme girilmesi banka tarafından çevrimiçi para çekildiğini göstermez.

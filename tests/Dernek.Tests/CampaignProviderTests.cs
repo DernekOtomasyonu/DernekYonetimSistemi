@@ -554,15 +554,23 @@ public sealed class CampaignProviderTests(Xunit.Abstractions.ITestOutputHelper o
         var media = new FieldMediaService(db, staff, registry, scope, actor);
         byte[] part = [0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0];
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(part));
+        await using var peerDb = new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>()
+            .UseNpgsql(Environment.GetEnvironmentVariable("DERNEK_TEST_POSTGRESQL")!).Options, scope);
+        var peerRegistry = new CampaignAnimalService(peerDb, scope, actor);
+        var peerStaff = new FieldStaffService(peerDb, peerRegistry, scope, actor, new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
+        var peer = new FieldMediaService(peerDb, peerStaff, peerRegistry, scope, actor);
         foreach (var target in new[] { assigned, waterTask })
         {
             var upload = new FieldMediaInput(Guid.NewGuid(), target.Id, "video/mp4", part.Length, hash);
-            var mediaId = await media.BeginAsync(tenantId, 101, upload, default);
+            var ids = await Task.WhenAll(media.BeginAsync(tenantId, 101, upload, default), peer.BeginAsync(tenantId, 101, upload, default));
+            var mediaId = Assert.Single(ids.Distinct());
             Assert.Equal(mediaId, await media.BeginAsync(tenantId, 101, upload, default));
             await Assert.ThrowsAsync<KeyNotFoundException>(() => media.PartAsync(tenantId, 102, mediaId, 0, part, default));
+            await Task.WhenAll(media.PartAsync(tenantId, 101, mediaId, 0, part, default), peer.PartAsync(tenantId, 101, mediaId, 0, part, default));
             await media.PartAsync(tenantId, 101, mediaId, 0, part, default);
-            await media.PartAsync(tenantId, 101, mediaId, 0, part, default);
-            await media.CompleteAsync(tenantId, 101, mediaId, default);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => media.PartAsync(tenantId, 101, mediaId, 0, new byte[part.Length], default));
+            Assert.Single((await media.StatusAsync(tenantId, 101, mediaId, default)).Parts);
+            await Task.WhenAll(media.CompleteAsync(tenantId, 101, mediaId, default), peer.CompleteAsync(tenantId, 101, mediaId, default));
             Assert.Equal(FieldMediaState.Queued, (await media.StatusAsync(tenantId, 101, mediaId, default)).State);
             Assert.Equal(target.Id, (await db.Set<FieldMedia>().SingleAsync(m => m.Id == mediaId)).TaskId);
         }

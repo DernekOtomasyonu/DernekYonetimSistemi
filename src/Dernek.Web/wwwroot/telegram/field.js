@@ -5,21 +5,29 @@
     const get = id => document.getElementById(id);
     const states = ['Taslak', 'Atandı', 'Kabul edildi', 'Başlangıç kaydedildi', 'İnceleme bekliyor', 'Onaylandı', 'Düzeltme istendi', 'İptal'];
     const actions = { 1: [2, 'Görevi kabul et'], 2: [3, 'Başlangıcı kaydet'], 3: [4, 'İncelemeye sun'], 6: [4, 'Yeniden incelemeye sun'] };
-    let key, tasks = [], syncing = false, resync = false;
+    let key, tasks = [], syncing = false, resync = false, retryTimer, retryDelay = 5000;
+    const mediaTypes = ['image/jpeg', 'image/png', 'video/mp4', 'video/webm'];
     const message = text => { get('task-status').textContent = text; };
     const button = (label, callback) => {
         const element = document.createElement('button');
         element.type = 'button'; element.textContent = label; element.addEventListener('click', callback);
         return element;
     };
+    async function send(path, options) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 60000);
+        try {
+            const response = await fetch(base + path, { ...options, signal: controller.signal, cache: 'no-store' });
+            if (!response.ok) throw Object.assign(new Error('İstek onaylanmadı.'), { status: response.status });
+            return response.status === 204 ? null : await response.json();
+        } finally { clearTimeout(timer); }
+    }
     async function request(path, body) {
-        const response = await fetch(base + path, {
+        return send(path, {
             method: body === undefined ? 'GET' : 'POST', cache: 'no-store',
             headers: { 'X-Telegram-Init-Data': app.initData, 'Content-Type': 'application/json' },
             body: body === undefined ? undefined : JSON.stringify(body)
         });
-        if (!response.ok) throw Object.assign(new Error('İstek onaylanmadı.'), { status: response.status });
-        return response.status === 204 ? null : response.json();
     }
     // Hissedar sicili yalnız oturum belleğinde kalır. Sunucunun inceleme kararı çevrimdışıyken de geçerlidir.
     const requiresReview = task => task.requiresReview === true || task.shares?.some(s => s.eligible === false) === true;
@@ -56,16 +64,16 @@
         const upload = await request('/media', { commandId, taskId, mime: file.type, size: file.size, sha256 });
         const path = '/media/' + upload.id, status = await request(path);
         if (status.state !== 0) {
-            if (status.state === 7) throw new Error('Dosya işlenemedi. Yönetici incelemesi gerekiyor.');
+            if (![1, 2, 3, 4, 8].includes(status.state))
+                throw Object.assign(new Error('Dosya yönetici incelemesi gerektiriyor.'), { status: 409 });
             return;
         }
         const received = new Set(status.parts), size = 1024 * 1024;
         for (let offset = 0, n = 0; offset < file.size; offset += size, n++) {
             if (received.has(n)) continue;
-            const result = await fetch(base + path + '/parts/' + n, { method: 'PUT',
+            await send(path + '/parts/' + n, { method: 'PUT',
                 headers: { 'X-Telegram-Init-Data': app.initData, 'Content-Type': 'application/octet-stream' },
                 body: file.slice(offset, Math.min(offset + size, file.size)) });
-            if (!result.ok) throw Object.assign(new Error('Yükleme durdu. Aynı dosyayı seçerek devam edebilirsiniz.'), { status: result.status });
             message('Medya yükleniyor: ' + Math.min(100, Math.floor((offset + size) * 100 / file.size)) + '%');
         }
         await request(path + '/complete', {});
@@ -176,7 +184,7 @@
             if (!blocked) {
                 const media = fileInputs.get(task.id) || document.createElement('input');
                 media.dataset.taskId = task.id;
-                media.type = 'file'; media.multiple = true; media.accept = 'image/jpeg,image/png,video/mp4,video/webm';
+                media.type = 'file'; media.multiple = true; media.accept = mediaTypes.join(',');
                 media.setAttribute('aria-label', task.title + ' · Fotoğraf veya video seç');
                 const upload = document.createElement('details');
                 upload.className = 'task-upload';
@@ -189,6 +197,7 @@
                     control.disabled = true;
                     try {
                         if (files.some(file => !file.size || file.size > 50 * 1024 * 1024)) throw new Error('Her dosya en fazla 50 MB olabilir.');
+                        if (files.some(file => !mediaTypes.includes(file.type))) throw new Error('JPEG, PNG, MP4 veya WebM dosyası seçin.');
                         await withMediaStore('readwrite', store => { for (const file of files) store.add({ owner: key, id: crypto.randomUUID(), taskId: task.id, file }); });
                         media.value = ''; message(files.length + ' dosya bu cihazda gönderim bekliyor.'); await sync();
                     }
@@ -213,26 +222,44 @@
             group.append(section);
         }
     }
+    async function refreshAssignments() {
+        try { tasks = await request('/tasks'); }
+        catch (e) {
+            if (e.status !== 403) throw e;
+            // Yalnız doğrulanmış görev listesi erişim reddi tüm kullanıcı kapsamını sonlandırır.
+            tasks = [];
+            sessionStorage.removeItem(key + '.tasks');
+            get('scan-result').replaceChildren();
+            for (const name of Object.keys(localStorage))
+                if (name.startsWith(key + '.command.')) localStorage.removeItem(name);
+            localStorage.removeItem(key + '.queue');
+            try {
+                await withMediaStore('readwrite', store => {
+                    const cursor = store.index('owner').openKeyCursor(IDBKeyRange.only(key));
+                    cursor.onsuccess = () => {
+                        const current = cursor.result;
+                        if (current) { store.delete(current.primaryKey); current.continue(); }
+                    };
+                });
+                message('Saha erişiminiz kapalı. Bu hesaba ait yerel görev kayıtları temizlendi.');
+            } catch { message('Saha erişiminiz kapalı. Cihazdaki bekleyen medyayı temizlemek için depolama erişimi gerekli.'); }
+            return false;
+        }
+        cacheTasks();
+        return true;
+    }
+    function retry() {
+        if (!navigator.onLine || retryTimer) return;
+        retryTimer = setTimeout(sync, retryDelay);
+        retryDelay = Math.min(retryDelay * 2, 60000);
+    }
     async function sync() {
         if (!key) return;
         if (syncing) { resync = true; return; }
+        clearTimeout(retryTimer); retryTimer = null;
         syncing = true;
         try {
-            // Önce oturum ve atamalar doğrulanır. Yetki kalkınca önbellek ekranda kalmaz.
-            try { tasks = await request('/tasks'); }
-            catch (e) {
-                if (e.status === 403) {
-                    tasks = []; sessionStorage.removeItem(key + '.tasks');
-                    pending().forEach(removeCommand);
-                    const files = await withMediaStore('readonly', store => store.index('owner').getAllKeys(key));
-                    for (const id of files) await withMediaStore('readwrite', store => store.delete(id));
-                    get('scan-result').textContent = '';
-                    message('Saha erişiminiz kapalı. Bu hesaba ait yerel görev kayıtları temizlendi.');
-                    return;
-                }
-                throw e;
-            }
-            cacheTasks();
+            if (!await refreshAssignments()) return;
             for (const item of pending().filter(x => !x.issue)) {
                 try { await request('/tasks/' + item.taskId + '/commands', item.command); }
                 catch (e) {
@@ -244,7 +271,7 @@
                 removeCommand(item);
             }
             const ids = await withMediaStore('readonly', store => store.index('owner').getAllKeys(key));
-            let incomplete = false;
+            let incomplete = false, removed = false;
             const byTask = new Map(tasks.map(task => [task.id, task]));
             for (const id of ids) {
                 const media = await withMediaStore('readonly', store => store.get(id));
@@ -252,22 +279,32 @@
                 const ownerTask = byTask.get(media.taskId);
                 if (!ownerTask) {
                     await withMediaStore('readwrite', store => store.delete(media.id));
+                    removed = true;
                     continue;
                 }
                 if (requiresReview(ownerTask)) { incomplete = true; continue; }
                 try { await uploadMedia(media.taskId, media.file, media.id); }
-                catch (e) { if (e.status === 401) throw e; incomplete = true; continue; }
+                catch (e) {
+                    if (!e.status || e.status === 401 || e.status === 429 || e.status >= 500) throw e;
+                    incomplete = true; continue;
+                }
                 await withMediaStore('readwrite', store => store.delete(media.id));
             }
-            tasks = await request('/tasks');
-            cacheTasks();
-            message(incomplete ? 'Görevler güncellendi. Bazı medya dosyaları gönderim bekliyor.' :
+            if (!await refreshAssignments()) return;
+            retryDelay = 5000;
+            message(removed ? 'Ataması kalkan görevlerin bekleyen dosyaları bu cihazdan kaldırıldı.' :
+                incomplete ? 'Medya gönderilemedi. Görev durumunu ve dosyaları kontrol edin. Bekleyen kayıtlar cihazda korundu.' :
+                pending().length ? 'Bazı görev kayıtları sunucu tarafından onaylanmadı. Bekleyen istekleri inceleyin.' :
                 tasks.length ? 'Görevler sunucudan güncellendi.' : 'Atanmış görev yok.');
         } catch (e) {
             if (e.status === 401 || e.status === 403) {
                 tasks = []; sessionStorage.removeItem(key + '.tasks');
+                get('scan-result').replaceChildren();
                 message('Oturumu doğrulamak için Mini App’i Telegram menüsünden yeniden açın. Bekleyen kayıtlar korunuyor.');
-            } else message('Sunucuya ulaşılamadı. Bekleyen kayıtlar korunuyor.');
+            } else {
+                message('Sunucuya ulaşılamadı. Bekleyen kayıtlar korunuyor.');
+                if (e instanceof TypeError || e.name === 'AbortError' || e.status === 429 || e.status >= 500) retry();
+            }
         } finally {
             syncing = false; draw();
             if (resync) { resync = false; void sync(); }

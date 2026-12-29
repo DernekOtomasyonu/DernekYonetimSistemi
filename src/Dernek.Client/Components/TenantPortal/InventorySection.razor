@@ -1,4 +1,5 @@
-@inject IAidService AidService
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
 @inject TenantContextInitializer TenantInit
 
 <PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Ayni Yardımlar" Subtitle="Depo, lot/SKT takibi, gıda kolisi ve lojistik stok sevkiyatı." ><Actions><UiButton Variant="Primary" Icon="add" OnClick="OpenNew">Yeni Stok Girişi</UiButton></Actions></PageHeader>
@@ -75,7 +76,17 @@
     {
         if(_newSaving)return;
         _newSaving=true;_newError="";
-        try { await AidService.AddInventoryAsync(new(_itemName,_warehouse,EnumSelect.Parse<InventoryCategory>(_category),RecordFormValues.PositiveInt(_stock,"Miktar"),_unit,_lot,RecordFormValues.OptionalDate(_expiry,"Son kullanma tarihi")??throw new InvalidOperationException("Tarih zorunludur."))); _message="Stok girişi kaydedildi."; _newOpen=false; await ReloadAsync(); }
+        try
+        {
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            await scope.ServiceProvider.GetRequiredService<IAidService>().AddInventoryAsync(new(
+                _itemName, _warehouse, EnumSelect.Parse<InventoryCategory>(_category),
+                RecordFormValues.PositiveInt(_stock, "Miktar"), _unit, _lot,
+                RecordFormValues.OptionalDate(_expiry, "Son kullanma tarihi") ?? throw new InvalidOperationException("Tarih zorunludur.")));
+            _message = "Stok girişi kaydedildi.";
+            _newOpen = false;
+            await ReloadAsync();
+        }
         catch(InvalidOperationException ex){_newError=ex.Message;}
         catch(Exception){_newError="Kayıt tamamlanamadı. Bilgileri ve yetkinizi kontrol ediniz.";}
         finally{_newSaving=false;}
@@ -97,7 +108,15 @@
     private async Task ReloadAsync()
     {
         _error = "";
-        try { _items = await AidService.ListInventoryAsync(); _movements = await AidService.ListInventoryMovementsAsync(); }
+        try
+        {
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            var service = scope.ServiceProvider.GetRequiredService<IAidService>();
+            var stock = await service.ListInventoryAsync();
+            var movements = await service.ListInventoryMovementsAsync();
+            _items = stock;
+            _movements = movements;
+        }
         catch (Exception) { _error = "Stok ve hareket kayıtları yüklenemedi. Tekrar deneyiniz."; }
     }
     private void SelectItem(InKindInventory item)
@@ -117,7 +136,9 @@
         {
             var quantity = RecordFormValues.PositiveInt(_qty, "Sevk miktarı");
             if (quantity > item.StockQty - item.ReservedQty) throw new InvalidOperationException("Sevk edilebilir stok miktarını aşamazsınız.");
-            await AidService.DispatchStockAsync(item.Id, quantity, _destination, commandId: _dispatchId);
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            await scope.ServiceProvider.GetRequiredService<IAidService>()
+                .DispatchStockAsync(item.Id, quantity, _destination, commandId: _dispatchId);
             _selected = null;
             _message = "Sevkiyat kaydedildi; stok ve hareket listesi güncellendi.";
             await ReloadAsync();

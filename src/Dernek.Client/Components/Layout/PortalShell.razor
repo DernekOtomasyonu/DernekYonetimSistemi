@@ -4,6 +4,10 @@
 
 @* Tek portal iskeleti: Material toolbar + navigation drawer + mobil bottom tab bar.
    Admin / Dernek / Üye portalları farkli nav icerigiyle AYNI bileşeni kullanir. *@
+@if (LogoutForm == null)
+{
+    <form hidden id="portal-logout" action="@AppRoutes.AuthLogout" method="post" data-enhance="false"><AntiforgeryToken /></form>
+}
 <div class="ui-portal @(CompactNavigation ? "ui-portal--compact" : "") @(HorizontalNavigation ? "ui-portal--horizontal" : "")">
     @if (!HorizontalNavigation)
     {
@@ -81,18 +85,9 @@
                     <UiIcon Name="more_horiz" />
                 </summary>
                 <div class="ui-drawer-account-popup">
-                    @if (LogoutForm is not null)
-                    {
-                        <button type="submit" form="@LogoutForm" data-enhance-nav="false" class="ui-drawer-signout">
+                    <button type="submit" form="@(LogoutForm ?? "portal-logout")" data-enhance-nav="false" class="ui-drawer-signout">
                             <UiIcon Name="logout" /><span>Çıkış yap</span>
                         </button>
-                    }
-                    else
-                    {
-                        <a href="/auth/logout" data-enhance-nav="false" class="ui-drawer-signout">
-                            <UiIcon Name="logout" /><span>Çıkış yap</span>
-                        </a>
-                    }
                 </div>
             </details>
         </div>
@@ -123,14 +118,7 @@
                         <UiIcon Name="expand_more" />
                     </summary>
                     <div class="ui-drawer-account-popup">
-                        @if (LogoutForm is not null)
-                        {
-                            <button type="submit" form="@LogoutForm" data-enhance-nav="false" class="ui-drawer-signout"><UiIcon Name="logout" /> Çıkış yap</button>
-                        }
-                        else
-                        {
-                            <a href="/auth/logout" data-enhance-nav="false" class="ui-drawer-signout"><UiIcon Name="logout" /> Çıkış yap</a>
-                        }
+                        <button type="submit" form="@(LogoutForm ?? "portal-logout")" data-enhance-nav="false" class="ui-drawer-signout"><UiIcon Name="logout" /> Çıkış yap</button>
                     </div>
                 </details>
             }
@@ -142,11 +130,7 @@
             <PortalWorkspaceTabs Items="@NavItems" CurrentPath="@CurrentPath" WorkspaceKey="@($"{RoleLabel}|{WorkspaceTitle}")" />
             <span class="spacer"></span>
             @ToolbarActions
-            @if (LogoutForm != null) {
-            <button type="submit" form="@LogoutForm" class="ui-icon-btn" data-enhance-nav="false"  aria-label="Çıkış"><UiIcon Name="logout" /></button>
-            } else {
-            <a class="ui-icon-btn" data-enhance-nav="false" href="/auth/logout" aria-label="Çıkış"><UiIcon Name="logout" /></a>
-            }
+            <button type="submit" form="@(LogoutForm ?? "portal-logout")" class="ui-icon-btn" data-enhance-nav="false"  aria-label="Çıkış"><UiIcon Name="logout" /></button>
             }
         </header>
         <main class="ui-content">@ChildContent</main>

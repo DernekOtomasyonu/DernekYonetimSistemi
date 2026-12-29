@@ -16,6 +16,7 @@ using Dernek.Persistence.PostgreSql;
 using Dernek.Web.Components;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,6 +32,17 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     .AddCookie(opt =>
     {
         opt.Cookie.Name = "DernekOtomasyonu.Auth";
+        if (!builder.Environment.IsDevelopment()) opt.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+        opt.Events.OnValidatePrincipal = async context =>
+        {
+            var http = context.HttpContext;
+            if (context.Principal == null || !await http.RequestServices.GetRequiredService<IAuthService>()
+                .SessionActiveAsync(context.Principal, http.RequestAborted))
+            {
+                context.RejectPrincipal();
+                await http.SignOutAsync();
+            }
+        };
         opt.LoginPath = AppRoutes.AssociationLogin;
         opt.AccessDeniedPath = AppRoutes.AssociationLogin;
         opt.ExpireTimeSpan = TimeSpan.FromHours(8);
@@ -57,6 +69,8 @@ builder.Services.AddAntiforgery();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
+    options.AddPolicy("portal-login", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("telegram-field", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 240, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("donor-access", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -95,6 +109,8 @@ try
         if ((await db.Database.GetPendingMigrationsAsync()).Any())
             throw new InvalidOperationException("PostgreSQL migration işlemleri tamamlanmadan uygulama başlatılamaz.");
     }
+    if (!development && await DernekDbSeeder.ContainsDemoAccountsAsync(db))
+        throw new InvalidOperationException("Örnek hesap içeren veritabanı geliştirme dışında başlatılamaz.");
     await AddressDirectorySeeder.ApplyAsync(db);
     if (seed) await DernekDbSeeder.SeedIfEmptyAsync(db);
     var bootstrapToken = builder.Configuration["Telegram:BootstrapToken"];
@@ -115,11 +131,28 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/error", createScopeForErrors: true);
     app.UseHsts();
 }
-app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api/v1") && !context.Request.Path.StartsWithSegments("/telegram"),
+app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api/v1") && !context.Request.Path.StartsWithSegments("/telegram") &&
+    !context.Request.Path.StartsWithSegments("/auth") && !context.Request.Path.StartsWithSegments("/health"),
     branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
+app.UseAntiforgery();
+
+// Bu kontrol hiçbir hesap, dernek veya bağlantı bilgisini dışarı vermez.
+app.MapGet("/health/ready", async (HttpContext http, DernekDbContext db, CancellationToken ct) =>
+{
+    http.Response.Headers.CacheControl = "no-store";
+    try
+    {
+        if (await db.Users.AnyAsync(u => u.IsActive && u.Role == UserRole.PlatformAdmin && u.TenantId == null, ct) &&
+            await db.Users.AnyAsync(u => u.IsActive && u.Role == UserRole.TenantAdmin &&
+                db.Tenants.Any(t => t.Id == u.TenantId && t.Status == TenantStatus.Active), ct))
+            return Results.NoContent();
+    }
+    catch (Exception) when (!ct.IsCancellationRequested) { }
+    return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+}).AllowAnonymous();
 
 // Tenant cozumu (HTTP tarafi): subdomain {slug}.host veya X-Tenant-Slug header.
 // Blazor circuit tarafinda ayni cozumu TenantContextInitializer claim/subdomain'den yapar.
@@ -225,8 +258,19 @@ app.MapGet("/member/profile/images/{memberId:guid}/{kind}", async (Guid memberId
 }).RequireAuthorization(p => p.RequireRole(AppRoles.Member));
 
 // ---------- Uc ayri giris endpoint'i ----------
+static async Task<bool> ValidFormAsync(HttpContext ctx)
+{
+    ctx.Response.Headers.CacheControl = "no-store";
+    if (ctx.Request.HasFormContentType && await ctx.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(ctx))
+        return true;
+    ctx.Response.StatusCode = StatusCodes.Status400BadRequest;
+    await ctx.Response.WriteAsync("Form doğrulanamadı. Sayfayı yenileyip tekrar deneyin.", ctx.RequestAborted);
+    return false;
+}
+
 async Task HandleLogin(HttpContext ctx, UserRole expected, string okPath, string failPath)
 {
+    if (!await ValidFormAsync(ctx)) return;
     var form = ctx.Request.HasFormContentType ? await ctx.Request.ReadFormAsync() : null;
     if (expected == UserRole.Member && form?["destination"].ToString() == "member-aid") okPath = failPath = "/member/aid";
     var email = form?["email"].ToString() ?? "";
@@ -234,7 +278,11 @@ async Task HandleLogin(HttpContext ctx, UserRole expected, string okPath, string
     var auth = ctx.RequestServices.GetRequiredService<IAuthService>();
 
     AuthenticatedUser? result;
-    if (expected == UserRole.PlatformAdmin)
+    if (form?["localExample"].ToString() == "1")
+    {
+        result = await auth.LocalExampleAsync(expected, ctx.RequestAborted);
+    }
+    else if (expected == UserRole.PlatformAdmin)
     {
         result = await auth.LoginPlatformAdminAsync(email, password);
     }
@@ -272,12 +320,13 @@ async Task HandleLogin(HttpContext ctx, UserRole expected, string okPath, string
     ctx.Response.Redirect(okPath);
 }
 
-app.MapPost(AppRoutes.AuthAdminLogin, (HttpContext ctx) => HandleLogin(ctx, UserRole.PlatformAdmin, AppRoutes.AdminHome, AppRoutes.AdminLogin)).DisableAntiforgery();
-app.MapPost(AppRoutes.AuthAssociationLogin, (HttpContext ctx) => HandleLogin(ctx, UserRole.TenantAdmin, AppRoutes.AssociationHome, AppRoutes.AssociationLogin)).DisableAntiforgery();
-app.MapPost(AppRoutes.AuthMemberLogin, (HttpContext ctx) => HandleLogin(ctx, UserRole.Member, AppRoutes.MemberHome, AppRoutes.MemberLogin)).DisableAntiforgery();
+app.MapPost(AppRoutes.AuthAdminLogin, (HttpContext ctx) => HandleLogin(ctx, UserRole.PlatformAdmin, AppRoutes.AdminHome, AppRoutes.AdminLogin)).RequireRateLimiting("portal-login");
+app.MapPost(AppRoutes.AuthAssociationLogin, (HttpContext ctx) => HandleLogin(ctx, UserRole.TenantAdmin, AppRoutes.AssociationHome, AppRoutes.AssociationLogin)).RequireRateLimiting("portal-login");
+app.MapPost(AppRoutes.AuthMemberLogin, (HttpContext ctx) => HandleLogin(ctx, UserRole.Member, AppRoutes.MemberHome, AppRoutes.MemberLogin)).RequireRateLimiting("portal-login");
 
-app.MapGet(AppRoutes.AuthLogout, async (HttpContext ctx) =>
+app.MapPost(AppRoutes.AuthLogout, async (HttpContext ctx) =>
 {
+    if (!await ValidFormAsync(ctx)) return;
     await ctx.SignOutAsync();
     ctx.Response.Redirect("/");
 });
@@ -290,11 +339,10 @@ app.MapPost("/auth/admin-enter-tenant/{tenantId:guid}", async (HttpContext ctx, 
         !Guid.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor) ||
         !await db.Users.AnyAsync(u => u.Id == actor && u.Role == UserRole.PlatformAdmin && u.IsActive, ctx.RequestAborted))
     {
-        // Genel hata sayfası boş 403 yanıtını /not-found üzerinden 404'e dönüştürmesin.
-        ctx.Response.ContentLength = 0;
         ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
         return;
     }
+    if (!await ValidFormAsync(ctx)) return;
     var tenant = await db.Tenants.AsNoTracking().SingleOrDefaultAsync(t => t.Id == tenantId && t.Status == TenantStatus.Active, ctx.RequestAborted);
     if (tenant is null) { ctx.Response.StatusCode = StatusCodes.Status404NotFound; return; }
     var destination = AppRoutes.AssociationHome;
@@ -316,15 +364,16 @@ app.MapPost("/auth/admin-enter-tenant/{tenantId:guid}", async (HttpContext ctx, 
     var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme, ClaimTypes.Name, ClaimTypes.Role);
     await ctx.SignInAsync(new ClaimsPrincipal(identity));
     ctx.Response.Redirect(destination);
-}).DisableAntiforgery();
+});
 
 app.MapPost("/auth/exit-impersonation", async (HttpContext ctx) =>
 {
     if (!ctx.User.IsInRole(AppRoles.PlatformAdmin)) { ctx.Response.Redirect("/"); return; }
+    if (!await ValidFormAsync(ctx)) return;
     var claims = ctx.User.Claims.Where(c => c.Type is not (AppClaims.TenantId or AppClaims.TenantSlug or AppClaims.TenantName or AppClaims.ImpersonatingTenantId)).ToList();
     var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme, ClaimTypes.Name, ClaimTypes.Role);
     await ctx.SignInAsync(new ClaimsPrincipal(identity));
     ctx.Response.Redirect(AppRoutes.AdminHome);
-}).DisableAntiforgery();
+});
 
 app.Run();

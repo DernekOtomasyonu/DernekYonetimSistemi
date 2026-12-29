@@ -41,8 +41,6 @@ internal static class PermissionPolicy
         var id = tenant.TenantId ?? throw new UnauthorizedAccessException();
         var actor = user.UserId ?? throw new UnauthorizedAccessException();
         await EnsureAsync(db, id, actor, area, ct);
-        if (!await db.Tenants.AnyAsync(t => t.Id == id && t.Status == TenantStatus.Active, ct))
-            throw new UnauthorizedAccessException();
         return (id, actor);
     }
 
@@ -56,8 +54,9 @@ internal static class PermissionPolicy
 
     public static async Task EnsureAsync(DernekDbContext db, Guid tenantId, Guid actor, PermissionArea area, CancellationToken ct)
     {
-        var login=await db.Users.AsNoTracking().SingleOrDefaultAsync(u=>u.Id==actor&&u.IsActive,ct);
-        if(login?.Role==UserRole.PlatformAdmin)return;
+        var login=await db.Users.AsNoTracking().SingleOrDefaultAsync(u=>u.Id==actor&&u.IsActive&&
+            db.Tenants.Any(t=>t.Id==tenantId&&t.Status==TenantStatus.Active),ct);
+        if(login is { Role: UserRole.PlatformAdmin, TenantId: null })return;
         if(login?.Role!=UserRole.TenantAdmin||login.TenantId!=tenantId)throw new UnauthorizedAccessException("Yetkili dernek oturumu gereklidir.");
         var profile=await db.TenantAccessProfiles.AsNoTracking().SingleOrDefaultAsync(x=>x.TenantId==tenantId&&x.UserId==actor,ct);
         // Mevcut yönetici hesapları profil tanımlanana kadar eski yetkilerini korur.

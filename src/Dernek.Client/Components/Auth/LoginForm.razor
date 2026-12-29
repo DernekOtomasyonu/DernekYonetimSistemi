@@ -1,6 +1,5 @@
-@using Microsoft.Extensions.Hosting
-@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
-@inject IAuthService AuthService
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
 @inject Microsoft.AspNetCore.Http.IHttpContextAccessor Context
 @* Üç giriş sayfası için ortak, statik POST formu. *@
@@ -56,6 +55,7 @@
                 </details>
             }
             <form method="post" action="@Action" data-enhance="false" class="login-form">
+                <AntiforgeryToken />
                 @if (AidEntry) { <input type="hidden" name="destination" value="member-aid" /> }
                 @if (Role != UserRole.PlatformAdmin)
                 {
@@ -75,14 +75,19 @@
                 }
                 <div class="login-field">
                     <label for="login-email">E-Posta Adresi</label>
-                    <div class="login-input-wrap"><UiIcon Name="mail" /><input id="login-email" type="email" name="email" value="@_demoEmail" autocomplete="username" required /></div>
+                    <div class="login-input-wrap"><UiIcon Name="mail" /><input id="login-email" type="email" name="email" autocomplete="username" required /></div>
                 </div>
                 <div class="login-field">
                     <label for="login-password">Şifre</label>
-                    <div class="login-input-wrap"><UiIcon Name="lock" /><input id="login-password" type="password" name="password" value="@_demoPassword" autocomplete="current-password" required /></div>
+                    <div class="login-input-wrap"><UiIcon Name="lock" /><input id="login-password" type="password" name="password" autocomplete="current-password" required /></div>
                 </div>
-                @if (!string.IsNullOrEmpty(_demoEmail)) { <div class="login-demo-note"><UiIcon Name="info" /><div><strong>Demo hesabı</strong><span>@_demoEmail@if (Role != UserRole.TenantAdmin) { <text> · Şifre: @_demoPassword</text> }</span></div></div> }
                 <button type="submit" class="ui-btn ui-btn--primary login-submit">@ButtonText <UiIcon Name="arrow_forward" /></button>
+                @if (_example)
+                {
+                    <button type="submit" class="ui-btn ui-btn--tonal login-example" name="localExample" value="1" formnovalidate>
+                        <UiIcon Name="science" /><span>Demo hesabı</span>
+                    </button>
+                }
             </form>
             <nav class="login-role-links" aria-label="Diğer giriş seçenekleri">
                 <span>Diğer girişler:</span>
@@ -100,37 +105,21 @@
     [Parameter] public UserRole Role { get; set; } = UserRole.TenantAdmin;
     [Parameter] public string Error { get; set; } = "";
     [Parameter] public IReadOnlyList<Tenant> Tenants { get; set; } = [];
-    [Parameter] public string DemoEmail { get; set; } = "";
 
-    private string _demoEmail = "", _demoPassword = "";
+    private bool _example;
     private Microsoft.AspNetCore.Antiforgery.AntiforgeryTokenSet? _formTokens;
-    private Guid? _demoTenant;
-    private string SelectedTenantId => _demoTenant?.ToString() ?? (Tenants.FirstOrDefault(t => t.Slug == "dernekotomasyonu") ?? Tenants.FirstOrDefault())?.Id.ToString() ?? "";
+    private string SelectedTenantId => Tenants.FirstOrDefault()?.Id.ToString() ?? "";
 
     protected override async Task OnParametersSetAsync()
     {
-        _demoEmail = _demoPassword = "";
+        if (!AidEntry)
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            _example = await scope.ServiceProvider.GetRequiredService<IAuthService>().LocalExampleAsync(Role) != null;
+        }
         // Kod girişi statik HTML formudur. Çerezi ve doğrulama alanını aynı HTTP isteğinde üret.
         if (Role == UserRole.Member && _formTokens == null && Context.HttpContext is { Response.HasStarted: false } http)
             _formTokens = Antiforgery.GetAndStoreTokens(http);
-        _demoTenant = null;
-        // Only published seed accounts in the local development environment are prefilled.
-        if (!HostEnvironment.IsDevelopment()) return;
-        var candidates = new[]
-        {
-            (Email: DemoEmail, Password: "DernekOtomasyonu2026!", Slug: "dernekotomasyonu")
-        };
-        foreach (var candidate in candidates)
-        {
-            var selected = Tenants.FirstOrDefault(t => t.Slug == candidate.Slug);
-            if (Role != UserRole.PlatformAdmin && selected is null) continue;
-            var result = Role == UserRole.PlatformAdmin
-                ? await AuthService.LoginPlatformAdminAsync(candidate.Email, candidate.Password)
-                : await AuthService.LoginTenantAsync(selected!.Id, candidate.Email, candidate.Password, Role);
-            if (result is null) continue;
-            _demoEmail = candidate.Email; _demoPassword = candidate.Password; _demoTenant = selected?.Id;
-            break;
-        }
     }
 
     private IEnumerable<UiSelect.SelectItem> TenantItems => Tenants.Select(t => new UiSelect.SelectItem(t.Id.ToString(), $"{t.Name} ({t.City})"));

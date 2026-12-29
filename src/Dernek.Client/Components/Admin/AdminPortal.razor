@@ -32,6 +32,7 @@
                         </div>
                         <StatusBadge Text="@DisplayNames.Of(t.Tenant.Status)" />
                         <form method="post" action="/auth/admin-enter-tenant/@t.Tenant.Id" data-enhance="false" style="display:inline">
+                            <AntiforgeryToken />
                             <UiButton Type="submit" Disabled="@(t.Tenant.Status != TenantStatus.Active)" Variant="Tonal" Small="true" Icon="arrow_forward">Panele Geç</UiButton>
                         </form>
                     </div>
@@ -68,6 +69,7 @@
                 <td style="text-align:right">
                     <UiButton Variant="Text" Small="true" OnClick="() => _inspected = t">İncele</UiButton>
                     <form method="post" action="/auth/admin-enter-tenant/@t.Tenant.Id" data-enhance="false" style="display:inline">
+                        <AntiforgeryToken />
                         <UiButton Type="submit" Disabled="@(t.Tenant.Status != TenantStatus.Active)" Variant="Tonal" Small="true">Panele Geç</UiButton>
                     </form>
                 </td>
@@ -87,6 +89,7 @@
                 </UiCard>
                 <div class="mt">
                     <form method="post" action="/auth/admin-enter-tenant/@_inspected.Tenant.Id" data-enhance="false">
+                        <AntiforgeryToken />
                         <UiButton Type="submit" Disabled="@(_inspected.Tenant.Status != TenantStatus.Active)" Variant="Primary" Block="true" Icon="dashboard">Bu Derneğin ERP Paneline Geç</UiButton>
                     </form>
                     <div class="mt">
@@ -131,6 +134,7 @@
                     @if (m.Entry.Status == MovementStatus.Pending && _tenants.Any(t => t.Tenant.Id == m.Entry.TenantId && t.Tenant.Status == TenantStatus.Active))
                     {
                         <form method="post" action="@($"/auth/admin-enter-tenant/{m.Entry.TenantId}?payment={m.Entry.Id}")" data-enhance="false">
+                            <AntiforgeryToken />
                             <UiButton Type="submit" Variant="Tonal" Small="true" Icon="account_balance">Finansta İncele</UiButton>
                         </form>
                     }

@@ -29,38 +29,43 @@ public sealed class FieldMediaService(DernekDbContext db, FieldStaffService staf
 
     private async Task<FieldMedia> OwnUpload(Guid id, long telegramId, Guid key, CancellationToken ct)
     {
-        var media = await db.Set<FieldMedia>().SingleOrDefaultAsync(x => x.TenantId == id && x.Id == key, ct) ?? throw new KeyNotFoundException();
+        var media = await db.Set<FieldMedia>().AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == id && x.Id == key, ct) ?? throw new KeyNotFoundException();
         var task = await OwnTask(id, telegramId, media.TaskId, ct);
         if (task.GrantId != media.GrantId) throw new KeyNotFoundException();
         return media;
     }
 
-    public async Task<Guid> BeginAsync(Guid id, long telegramId, FieldMediaInput input, CancellationToken ct)
+    public Task<Guid> BeginAsync(Guid id, long telegramId, FieldMediaInput input, CancellationToken ct) =>
+        CommandTransaction.RunAsync(db, input.CommandId, async () =>
     {
         var task = await OwnTask(id, telegramId, input.TaskId, ct);
         if (input.CommandId == Guid.Empty || input.Size is <= 0 or > MaxBytes || input.Sha256?.Length != 64 || !input.Sha256.All(Uri.IsHexDigit)
             || input.Mime is not ("image/jpeg" or "image/png" or "video/mp4" or "video/webm")) throw new InvalidOperationException("Medya biçimi veya boyutu geçersiz.");
         var hash = input.Sha256.ToUpperInvariant();
-        var existing = await db.Set<FieldMedia>().AsNoTracking().FirstOrDefaultAsync(x => x.TenantId == id && (x.Id == input.CommandId ||
-            x.TaskId == task.Id && x.GrantId == task.GrantId && x.ExpectedHash == hash), ct);
+        var existing = await db.Set<FieldMedia>().AsNoTracking().Where(x => x.TenantId == id && (x.Id == input.CommandId ||
+            x.TaskId == task.Id && x.GrantId == task.GrantId && x.ExpectedHash == hash))
+            .OrderByDescending(x => x.Id == input.CommandId).FirstOrDefaultAsync(ct);
         if (existing != null)
         {
             if (existing.TaskId == task.Id && existing.GrantId == task.GrantId && existing.ExpectedHash == hash &&
                 existing.ExpectedBytes == input.Size && existing.Mime == input.Mime)
             {
-                if (existing.State == FieldMediaState.Uploading && existing.ExpiryUtc <= DateTime.UtcNow)
-                    await db.Set<FieldMedia>().Where(x => x.TenantId == id && x.Id == existing.Id && x.State == FieldMediaState.Uploading)
-                        .ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpiryUtc, DateTime.UtcNow.AddDays(1)), ct);
-                return existing.Id;
+                if (existing.State != FieldMediaState.Uploading || existing.ExpiryUtc > DateTime.UtcNow) return existing.Id;
             }
-            throw new InvalidOperationException("Yükleme referansı kullanılmış.");
+            else throw new InvalidOperationException("Yükleme referansı kullanılmış.");
         }
         if (await db.Set<FieldMedia>().CountAsync(x => x.TenantId == id && x.GrantId == task.GrantId && x.State == FieldMediaState.Uploading && x.ExpiryUtc > DateTime.UtcNow, ct) >= 5)
             throw new InvalidOperationException("Önce açık yüklemeleri tamamlayın.");
+        if (existing != null)
+        {
+            await db.Set<FieldMedia>().Where(x => x.TenantId == id && x.Id == existing.Id && x.State == FieldMediaState.Uploading)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpiryUtc, DateTime.UtcNow.AddDays(1)), ct);
+            return existing.Id;
+        }
         db.Add(new FieldMedia { Id = input.CommandId, TenantId = id, Code = $"FM-{input.CommandId:N}", TaskId = task.Id, GrantId = task.GrantId!.Value,
             ExpectedBytes = input.Size, ExpectedHash = hash, Mime = input.Mime, ExpiryUtc = DateTime.UtcNow.AddDays(1) });
         await db.SaveChangesAsync(ct); return input.CommandId;
-    }
+    }, ct);
 
     public async Task<FieldUploadStatus> StatusAsync(Guid id, long telegramId, Guid key, CancellationToken ct)
     {
@@ -69,7 +74,8 @@ public sealed class FieldMediaService(DernekDbContext db, FieldStaffService staf
         return new(key, row.State, parts, row.Issue);
     }
 
-    public async Task PartAsync(Guid id, long telegramId, Guid key, int number, byte[] bytes, CancellationToken ct)
+    public Task PartAsync(Guid id, long telegramId, Guid key, int number, byte[] bytes, CancellationToken ct) =>
+        CommandTransaction.RunAsync(db, key, async () =>
     {
         var row = await OwnUpload(id, telegramId, key, ct);
         if (number < 0 || row.State != FieldMediaState.Uploading || row.ExpiryUtc <= DateTime.UtcNow ||
@@ -77,21 +83,26 @@ public sealed class FieldMediaService(DernekDbContext db, FieldStaffService staf
         var hash = Hash(bytes);
         var parts = db.Set<FieldMediaPart>();
         var prior = await parts.AsNoTracking().Where(x => x.TenantId == id && x.MediaId == key && x.Number == number).Select(x => x.Hash).SingleOrDefaultAsync(ct);
-        if (prior == hash) return;
+        if (prior == hash) return key;
         if (prior != null) throw new InvalidOperationException("Aynı sıra için farklı içerik.");
         parts.Add(new FieldMediaPart { TenantId = id, MediaId = key, Number = number, Code = $"PART-{Guid.NewGuid():N}", Bytes = bytes, Hash = hash });
         await db.SaveChangesAsync(ct);
-    }
+        return key;
+    }, ct);
 
-    public async Task CompleteAsync(Guid id, long telegramId, Guid key, CancellationToken ct)
+    public Task CompleteAsync(Guid id, long telegramId, Guid key, CancellationToken ct) =>
+        CommandTransaction.RunAsync(db, key, async () =>
     {
         var row = await OwnUpload(id, telegramId, key, ct);
-        if (row.State != FieldMediaState.Uploading) return;
+        if (row.State is FieldMediaState.Failed or FieldMediaState.Rejected or FieldMediaState.Withdrawn)
+            throw new InvalidOperationException("Medya kaydı yönetici incelemesi gerektiriyor.");
+        if (row.State != FieldMediaState.Uploading) return key;
         if (row.ExpiryUtc <= DateTime.UtcNow || await db.Set<FieldMediaPart>().CountAsync(x => x.TenantId == id && x.MediaId == key, ct)
             != (row.ExpectedBytes + PartSize - 1) / PartSize) throw new InvalidOperationException("Eksik veya süresi dolmuş yükleme.");
-        row.State = FieldMediaState.Queued; row.Revision = Guid.NewGuid();
-        await db.SaveChangesAsync(ct);
-    }
+        await db.Set<FieldMedia>().Where(x => x.TenantId == id && x.Id == key && x.State == FieldMediaState.Uploading)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.State, FieldMediaState.Queued).SetProperty(x => x.Revision, Guid.NewGuid()), ct);
+        return key;
+    }, ct);
 
     public async Task<List<ReviewMediaRow>> ListAsync(Guid operation, CancellationToken ct = default)
     {

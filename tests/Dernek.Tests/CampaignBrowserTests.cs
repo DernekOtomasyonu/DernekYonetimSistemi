@@ -30,7 +30,7 @@ public sealed class CampaignBrowserTests
         var denied = await context.APIRequest.PostAsync(new Uri(url, $"/auth/admin-enter-tenant/{Guid.NewGuid()}").AbsoluteUri, new() { MaxRedirects = 0 });
         Assert.Equal(403, denied.Status);
         await page.GotoAsync(new Uri(url, "/admin/login").AbsoluteUri);
-        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.Locator("form.login-form .login-example").ClickAsync();
         await page.WaitForURLAsync("**/admin");
         await page.GotoAsync(new Uri(url, "/admin/movements").AbsoluteUri);
         var form = page.Locator("form[action*='?payment=']").First;
@@ -38,7 +38,11 @@ public sealed class CampaignBrowserTests
         Assert.Equal(url.Authority, target.Authority);
         var tenantId = Guid.Parse(target.Segments.Last());
         var paymentId = Guid.Parse(target.Query["?payment=".Length..]);
-        var stale = await context.APIRequest.PostAsync(new Uri(url, $"{target.AbsolutePath}?payment={Guid.Empty}").AbsoluteUri, new() { MaxRedirects = 0 });
+        var unverified = await context.APIRequest.PostAsync(target.AbsoluteUri, new() { MaxRedirects = 0 });
+        Assert.Equal(400, unverified.Status);
+        var fields = context.APIRequest.CreateFormData();
+        fields.Set("__RequestVerificationToken", await form.Locator("input[name=__RequestVerificationToken]").InputValueAsync());
+        var stale = await context.APIRequest.PostAsync(new Uri(url, $"{target.AbsolutePath}?payment={Guid.Empty}").AbsoluteUri, new() { MaxRedirects = 0, Form = fields });
         Assert.Equal(302, stale.Status);
         Assert.Equal("/admin/movements", stale.Headers["location"]);
         await form.GetByRole(AriaRole.Button, new() { Name = "Finansta İncele" }).ClickAsync();
@@ -49,6 +53,14 @@ public sealed class CampaignBrowserTests
             .SingleAsync(c => c.Id == paymentId && c.TenantId == tenantId);
         await Assertions.Expect(dialog.GetByText(movement.Code, new() { Exact = true })).ToBeVisibleAsync();
         Assert.Equal(MovementStatus.Pending, movement.Status);
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Vazgeç", Exact = true }).ClickAsync();
+        await Assertions.Expect(dialog).ToBeHiddenAsync();
+        await page.Locator("form[action='/auth/exit-impersonation'] button").ClickAsync();
+        await page.WaitForURLAsync("**/admin");
+        await page.Locator("button[form='portal-logout']:visible").First.ClickAsync();
+        await page.WaitForURLAsync(url.GetLeftPart(UriPartial.Authority) + "/");
+        var afterLogout = await context.APIRequest.PostAsync(target.AbsoluteUri, new() { MaxRedirects = 0 });
+        Assert.Equal(403, afterLogout.Status);
     }
 
     [LocalBrowserFact]
@@ -71,7 +83,7 @@ public sealed class CampaignBrowserTests
         await using var context = await browser.NewContextAsync(new() { Locale = "tr-TR", ViewportSize = new() { Width = 390, Height = 844 } });
         var page = await context.NewPageAsync();
         await page.GotoAsync(new Uri(url, "/association/login").AbsoluteUri);
-        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.Locator("form.login-form .login-example").ClickAsync();
         await page.WaitForURLAsync("**/association");
         await page.GotoAsync(new Uri(url, "/association/modules/campaigns-funding").AbsoluteUri);
         await Assertions.Expect(page.GetByLabel("Dil / Language")).ToBeEnabledAsync();
@@ -115,7 +127,7 @@ public sealed class CampaignBrowserTests
         await page.GotoAsync(new Uri(url, "/association/login").AbsoluteUri);
         // The development seed form is prefilled, and this test never supplies real credentials.
         await Assertions.Expect(page.GetByText("Demo hesabı", new() { Exact=true })).ToBeVisibleAsync();
-        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.Locator("form.login-form .login-example").ClickAsync();
         await page.WaitForURLAsync("**/association");
         await page.GotoAsync(new Uri(url, "/association/modules/campaigns-funding").AbsoluteUri);
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Kampanya Yönetimi", Exact=true })).ToBeVisibleAsync();
@@ -161,7 +173,7 @@ public sealed class CampaignBrowserTests
         var page = await context.NewPageAsync();
         await page.GotoAsync(new Uri(url, "/association/login").AbsoluteUri);
         await Assertions.Expect(page).ToHaveTitleAsync("Dernek Yönetimi Girişi | DernekOtomasyonu");
-        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.Locator("form.login-form .login-example").ClickAsync();
         await page.WaitForURLAsync("**/association");
         await Assertions.Expect(page).ToHaveTitleAsync("Genel Bakış | DernekOtomasyonu");
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Genel Bakış", Exact = true })).ToBeVisibleAsync();
@@ -244,7 +256,7 @@ public sealed class CampaignBrowserTests
         await using var context = await browser.NewContextAsync(new() { Locale = "tr-TR", ViewportSize = new() { Width = 1280, Height = 800 } });
         var page = await context.NewPageAsync();
         await page.GotoAsync(new Uri(url, "/association/login").AbsoluteUri);
-        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.Locator("form.login-form .login-example").ClickAsync();
         await page.WaitForURLAsync("**/association");
         await page.GotoAsync(new Uri(url, "/association/modules/in-kind-aid").AbsoluteUri);
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Depo Stoku", Exact = true })).ToBeVisibleAsync();
@@ -282,6 +294,7 @@ public sealed class CampaignBrowserTests
         await db.InKindInventory.Where(x => x.Id == stock.Id).ExecuteUpdateAsync(s =>
             s.SetProperty(x => x.ExpiryDate, DateTime.UtcNow.Date.AddDays(-1)));
         await page.ReloadAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Yeni Stok Girişi", Exact = true })).ToBeEnabledAsync();
         await Assertions.Expect(stockRow.GetByText("Tarihi geçti", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(stockRow.GetByRole(AriaRole.Button, new() { Name = "Sevk Et", Exact = true })).ToBeDisabledAsync();
     }
@@ -304,7 +317,7 @@ public sealed class CampaignBrowserTests
         await using var context = await browser.NewContextAsync(new() { Locale = "tr-TR", ViewportSize = new() { Width = 1280, Height = 800 } });
         var page = await context.NewPageAsync();
         await page.GotoAsync(new Uri(url, "/association/login").AbsoluteUri);
-        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.Locator("form.login-form .login-example").ClickAsync();
         await page.WaitForURLAsync("**/association");
         await page.GotoAsync(new Uri(url, "/association/modules/cash-aid").AbsoluteUri);
         var row = page.GetByRole(AriaRole.Row).Filter(new() { HasText = aid.BeneficiaryName });
@@ -344,7 +357,7 @@ public sealed class CampaignBrowserTests
         var page=await context.NewPageAsync();
         await page.GotoAsync(new Uri(url,"/association/login").AbsoluteUri);
         await Assertions.Expect(page.GetByText("Demo hesabı",new(){Exact=true})).ToBeVisibleAsync();
-        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.Locator("form.login-form .login-example").ClickAsync();
         await page.WaitForURLAsync("**/association");
         await page.GotoAsync(new Uri(url,"/association/modules/members-donors").AbsoluteUri);
         await Assertions.Expect(page.GetByRole(AriaRole.Heading,new(){Name="Bağışçılar",Exact=true}).First).ToBeVisibleAsync();

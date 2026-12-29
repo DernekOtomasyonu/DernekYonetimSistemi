@@ -15,17 +15,15 @@ Tüm görsel bileşenler `Dernek.Client/Components/Shared/` altındadır; aynı 
 | Dernek Yönetimi (Merchant / Tenant Admin) | `TenantAdmin` | `/association/login` | `/association`, `/association/modules/{slug}` (18 operasyon modülü + Ayarlar) |
 | Üye Portalı (User) | `Member` | `/member/login` | `/member` (+ sacrifices-projects / payments / profile) |
 
-Landing sayfası `/` altında; istatistikler veritabanından canlı gelir.
+Ana sayfa `/` altında açılır. Platform istatistikleri yalnız etkin platform yöneticisine gösterilir.
 Admin, bir kiracının paneline cookie claim'iyle *impersonation* yapabilir
 ("Panele Geç" → dernek panelinde "Admin Paneline Dön" butonu görünür).
 
-### Demo hesapları (seed)
+### Yerel örnek hesaplar
 
-Parola hepsinde: `DernekOtomasyonu2026!` (production'da değiştirin)
+İzole bir geliştirme veritabanında `Development` ve `Database:Seed=true` ile ilk kurulumu yapın. Yerel makinede `localhost` veya `127.0.0.1` üzerinden üç portalın giriş sayfasında **Demo hesabı** seçeneği görünür. Bu seçenek sadece yeni geliştirme verisiyle oluşturulmuş, ilgili role ayrılmış örnek kaydı açar. Ortak parola yoktur. Parola alanı gerçek kullanıcı girişi için boş bırakılır.
 
-- Platform Admin: `superadmin@dernekotomasyonu.org.tr`
-- Dernek (DernekOtomasyonu): `kerem.basar@dernekotomasyonu.org.tr` · diğer dernekler: `baskan@assoc-0X.org.tr`
-- Üye: `ahmet.karahan@dernekotomasyonu.org.tr` (UYE-1001)
+Önceki örnek veritabanları kendiliğinden güncellenmez. Mevcut veriyi koruyun. Örnek hesapla yeni prova için ayrı bir geliştirme veritabanı kullanın. Üretimde ve diğer geliştirme dışı ortamlarda uygulama eski veya yeni örnek hesaplarla başlatılamaz.
 
 ## Projeler
 
@@ -113,7 +111,8 @@ dotnet test Dernek.slnx
 
 ## Notlar
 
-- Parolalar PBKDF2-SHA256 ile hashlenir. Demo parolası `DernekOtomasyonu2026!` — production'da değiştirin.
-- Login POST uçları (`/auth/admin-login`, `/auth/association-login`, `/auth/member-login`) antiforgery'sizdir
-  (Blazor interactive formları için pratik yol); production'da antiforgery/token eklenmesi önerilir.
+- Giriş, çıkış ve dernek oturumu değiştirme işlemleri POST ve form doğrulama belirteci gerektirir. Genel çıkış yolu `POST /auth/logout` olarak kullanılmalıdır. Eski GET bağlantısı oturumu sonlandırmaz.
+- Kullanıcı rolü, etkinlik ve dernek yetkisi kimlik doğrulama çerezi işlenirken tekrar okunur. Geliştirme dışı ortamlarda güvenli oturum çerezi için HTTPS gereklidir.
+- `GET /health/ready` veritabanına ve gerekli etkin yönetici kayıtlarına erişilebiliyorsa 204, aksi halde 503 döner. Bu uç harici sağlayıcıların, gerçek ödeme tesliminin veya pilot kabulün doğrulandığı anlamına gelmez.
+- Saha medyası işleme sunucusunda FFmpeg, yazılabilir özel `/tmp/codex` ve yeterli disk kapasitesi gerekir. Dağıtımlar arasında ASP.NET Core Data Protection anahtarlarının korunduğunu doğrulayın. Üretime geçiş kontrolleri [geliştirme planında](docs/aid-operations/DEVELOPMENT-PLAN.md) yer alır.
 - Yazı boyutu ayarı (16/18/20px) ve koyu tema `localStorage`'da saklanır (`dernek.js`).

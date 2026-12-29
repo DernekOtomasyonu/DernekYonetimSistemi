@@ -45,6 +45,7 @@ jobs:
           exit 1
       - name: Build and install browser test runtime
         run: |
+          if ! command -v ffmpeg >/dev/null; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
           dotnet build Dernek.slnx -m:1 -p:UseSharedCompilation=false -nodeReuse:false
           pwsh tests/Dernek.Tests/bin/Debug/net11.0/playwright.ps1 install --with-deps chromium
       - name: Run PostgreSQL and browser acceptance tests
@@ -61,8 +62,9 @@ jobs:
           web_pid=$!
           trap 'kill "$web_pid" 2>/dev/null || true' EXIT
           ready=false
-          for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:17861/ >/dev/null; then ready=true; break; fi
+          for attempt in $(seq 1 300); do
+            kill -0 "$web_pid" || break
+            if curl -fs --max-time 3 http://127.0.0.1:17861/health/ready >/dev/null; then ready=true; break; fi
             sleep 1
           done
           if [ "$ready" != true ]; then echo "Disposable web host did not start."; exit 1; fi
