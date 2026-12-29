@@ -1,23 +1,61 @@
-:root {
-    --press-duration: 100ms;
-    --press-easing: cubic-bezier(.17, .67, .45, 1);
-}
-
-:is(button, a[href], summary, select, [role="button"], [role="switch"],
-    input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"]),
-    label:has(input[type="file"])):not(:disabled, [aria-disabled="true"], .ui-menu-backdrop, :has(input:disabled)) {
+:where(button, a[href], summary, select, [role="button"], [role="switch"],
+       input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"]),
+       label:has(input[type="file"])) {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
-    transition: filter var(--press-duration) var(--press-easing),
-                background-color var(--press-duration) ease, border-color var(--press-duration) ease,
-                color var(--press-duration) ease, box-shadow var(--press-duration) ease;
+}
 
-    &:active {
-        filter: brightness(.92);
-        box-shadow: inset 0 0 0 100vmax rgb(110 125 148 / 10%);
+@media (prefers-reduced-motion: no-preference) {
+    :is(button, a[href], summary, [role="button"], [role="switch"],
+        input:is([type="button"], [type="submit"], [type="reset"], [type="checkbox"], [type="radio"]),
+        label:has(input[type="file"], input[type="radio"])):not(:disabled, [aria-disabled="true"], .ui-menu-backdrop, :has(input:disabled)) {
+        transition: scale var(--ui-motion) ease-out, background-color var(--ui-motion),
+                    color var(--ui-motion), border-color var(--ui-motion), opacity var(--ui-motion);
+
+        &:active:not(select) {
+            scale: var(--ui-control-press-scale, .98);
+        }
+    }
+}
+
+:where(a[href], summary, button, select, [role="button"], [role="switch"]):focus-visible {
+    outline: 2px solid var(--ui-primary);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) {
+    :is(a[href], .ui-icon-btn, .ui-dialog-close, .ui-toast-close):not(:disabled, [aria-disabled="true"]):hover {
+        color: var(--ui-primary);
     }
 
-    @media (prefers-reduced-motion: reduce) {
+    .ui-btn:is(a[href], button):not(:disabled, [aria-disabled="true"]):hover {
+        color: var(--ui-button-text);
+    }
+
+    :is(.ui-icon-btn, .ui-dialog-close, .ui-toast-close):not(:disabled, [aria-disabled="true"]):hover {
+        opacity: .8;
+    }
+}
+
+:is(.ui-icon-btn, .ui-dialog-close, .ui-toast-close, .ui-grid-command, .ui-grid-page-btn):not(:disabled, [aria-disabled="true"]):active {
+    background: var(--ui-surface-pressed);
+}
+
+:is(.ui-icon-btn, .ui-dialog-close, .ui-toast-close):not(:disabled, [aria-disabled="true"]):active {
+    opacity: .6;
+}
+
+:where(input[type="checkbox"], input[type="radio"]) {
+    accent-color: var(--ui-primary);
+}
+
+html.ui-theme-changing * {
+    transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :is(button, a[href], summary, select, [role="button"], [role="switch"], input,
+        label:has(input[type="file"], input[type="radio"]), table.ui-grid td) {
         transition: none;
     }
 }

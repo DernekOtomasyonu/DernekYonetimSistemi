@@ -152,3 +152,29 @@ TelegramService.StoreVideoAsync tenant ve doğrulanmış TelegramUserId ile CRM 
 - Test: `tests/Dernek.Tests/{ErpLogicTests,ServiceFlowTests,TenantIsolationTests,MemberRegistrationUiTests}.cs`. Önceki çalışmada 61 test geçtiği raporlandı; bu analiz aşamasında test çalıştırılmadı ve sonuçlar yeniden doğrulanmış sayılmıyor.
 
 **Sonuç:** yardım operasyonları için ortak yardım organizasyonu motoruna sahip modüler monolit en düşük geçiş riskini sunar. Tasarım devamı: [ARCHITECTURE.md](ARCHITECTURE.md), [DATABASE.md](DATABASE.md), [API.md](API.md), [DEVELOPMENT-PLAN.md](DEVELOPMENT-PLAN.md).
+
+## 12. Bağıştan saha onayına kadar izlenebilirlik · 29 Aralık 2026
+
+Kurban ekranında üç farklı soru aynı durum alanıyla yanıtlanıyordu. Bir hisse için tutarın tahsil edilip edilmediği, bir hayvandaki yerin kesinleşip kesinleşmediği ve bağışçıyla paylaşılabilecek bir dosyanın bulunup bulunmadığı artık ayrı izleniyor. Ürün karşılaştırması ve açık kalan yetenekler [sektör incelemesinde](OPERATION-RESEARCH.md#10-dernek-yazılımlarının-karşılaştırılması--29-aralık-2026) yer alıyor.
+
+| İhtiyaç | İncelemede bulunan sorun | Uygulamadaki karşılık |
+|---|---|---|
+| Hisse bedeli | Tek birim bedeli yuvarlayıp adetle çarpmak kuruş kaybettiriyordu. | Kuruşlar belge içinde numaralı hisselere dağıtılır. Grup, bekleyen bakiye, yazdırma ve Excel aynı hesaplamayı kullanır. |
+| Ortak hayvan | Doğrudan kurban belgesi ve kampanya siparişi ayrı akışlardı. İkinci bağış açma veya aynı hisseleri tekrar sayma riski vardı. | Uygun belgeler tek işlemde mevcut ödemeleriyle siparişe bağlanır. Bir belgenin birden çok grupta bulunması ve bir hayvanda birden çok bağışçı olması desteklenir. |
+| Yetki ve mali mutabakat | Belge, bağış, sicil ve saha kayıtları arasındaki çelişkiyi operatör her ekranda fark edemiyordu. | Aynı dernekteki mükerrer belge, birden çok etkin tahsilat, iptal edilmiş tek ödeme, tutar, sahiplik veya hisse uyuşmazlığı incelemeye ayrılır. Finans defterinde silme, birleştirme veya uydurma düzeltme yapılmaz. |
+| Plan ve saha | Ödeme veya vekâlet değişince eski bir plan yeniden kullanılabiliyor, aynı hedef için görev tekrar üretilebiliyordu. | Yeniden kontrol, görev ataması, görev onayı ve kampanya kapatmada kapsam, miktar ve son durum doğrulanır. Kesinleşmiş yerleşim varsa iade için önce yetkili operasyon düzeltmesi gerekir. |
+| Bağışçı | Benzer isimlerin karışması, geçmiş medya sayılarının oynatılabilir dosya sanılması ve üye olmayan kişinin girişinin başarısız olması mümkündü. | Aktif üyelik veya doğrulanmış süreli erişim koduyla yalnız kişiye bağlı belge, kendi hisse numaraları ve yayımlanmış kanıtlar sunulur. Diğer hissedarların kimliği ve serbest grup adları paylaşılmaz. |
+| Üye, proje ve finans | Ayrı katkı formları, tekrarlı aidat işlemleri ve döviz iadesindeki brüt toplam farklı sonuç veriyordu. | Ortak bağış formu, tek açık aidat talebi ve onaylı iadenin asıl TL karşılığı kullanılır. Gerçekleşen kur farkı muhasebede ayrıca izlenir. |
+
+### İşletim örneği
+
+1. **Kurban Bağışları → Bağış Kayıtları** ekranında sicili seçin. 100,01 TL ve üç hisse kaydında sıra tutarları 33,34 TL, 33,34 TL ve 33,33 TL olur. İlk iki hisseyi gruba alırsanız grupta 66,68 TL, bekleyende 33,33 TL kalır. Gruplama ödeme teyidi oluşturmaz.
+2. **Hisse Grupları** ekranında aynı yıl, dönem, tür ve bölgedeki hisseleri kapasite içinde paylaştırın. Belgeden grup adına tıkladığınızda o grubun ayrıntıları açılır. Sicil, grup ve belge numarasıyla arama yapılabilir. Bekleyen satırlar dolu gruplara eklenemez.
+3. **Saha Bağlantısını İncele** ile birbirine bağlı tüm belgeleri kontrol edin. Sabit fiyatlı üründe her belgenin toplamı, hisse adedi ile onaylı birim fiyatın çarpımına eşit olmalıdır. Örnekteki 100,01 TL için 33,34 TL fiyat seçilemez. Fark silinmez ve yazılım kendiliğinden yeni fiyat veya tahsilat üretmez.
+4. İki hissesi 200 TL olan bir belge ve bir hissesi 100 TL olan ikinci belge, diğer koşullar da uygunsa 100 TL fiyatla bağlanabilir. İlk belgenin bir hissesi ikinci belgeyle aynı grupta, diğeri başka grupta kalabilir. Her belgeye ayrı sipariş açılır. Toplam üç hisse ve 300 TL korunur.
+5. **Kesim Takibi** üzerinden vekâlet kanıtlarını, onaylı fiyat ve kapasiteyi, küpeyi ve sıra numaralarını kontrol edin. Ayrı yetkili planı onaylar. Yeniden kontrolden sonra kesinleştirilir. Saha çalışanı yalnız kendisine atanmış görevi görür. Fiziksel işlem ve uygunluk kararları yetkili personele aittir.
+6. Üye, **Kurban ve Projeler** ekranında kendi payını görür. Üye olmayan kişi, doğrulanmış kanal için hazırlanmış tek kullanımlık kodla **Bağış ve hisse kayıtlarım** sayfasını açar. Medyanın yayımlanması, bildirim teslimi ve yararlanıcıya fiilî teslim ayrı durumlardır.
+
+### Kapsam sınırı
+
+Bu çalışma mevcut modüllerdeki bağlantıları ve doğrulamaları kapsar. Bankadan canlı veri, yinelenen ödeme talimatı, tedarikçi teklifi ve gerçekleşen hisse maliyeti ile yararlanıcı bazlı fiziki teslimin tamamlanması ayrı kapsam gerektirir. Saha görevi onayından yararlanıcının teslim aldığı sonucu çıkarılmaz. Canlı Telegram, SMS, e-posta ve banka işlemleri için bağımsız yapılandırma, kurum yetkisi ve gerçek cihaz kabulü gerekir.

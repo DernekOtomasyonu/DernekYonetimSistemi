@@ -1,105 +1,187 @@
 @inject IAidService AidService
 @inject TenantContextInitializer TenantInit
+@inject NavigationManager Navigation
 
-<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Sürdürülebilir Yardımlar" Subtitle="Mikro kredi, yetim sponsorluğu ve kalıcı altyapı programları." ><Actions><UiButton Variant="Primary" Icon="add" OnClick="OpenNew">Yeni Program</UiButton></Actions></PageHeader>
+<PageHeader Title="@Title" Subtitle="@Subtitle">
+    <Actions>
+        @if (Mode == ViewMode.List)
+        {
+            <UiButton Variant="Primary" Icon="add" Href="@AppRoutes.AssociationSustainableNew">Yeni Program</UiButton>
+        }
+        else
+        {
+            <UiButton Variant="Outlined" Icon="arrow_back" Href="@BackPath">Geri</UiButton>
+            @if (Mode == ViewMode.Program && _program is { } program)
+            {
+                <UiButton Variant="Primary" Icon="add" Href="@AppRoutes.AssociationSustainableDonationPath(program.Id)">Programa Bağış Kaydet</UiButton>
+            }
+        }
+    </Actions>
+</PageHeader>
 <UiAlert Text="@_error" IsError="true" />
-<UiAlert Text="@_message" />
-<div class="project-card-grid sustainable-card-grid">
-    @foreach (var s in _items)
-    {
-        <article class="ui-card project-card sustainable-card" @key="s.Id">
-            <header class="project-card-header">
-                <span class="project-card-icon"><UiIcon Name="@ProgramIcon(s.Model)" /></span>
-                <div class="project-card-title">
-                    <span class="project-card-kind">@DisplayNames.Of(s.Model)</span>
-                    <h2>@s.Title</h2>
-                </div>
-                <StatusBadge Text="@DisplayNames.Of(s.Status)" />
-            </header>
-            <div class="project-card-content">
-                <div class="project-card-meta">
-                    <span><UiIcon Name="location_on" /> @Location(s)</span>
-                </div>
-                <dl class="sustainable-metrics">
-                    <div><dt><UiIcon Name="groups" /> Yararlanıcı</dt><dd>@s.BeneficiaryCount.ToString("N0")</dd></div>
-                    <div><dt><UiIcon Name="payments" /> Aylık taahhüt</dt><dd>@UiFormat.MoneyTry(s.MonthlyCommitmentTry)</dd></div>
-                </dl>
-                <div class="project-budget sustainable-progress">
-                    <div class="project-budget-label"><span>Fonlanma oranı</span><strong>%@Math.Clamp(s.FundedPct, 0, 100)</strong></div>
-                    <div class="project-budget-track" role="progressbar" aria-label="Fonlanma oranı" aria-valuenow="@Math.Clamp(s.FundedPct, 0, 100)" aria-valuemin="0" aria-valuemax="100"><div style="width:@Math.Clamp(s.FundedPct, 0, 100)%"></div></div>
-                </div>
-                <UiButton Icon="receipt_long" Variant="Tonal" OnClick="() => OpenDetailAsync(s)">Bağış detayları</UiButton>
-            </div>
-        </article>
-    }
-</div>
-@if (_items.Count == 0) { <UiCard><div class="ui-empty">Program yok</div></UiCard> }
+<UiAlert Text="@SuccessMessage" />
 
-@if (_detail is { } program)
+@if (_loading)
 {
-    @if (_registering)
-    {
-        <DonationRegistrationDialog Program="program" OnClose="() => _registering = false" OnSaved="() => OpenDetailAsync(program)" />
-    }
-    else
-    {
-        <UiDialog Visible="true" Wide="true" Title="@program.Title" Icon="eco" OnClose="() => _detail = null">
-            <ChildContent>
-                <p>@Location(program) · @DisplayNames.Of(program.Model)</p>
-                <DonationHistoryGrid Title="Programa bağlı bağışlar" Items="_donations" />
-            </ChildContent>
-            <Footer>
-                <UiButton Variant="Text" OnClick="() => _detail = null">Kapat</UiButton>
-                <UiButton Variant="Primary" Icon="add" OnClick="() => _registering = true">Programa bağış kaydet</UiButton>
-            </Footer>
-        </UiDialog>
-    }
+    <UiCard><div class="ui-empty" role="status">Yükleniyor…</div></UiCard>
+}
+else if (Mode == ViewMode.List && string.IsNullOrEmpty(_error))
+{
+    <div class="sustainable-card-grid">
+        @foreach (var s in _items)
+        {
+            var funded = Math.Clamp(s.FundedPct, 0, 100);
+            <article class="ui-card sustainable-card" @key="s.Id">
+                <header class="sustainable-card-header">
+                    <span class="sustainable-card-icon"><UiIcon Name="@ProgramIcon(s.Model)" /></span>
+                    <div class="sustainable-card-title">
+                        <span>@DisplayNames.Of(s.Model)</span>
+                        <h2>@s.Title</h2>
+                    </div>
+                </header>
+
+                <div class="sustainable-card-meta">
+                    <span class="sustainable-location"><UiIcon Name="location_on" /><span>@Location(s)</span></span>
+                    <StatusBadge Text="@DisplayNames.Of(s.Status)" />
+                </div>
+
+                <dl class="sustainable-metrics">
+                    <div><dt>Yararlanıcı</dt><dd>@s.BeneficiaryCount.ToString("N0")</dd></div>
+                    <div><dt>Aylık taahhüt</dt><dd>@UiFormat.MoneyTry(s.MonthlyCommitmentTry)</dd></div>
+                </dl>
+
+                <div class="sustainable-progress">
+                    <div class="sustainable-progress-label"><span>Fonlanma oranı</span><strong>%@funded</strong></div>
+                    <div role="progressbar" aria-label="Fonlanma oranı" aria-valuenow="@funded" aria-valuemin="0" aria-valuemax="100">
+                        <UiProgress Value="@funded" />
+                    </div>
+                </div>
+
+                <footer class="sustainable-card-footer">
+                    <a href="@AppRoutes.AssociationSustainableProgramPath(s.Id)" class="sustainable-card-link"
+                       aria-label="@($"{s.Title} bağış detayları")">
+                        <span>Bağış detayları</span><UiIcon Name="arrow_forward" />
+                    </a>
+                </footer>
+            </article>
+        }
+    </div>
+    @if (_items.Count == 0) { <UiCard><div class="ui-empty">Program yok</div></UiCard> }
+}
+else if (Mode == ViewMode.New && string.IsNullOrEmpty(_error))
+{
+    <RecordFormDialog Visible="true" FullPage="true" Title="@Title" Error="@_newError" Saving="@_newSaving" OnClose="GoBack" OnSave="SaveNewAsync">
+        <RecordFormSection Title="Program bilgileri" Icon="eco">
+            <div class="record-form-grid">
+                <UiTextField Label="Program adı" @bind-Value="_title" Required="true" />
+                <UiSelect Label="Program modeli" Items="EnumSelect.Of<SustainableModel>()" @bind-Value="_model" />
+            </div>
+            <AddressPicker Depth="1" @bind-Country="_country" @bind-City="_region" />
+            <div class="record-form-grid">
+                <UiTextField Label="Yararlanıcı sayısı" @bind-Value="_count" Type="number" Required="true" />
+                <UiAmountField Label="Aylık taahhüt (TRY)" @bind-Value="_commitment" Required="true" />
+            </div>
+        </RecordFormSection>
+    </RecordFormDialog>
+}
+else if (_program is null && string.IsNullOrEmpty(_error))
+{
+    <UiCard><div class="ui-empty">Program bulunamadı.</div></UiCard>
+}
+else if (Mode == ViewMode.Program && _program is not null && string.IsNullOrEmpty(_error))
+{
+    <DonationHistoryGrid Title="Programa bağlı bağışlar" Items="@_donations" />
+}
+else if (Mode == ViewMode.Donation && _program is not null && string.IsNullOrEmpty(_error))
+{
+    <DonationRegistrationDialog FullPage="true" Program="@_program" OnClose="GoBack" OnSaved="DonationSaved" />
 }
 
-<RecordFormDialog Visible="@_newOpen" Title="Yeni Sürdürülebilir Yardım Programı" Icon="eco" Error="@_newError" Saving="@_newSaving" OnClose="CloseNew" OnSave="SaveNewAsync">
-    <RecordFormSection Title="Yeni Sürdürülebilir Yardım Programı" Icon="eco">
-        <UiTextField Label="Program adı" @bind-Value="_title" Type="text" Required="true" />
-        <UiSelect Label="Program modeli" Items="EnumSelect.Of<SustainableModel>()" @bind-Value="_model" />
-        <AddressPicker Depth="1" @bind-Country="_country" @bind-City="_region"  />
-        <UiTextField Label="Yararlanıcı sayısı" @bind-Value="_count" Type="number" Required="true" />
-        <UiAmountField Label="Aylık taahhüt (TRY)" @bind-Value="_commitment" Required="true" />
-    </RecordFormSection>
-</RecordFormDialog>
-
 @code {
-    private SustainableProgram? _detail;
-    private List<Donation> _donations = [];
-    private bool _registering, _loadingDetail;
+    public enum ViewMode { List, New, Program, Donation }
 
-    private async Task OpenDetailAsync(SustainableProgram program)
+    [Parameter] public ViewMode Mode { get; set; }
+    [Parameter] public Guid? ProgramId { get; set; }
+    private const string ProgramSaved = "sustainable-program-saved";
+    private const string DonationRecorded = "sustainable-donation-saved";
+
+    private string Title => Mode switch
     {
-        if (_loadingDetail) return;
-        _loadingDetail = true;
-        _registering = false;
-        _detail = null;
-        _error = "";
+        ViewMode.New => "Yeni Sürdürülebilir Yardım Programı",
+        ViewMode.Program => _program?.Title ?? "Program Detayı",
+        ViewMode.Donation => "Programa Bağış Kaydı",
+        _ => "Sürdürülebilir Yardımlar"
+    };
+    private string Subtitle => (Mode, _program) switch
+    {
+        (ViewMode.Program, { } program) => $"{Location(program)} · {DisplayNames.Of(program.Model)}",
+        (ViewMode.Donation, { } program) => program.Title,
+        _ => ""
+    };
+    private string BackPath => Mode == ViewMode.Donation && _program is { } program
+        ? AppRoutes.AssociationSustainableProgramPath(program.Id)
+        : AppRoutes.AssociationSustainable;
+    private string SuccessMessage => (Mode, Navigation.HistoryEntryState) switch
+    {
+        (ViewMode.List, ProgramSaved) => "Program kaydedildi.",
+        (ViewMode.Program, DonationRecorded) when _program is not null => "Bağış kaydedildi.",
+        _ => ""
+    };
+
+    private List<SustainableProgram> _items = [];
+    private SustainableProgram? _program;
+    private List<Donation> _donations = [];
+    private bool _loading = true;
+    private string _error = "";
+    private bool _newSaving;
+    private string _newError = "";
+    private string _title = "", _model = nameof(SustainableModel.WaterWellAndInfrastructure);
+    private string _country = "Türkiye", _region = "", _count = "0", _commitment = "0";
+
+    protected override async Task OnInitializedAsync()
+    {
         try
         {
-            _donations = await AidService.ListProgramDonationsAsync(program.Id);
-            _detail = program;
+            await TenantInit.ApplyAsync();
+            if (Mode == ViewMode.List)
+                _items = await AidService.ListSustainableAsync();
+            else if (ProgramId is { } id)
+            {
+                _program = await AidService.FindSustainableAsync(id);
+                if (_program is not null && Mode == ViewMode.Program)
+                    _donations = await AidService.ListProgramDonationsAsync(id);
+            }
         }
-        catch (Exception) { _error = "Programın bağış kayıtları yüklenemedi."; }
-        finally { _loadingDetail = false; }
+        catch (Exception)
+        {
+            _error = "Program bilgileri yüklenemedi.";
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
-    private bool _newOpen, _newSaving;
-    private string _newError="";
-    private string _title="",_model="",_country="",_region="",_count="",_commitment="",_message="";
-    private void OpenNew() { _title=_region="";_country="Türkiye";_model=nameof(SustainableModel.WaterWellAndInfrastructure);_count="0";_commitment="0"; _newError=""; _newOpen=true; }
-    private void CloseNew() { if(!_newSaving)_newOpen=false; }
+    private void GoBack() => Navigation.NavigateTo(BackPath);
+    private void DonationSaved() => NavigateAfterSave(BackPath, DonationRecorded);
+
+    private void NavigateAfterSave(string path, string state) =>
+        Navigation.NavigateTo(path, new NavigationOptions { ReplaceHistoryEntry = true, HistoryEntryState = state });
+
     private async Task SaveNewAsync()
     {
-        if(_newSaving)return;
-        _newSaving=true;_newError="";
-        try { await AidService.AddSustainableAsync(new(_title,EnumSelect.Parse<SustainableModel>(_model),_country,_region,int.TryParse(_count,out var n)?n:-1,RecordFormValues.Money(_commitment,"Taahhüt",true))); _message="Program kaydedildi."; _newOpen=false; await ReloadAsync(); }
-        catch(InvalidOperationException ex){_newError=ex.Message;}
-        catch(Exception){_newError="Kayıt tamamlanamadı. Bilgileri ve yetkinizi kontrol ediniz.";}
-        finally{_newSaving=false;}
+        if (_newSaving) return;
+        _newSaving = true;
+        _newError = "";
+        try
+        {
+            await AidService.AddSustainableAsync(new(_title, EnumSelect.Parse<SustainableModel>(_model), _country, _region,
+                int.TryParse(_count, out var count) ? count : -1, RecordFormValues.Money(_commitment, "Taahhüt", true)));
+            NavigateAfterSave(AppRoutes.AssociationSustainable, ProgramSaved);
+        }
+        catch (InvalidOperationException ex) { _newError = ex.Message; }
+        catch (Exception) { _newError = "Kayıt tamamlanamadı. Bilgileri ve yetkinizi kontrol ediniz."; }
+        finally { _newSaving = false; }
     }
 
     private static string ProgramIcon(SustainableModel model) => model switch
@@ -116,8 +198,4 @@
         var location = string.Join(" · ", parts);
         return string.IsNullOrEmpty(location) ? "Bölge belirtilmedi" : location;
     }
-    private List<SustainableProgram> _items = [];
-    private string _error = "";
-    protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
-    private async Task ReloadAsync() { try { _items = await AidService.ListSustainableAsync(); } catch (Exception ex) { _error = ex.Message; } }
 }

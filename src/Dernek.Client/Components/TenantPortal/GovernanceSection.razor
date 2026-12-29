@@ -6,20 +6,25 @@
 </PageHeader>
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
-<UiGrid TItem="GovernanceMeeting" Schema="@MeetingSchema" Items="@_meetings" Title="Toplantılar" Icon="groups">
-    <RowTemplate Context="m"><td>@m.Title<br /><small>@(m.Kind == GovernanceMeetingKind.Board ? "Yönetim Kurulu" : "Genel Kurul")</small></td><td>@UiFormat.Date(m.MeetingDateUtc)</td><td>@m.Location</td><td>@m.AttendeeCount / @m.EligibleCount (gereken @m.RequiredQuorum)</td><td>@(m.MinutesEvidenceId.HasValue ? "Tutanak kayıtlı" : "Bekliyor")</td><td>@(m.NoticeDateUtc.HasValue ? UiFormat.Date(m.NoticeDateUtc.Value) : "—")</td><td><UiButton Variant="Text" Small="true" OnClick="() => SelectAsync(m)">Ayrıntı</UiButton></td></RowTemplate>
-</UiGrid>
-@if (_selected is { } m)
-{
-    <UiCard Title="@m.Title">
-        <UiArticleView Value="@m.Agenda" />
-        <div class="row">@if (!m.MinutesEvidenceId.HasValue) { <UiButton Variant="Outlined" OnClick='() => Open("minutes")'>Tutanak Kaydet</UiButton> }
-            @if (m.MinutesEvidenceId.HasValue && !m.NoticeEvidenceId.HasValue) { <UiButton Variant="Outlined" OnClick='() => Open("decision")'>Karar Kaydet</UiButton><UiButton Variant="Outlined" OnClick='() => Open("notice")'>Bildirim Kaydet</UiButton> }</div>
-    </UiCard>
-    <UiGrid TItem="GovernanceDecision" Schema="@DecisionSchema" Items="@_decisions" Title="Kurul Kararları" Icon="description">
-        <RowTemplate Context="d"><td>@d.DecisionNumber</td><td>@ArticleContent.PlainText(d.Description)</td><td>@d.VotesFor</td><td>@d.VotesAgainst</td><td>@d.Abstained</td><td>@(d.Adopted ? "Kabul" : "Ret")</td></RowTemplate>
+<UiWorkspaceTabs Label="Toplantılar ve kararlar" Tabs="@Tabs" @bind-Value="_tab" />
+<div hidden="@(_tab != "list")">
+    <UiGrid TItem="GovernanceMeeting" Schema="@MeetingSchema" Items="@_meetings" Title="Toplantılar" Icon="groups">
+        <RowTemplate Context="m"><td>@m.Title<br /><small>@(m.Kind == GovernanceMeetingKind.Board ? "Yönetim Kurulu" : "Genel Kurul")</small></td><td>@UiFormat.Date(m.MeetingDateUtc)</td><td>@m.Location</td><td>@m.AttendeeCount / @m.EligibleCount (gereken @m.RequiredQuorum)</td><td>@(m.MinutesEvidenceId.HasValue ? "Tutanak kayıtlı" : "Bekliyor")</td><td>@(m.NoticeDateUtc.HasValue ? UiFormat.Date(m.NoticeDateUtc.Value) : "—")</td><td><UiButton Variant="Text" Small="true" OnClick="() => SelectAsync(m, openDetails: true)">Ayrıntı</UiButton></td></RowTemplate>
     </UiGrid>
-}
+</div>
+<div hidden="@(_tab != "detail")">
+    @if (_selected is { } m)
+    {
+        <UiCard Title="@m.Title">
+            <UiArticleView Value="@m.Agenda" />
+            <div class="row">@if (!m.MinutesEvidenceId.HasValue) { <UiButton Variant="Outlined" OnClick='() => Open("minutes")'>Tutanak Kaydet</UiButton> }
+                @if (m.MinutesEvidenceId.HasValue && !m.NoticeEvidenceId.HasValue) { <UiButton Variant="Outlined" OnClick='() => Open("decision")'>Karar Kaydet</UiButton><UiButton Variant="Outlined" OnClick='() => Open("notice")'>Bildirim Kaydet</UiButton> }</div>
+        </UiCard>
+        <UiGrid TItem="GovernanceDecision" Schema="@DecisionSchema" Items="@_decisions" Title="Kurul Kararları" Icon="description">
+            <RowTemplate Context="d"><td>@d.DecisionNumber</td><td>@ArticleContent.PlainText(d.Description)</td><td>@d.VotesFor</td><td>@d.VotesAgainst</td><td>@d.Abstained</td><td>@(d.Adopted ? "Kabul" : "Ret")</td></RowTemplate>
+        </UiGrid>
+    }
+</div>
 <RecordFormDialog Visible="@_open" Title="@FormTitle" Icon="description" SaveLabel="Kaydet" Error="@_error" OnClose="() => _open = false" OnSave="SaveAsync">
     <RecordFormSection Title="Belgeye dayalı işlem" Icon="description">
         @if (_mode == "schedule")
@@ -45,6 +50,12 @@
     </RecordFormSection>
 </RecordFormDialog>
 @code {
+    private string _tab = "list";
+    private UiWorkspaceTabs.Tab[] Tabs =>
+    [
+        new("list", "Toplantılar", "groups"),
+        new("detail", "Kurul Kararları", "description", _selected is null),
+    ];
     private List<GovernanceMeeting> _meetings = []; private List<GovernanceDecision> _decisions = []; private List<ComplianceService.EvidenceInfo> _files = [];
     private GovernanceMeeting? _selected; private bool _open, _adopted;
     private string _mode = "", _kind = "GeneralAssembly", _title = "", _date = "", _invitation = "", _location = "", _description = "", _eligible = "", _quorum = "", _attendees = "", _chair = "", _attendance = "", _number = "", _yes = "0", _no = "0", _abstain = "0", _evidence = "", _error = "", _message = "";
@@ -55,7 +66,20 @@
     private static UiGridSchema<GovernanceDecision> DecisionSchema { get; } = new(d => d.Id, [new("Karar no", d => d.DecisionNumber, d => d.DecisionNumber),new("Metin", d => ArticleContent.PlainText(d.Description), d => ArticleContent.PlainText(d.Description)),new("Kabul", d => d.VotesFor, d => d.VotesFor),new("Ret", d => d.VotesAgainst, d => d.VotesAgainst),new("Çekimser", d => d.Abstained, d => d.Abstained),new("Sonuç", d => d.Adopted, d => d.Adopted ? "Kabul" : "Ret")]);
     protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
     private async Task ReloadAsync() { try { _meetings = await Service.MeetingsAsync(); _files = await Service.ListEvidenceAsync(); if (_selected != null) await SelectAsync(_meetings.Single(x => x.Id == _selected.Id)); } catch (Exception ex) { _error = ex.Message; } }
-    private async Task SelectAsync(GovernanceMeeting meeting) { try { _selected = meeting; _decisions = await Service.DecisionsAsync(meeting.Id); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SelectAsync(GovernanceMeeting meeting, bool openDetails = false)
+    {
+        try
+        {
+            _decisions = await Service.DecisionsAsync(meeting.Id);
+            _selected = meeting;
+            if (openDetails)
+                _tab = "detail";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
     private void Open(string mode) { _mode = mode; _title = _location = _description = _number = _evidence = _attendance = _error = ""; _date = _invitation = DateTime.Today.ToString("yyyy-MM-dd"); _adopted = false; _open = true; }
     private async Task SaveAsync()
     {

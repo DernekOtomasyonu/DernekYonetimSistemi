@@ -1,6 +1,8 @@
 @using Microsoft.Extensions.Hosting
 @inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
 @inject IAuthService AuthService
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject Microsoft.AspNetCore.Http.IHttpContextAccessor Context
 @* Üç giriş sayfası için ortak, statik POST formu. *@
 <div class="login-wrap">
     <div class="login-layout">
@@ -12,22 +14,22 @@
                 <p>Üyelik, bağış ve yardım operasyonlarınızı tek bir çalışma alanından yönetin.</p>
             </div>
             <svg class="login-illustration" viewBox="0 0 420 300" fill="none" aria-hidden="true">
-                <ellipse cx="210" cy="266" rx="173" ry="21" fill="#bfd9f5" opacity=".65"/>
-                <rect x="41" y="110" width="338" height="145" rx="19" fill="#fbfdff" stroke="#86afdc" stroke-width="2"/>
-                <path d="M41 130a20 20 0 0 1 20-20h298a20 20 0 0 1 20 20v17H41z" fill="#538fc9"/>
-                <circle cx="61" cy="129" r="4" fill="#dceaff"/><circle cx="74" cy="129" r="4" fill="#dceaff"/><circle cx="87" cy="129" r="4" fill="#dceaff"/>
-                <rect x="56" y="161" width="74" height="77" rx="9" fill="#eef5fe"/>
-                <rect x="142" y="161" width="221" height="12" rx="6" fill="#d7e9fa"/>
-                <rect x="142" y="184" width="103" height="54" rx="9" fill="#e5f1fd"/>
-                <rect x="258" y="184" width="105" height="54" rx="9" fill="#e8f7ef"/>
-                <path d="M158 222l20-13 16 7 31-21" stroke="#538fc9" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M278 211h65m-65 12h43" stroke="#70b393" stroke-width="5" stroke-linecap="round"/>
-                <circle cx="93" cy="180" r="13" fill="#8fb5dc"/><path d="M70 219v-6a23 23 0 0 1 46 0v6" fill="#8fb5dc"/>
-                <rect x="144" y="25" width="132" height="107" rx="23" fill="#fff" stroke="#a1c4e8" stroke-width="2"/>
-                <path d="M210 103c-13-11-43-30-43-48a19 19 0 0 1 38-4l5 6 5-6a19 19 0 0 1 38 4c0 18-30 37-43 48z" fill="#65a5d8"/>
-                <path d="M198 77l9 9 17-17" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-                <circle cx="96" cy="76" r="18" fill="#f5c78e"/><path d="M96 65v22m-11-11h22" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-                <circle cx="326" cy="61" r="19" fill="#95c9a8"/><path d="M316 60l7 7 13-14" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                <ellipse cx="210" cy="266" rx="173" ry="21" fill="var(--ui-accent-hover)" opacity=".65"/>
+                <rect x="41" y="110" width="338" height="145" rx="19" fill="var(--ui-surface)" stroke="var(--ui-primary)" stroke-width="2"/>
+                <path d="M41 130a20 20 0 0 1 20-20h298a20 20 0 0 1 20 20v17H41z" fill="var(--ui-action)"/>
+                <circle cx="61" cy="129" r="4" fill="var(--ui-action-ink)"/><circle cx="74" cy="129" r="4" fill="var(--ui-action-ink)"/><circle cx="87" cy="129" r="4" fill="var(--ui-action-ink)"/>
+                <rect x="56" y="161" width="74" height="77" rx="9" fill="var(--ui-primary-light)"/>
+                <rect x="142" y="161" width="221" height="12" rx="6" fill="var(--ui-accent-hover)"/>
+                <rect x="142" y="184" width="103" height="54" rx="9" fill="var(--ui-primary-light)"/>
+                <rect x="258" y="184" width="105" height="54" rx="9" fill="var(--ui-ok-soft)"/>
+                <path d="M158 222l20-13 16 7 31-21" stroke="var(--ui-action)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M278 211h65m-65 12h43" stroke="var(--ui-ok)" stroke-width="5" stroke-linecap="round"/>
+                <circle cx="93" cy="180" r="13" fill="var(--ui-accent)"/><path d="M70 219v-6a23 23 0 0 1 46 0v6" fill="var(--ui-accent)"/>
+                <rect x="144" y="25" width="132" height="107" rx="23" fill="var(--ui-surface)" stroke="var(--ui-accent)" stroke-width="2"/>
+                <path d="M210 103c-13-11-43-30-43-48a19 19 0 0 1 38-4l5 6 5-6a19 19 0 0 1 38 4c0 18-30 37-43 48z" fill="var(--ui-action)"/>
+                <path d="M198 77l9 9 17-17" stroke="var(--ui-action-ink)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="96" cy="76" r="18" fill="var(--ui-warn)"/><path d="M96 65v22m-11-11h22" stroke="var(--ui-action-ink)" stroke-width="3" stroke-linecap="round"/>
+                <circle cx="326" cy="61" r="19" fill="var(--ui-ok)"/><path d="M316 60l7 7 13-14" stroke="var(--ui-action-ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
             <div class="login-brand-footer"><span><UiIcon Name="verified_user" /> Güvenli oturum yönetimi</span><span>DERNEKOTOMASYONU · 2026</span></div>
         </aside>
@@ -41,12 +43,12 @@
                 <p>@Description</p>
             </div>
             <UiAlert Text="@Error" IsError="true" />
-            @if (Role == UserRole.Member)
+            @if (Role == UserRole.Member && _formTokens is { RequestToken: not null } tokens)
             {
                 <details class="member-code-entry" open="@(AidEntry && !PasswordError)">
                     <summary>Bağışçı erişim koduyla giriş</summary>
                     <form method="post" action="/api/v1/donor/access/verify" class="login-form">
-                        <AntiforgeryToken />
+                        <input type="hidden" name="@tokens.FormFieldName" value="@tokens.RequestToken" />
                         <label class="login-field">Dernek / Vakıf<div class="login-input-wrap"><UiIcon Name="account_balance" /><select name="slug" required>@foreach(var tenant in Tenants) { <option value="@tenant.Slug">@tenant.Name</option> }</select></div></label>
                         <label class="login-field">Tek kullanımlık erişim kodu<div class="login-input-wrap"><UiIcon Name="lock" /><input name="code" type="password" required maxlength="48" autocomplete="one-time-code" /></div></label>
                         <button class="ui-btn ui-btn--primary" type="submit">Kayıtlarımı aç</button>
@@ -59,11 +61,15 @@
                 {
                     <div class="login-field">
                         <label for="login-tenant">Dernek / Vakıf Çalışma Alanı</label>
-                        <div class="login-input-wrap">
+                        <div class="login-input-wrap @(Role == UserRole.TenantAdmin ? "login-tenant-control" : "")">
                             <UiIcon Name="account_balance" />
                             <select id="login-tenant" name="tenantId" required>
                                 @foreach (var tenant in TenantItems) { <option value="@tenant.Value" selected="@(tenant.Value == SelectedTenantId)">@tenant.Text</option> }
                             </select>
+                            @if (Role == UserRole.TenantAdmin)
+                            {
+                                <span class="login-tenant-chevron" aria-hidden="true"><UiIcon Name="expand_more" /></span>
+                            }
                         </div>
                     </div>
                 }
@@ -75,7 +81,7 @@
                     <label for="login-password">Şifre</label>
                     <div class="login-input-wrap"><UiIcon Name="lock" /><input id="login-password" type="password" name="password" value="@_demoPassword" autocomplete="current-password" required /></div>
                 </div>
-                @if (!string.IsNullOrEmpty(_demoEmail)) { <div class="login-demo-note"><UiIcon Name="info" /><div><strong>Demo hesabı</strong><span>@_demoEmail · Şifre: @_demoPassword</span></div></div> }
+                @if (!string.IsNullOrEmpty(_demoEmail)) { <div class="login-demo-note"><UiIcon Name="info" /><div><strong>Demo hesabı</strong><span>@_demoEmail@if (Role != UserRole.TenantAdmin) { <text> · Şifre: @_demoPassword</text> }</span></div></div> }
                 <button type="submit" class="ui-btn ui-btn--primary login-submit">@ButtonText <UiIcon Name="arrow_forward" /></button>
             </form>
             <nav class="login-role-links" aria-label="Diğer giriş seçenekleri">
@@ -97,12 +103,16 @@
     [Parameter] public string DemoEmail { get; set; } = "";
 
     private string _demoEmail = "", _demoPassword = "";
+    private Microsoft.AspNetCore.Antiforgery.AntiforgeryTokenSet? _formTokens;
     private Guid? _demoTenant;
     private string SelectedTenantId => _demoTenant?.ToString() ?? (Tenants.FirstOrDefault(t => t.Slug == "dernekotomasyonu") ?? Tenants.FirstOrDefault())?.Id.ToString() ?? "";
 
     protected override async Task OnParametersSetAsync()
     {
         _demoEmail = _demoPassword = "";
+        // Kod girişi statik HTML formudur. Çerezi ve doğrulama alanını aynı HTTP isteğinde üret.
+        if (Role == UserRole.Member && _formTokens == null && Context.HttpContext is { Response.HasStarted: false } http)
+            _formTokens = Antiforgery.GetAndStoreTokens(http);
         _demoTenant = null;
         // Only published seed accounts in the local development environment are prefilled.
         if (!HostEnvironment.IsDevelopment()) return;

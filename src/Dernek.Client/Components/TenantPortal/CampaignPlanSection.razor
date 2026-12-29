@@ -49,9 +49,9 @@
         <UiButton Disabled="@(_busy || _offset + 100 >= preview.Summary.Proposed + preview.Summary.Issues)" OnClick="() => View(preview.Summary.Plan.Id, _offset + 100)">@L("Sonraki","Next")</UiButton>
         @if (preview.Summary.Plan.Status == AllocationPlanStatus.Draft)
         {
-            @if (preview.Summary.Issues > 0 && preview.Items.Any(i => i.DraftGroupNumber.HasValue))
+            @if (preview.Items.Any(i => i.DraftGroupNumber.HasValue))
             {
-                <UiButton Disabled="@_busy" Icon="refresh" OnClick="AssignAnimals">@L("Bekleyen gruplara küpe ata","Assign tags to waiting groups")</UiButton>
+                <UiButton Disabled="@_busy" Icon="refresh" OnClick="AssignAnimals">@(preview.Summary.Issues > 0 ? L("Bekleyen gruplara küpe ata","Assign tags to waiting groups") : L("Küpe atamalarını yeniden kontrol et","Recheck tag assignments"))</UiButton>
             }
             <UiButton Disabled="@(_busy || preview.Summary.Proposed == 0)" OnClick="() => Transition(AllocationPlanStatus.Approved)">@L("Planı onayla","Approve plan")</UiButton>
         }

@@ -1,6 +1,6 @@
-const shell = 'dernek-telegram-shell-v12';
+const shell = 'dernek-telegram-shell-v15';
 const telegramSdk = 'https://telegram.org/js/telegram-web-app.js';
-const files = ['/telegram/miniapp.html', '/telegram/field.js?v=12', '/telegram/miniapp.js?v=9', '/telegram/miniapp.css?v=9', '/_content/Dernek.Client/fonts/material-symbols-outlined-fallback.woff2'];
+const files = ['/telegram/miniapp.html', '/telegram/field.js?v=15', '/telegram/miniapp.js?v=9', '/telegram/miniapp.css?v=10', '/_content/Dernek.Client/fonts/material-symbols-outlined-fallback.woff2'];
 self.addEventListener('install', event => {
     event.waitUntil((async () => {
         const cache = await caches.open(shell);

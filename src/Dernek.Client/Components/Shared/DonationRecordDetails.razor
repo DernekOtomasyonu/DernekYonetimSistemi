@@ -1,0 +1,77 @@
+@if (Compact)
+{
+    <div class="donation-record-body donation-record-compact">
+        <section class="donation-payment-overview" aria-label="Ödeme özeti">
+            <div>
+                <h3>Ödeme</h3>
+                <p>@DisplayNames.Of(Donation.Channel) <span aria-hidden="true">·</span> @UiFormat.Date(Donation.Date)</p>
+                @if (!string.IsNullOrWhiteSpace(Donation.PaymentReference))
+                {
+                    <p class="donation-payment-reference">İşlem referansı <strong>@Donation.PaymentReference</strong></p>
+                }
+            </div>
+            <div class="donation-payment-actions">@PaymentActions</div>
+        </section>
+        <dl class="donation-purpose">
+            <dt>Proje / kampanya</dt>
+            <dd>@Donation.Campaign</dd>
+        </dl>
+        <details class="donation-record-more">
+            <summary>Kayıt ayrıntıları</summary>
+            <div class="donation-record-body">@FullDetails</div>
+        </details>
+    </div>
+}
+else
+{
+    <div class="donation-record-body">@FullDetails</div>
+}
+
+@code {
+    private RenderFragment FullDetails => @<text>
+        <section class="donation-record-group">
+            <h3>Bağış bilgileri</h3>
+            <dl class="ui-print-fields">
+                @if (!Compact) { <div><dt>Bağışçı</dt><dd>@Donation.DonorName</dd></div> }
+                <div><dt>Bağışçı türü</dt><dd>@(Donation.DonorType ?? "—")</dd></div>
+                @if (!Compact) { <div><dt>Proje / kampanya</dt><dd>@Donation.Campaign</dd></div> }
+                <div><dt>Fon türü</dt><dd>@DisplayNames.Of(Donation.Restriction)@(Donation.FundingMode is { } mode ? $" · {DisplayNames.Of(mode)}" : "")</dd></div>
+                <div><dt>Yardım konumu</dt><dd>@Location</dd></div>
+            </dl>
+        </section>
+        @if (!Compact || Donation.ConfirmedAmountTry.HasValue || !string.IsNullOrWhiteSpace(Donation.SourceCountry) || Donation.ConfirmedAtUtc.HasValue)
+        {
+            <section class="donation-record-group">
+                <h3>Ödeme ayrıntıları</h3>
+                <dl class="ui-print-fields">
+                    @if (!Compact)
+                    {
+                        <div><dt>Bağış tutarı</dt><dd>@UiFormat.Money(Donation.Amount, Donation.Currency)</dd></div>
+                        <div><dt>Ödeme kanalı</dt><dd>@DisplayNames.Of(Donation.Channel)</dd></div>
+                        <div><dt>Durum</dt><dd>@DisplayNames.Of(Donation.Status)</dd></div>
+                        <div><dt>İşlem tarihi</dt><dd>@UiFormat.Date(Donation.Date)</dd></div>
+                        @if (!string.IsNullOrWhiteSpace(Donation.PaymentReference)) { <div><dt>Dekont / işlem referansı</dt><dd>@Donation.PaymentReference</dd></div> }
+                    }
+                    @if (Donation.ConfirmedAmountTry is { } confirmed) { <div><dt>Teyitli TL tutarı</dt><dd>@UiFormat.MoneyTry(confirmed)</dd></div> }
+                    @if (!string.IsNullOrWhiteSpace(Donation.SourceCountry)) { <div><dt>Ödeme kaynağı ülkesi</dt><dd>@Donation.SourceCountry</dd></div> }
+                    @if (Donation.ConfirmedAtUtc is { } confirmedAt) { <div><dt>Onay zamanı</dt><dd>@confirmedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd></div> }
+                </dl>
+            </section>
+        }
+        <section class="donation-record-group">
+            <h3>Kayıt ve belge referansları</h3>
+            <dl class="ui-print-fields">
+                <div><dt>İşlem numarası</dt><dd>@Donation.ReceiptNo</dd></div>
+                <div><dt>Bağış kodu</dt><dd>@Donation.Code</dd></div>
+                <div><dt>Kaydeden</dt><dd>@(Donation.RecordedByName ?? "—")</dd></div>
+                <div><dt>Kayıt zamanı</dt><dd>@Donation.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd></div>
+                @if (!string.IsNullOrWhiteSpace(Donation.OfficialReceiptNumber)) { <div><dt>Harici belge numarası</dt><dd>@Donation.OfficialReceiptNumber</dd></div> }
+            </dl>
+        </section>
+    </text>;
+
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public RenderFragment? PaymentActions { get; set; }
+    [Parameter, EditorRequired] public Donation Donation { get; set; } = default!;
+    private string Location => $"{Donation.Country} · {Donation.Region}".Trim(' ', '·') is { Length: > 0 } location ? location : "—";
+}

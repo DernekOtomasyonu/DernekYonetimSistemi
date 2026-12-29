@@ -78,10 +78,15 @@ public class ErpLogicTests
     [Fact]
     public void ModuleCatalog_SeparatesOperationalModulesFromSettings()
     {
-        Assert.Equal(34, ModuleCatalog.Modules.Count);
         Assert.DoesNotContain(ModuleCatalog.Modules, m => m.Group == "digital");
-        Assert.Equal(10, SettingsCatalog.Items.Count);
-        Assert.Equal("website", SettingsCatalog.FromLegacyModule("web-seo"));
+        Assert.DoesNotContain(ModuleCatalog.Modules, m => m.Id is "content-management" or "integrations");
+        Assert.Null(SettingsCatalog.Find("content"));
+        Assert.Null(SettingsCatalog.Find("website"));
+        Assert.Null(SettingsCatalog.Find("mobile"));
+        Assert.Null(SettingsCatalog.Find("member-portal"));
+        Assert.Equal("payments", SettingsCatalog.FromLegacyModule("donation-portal"));
+        Assert.Equal("", SettingsCatalog.FromLegacyModule("custom-mobile"));
+        Assert.Equal("social-profiles", SettingsCatalog.FromLegacyModule("web-seo"));
         Assert.Equal("overview", ModuleCatalog.Modules[0].Id);
         Assert.Contains(ModuleCatalog.Modules, m => m.Id == "sacrifice-management");
     }

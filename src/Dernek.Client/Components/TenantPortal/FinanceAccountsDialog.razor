@@ -1,0 +1,194 @@
+@inject BankDirectoryService BankDirectory
+@inject IFinanceService FinanceService
+
+<RecordFormDialog Visible="true" Title="@(BankOnly ? "Bağış İçin Banka Hesabı Ekle" : "Finans Hesapları")" Icon="account_balance" SaveLabel="Yeni Hesap Kaydet" Error="@_error" Loading="@_loading" Saving="@_accountSaving" SubmitDisabled="@(_activeAccountChoice is not null || (BankOnly && (_loadingFailed || string.IsNullOrWhiteSpace(_accountName) || !Guid.TryParse(_bankId, out _) || string.IsNullOrWhiteSpace(_identifier))))" OnClose="OnClose" OnSave="SaveAccountAsync">
+    @if (!BankOnly)
+    {
+    @foreach (var a in _accounts)
+    {
+        <div class="listrow"><span class="grow">@a.AccountLabel · @a.Currency</span><small>@AccountLabel(a.Kind)</small></div>
+        @if (a.Kind == FinanceAccountKind.Bank && a.BankId == null)
+        {
+            <div class="ui-field"><label>Önceki banka kaydı · @(a.Institution ?? "Belirtilmemiş")</label>
+            <UiSelect Label="Hesabı banka tanımına bağla" Items="LegacyBankItems" Value="@(_legacyBanks.GetValueOrDefault(a.Id) ?? "")" ValueChanged="v => _legacyBanks[a.Id] = v" />
+            <UiButton Small="true" Disabled="@(!Guid.TryParse(_legacyBanks.GetValueOrDefault(a.Id), out _))" OnClick="() => LinkBank(a.Id)">Eşleştir</UiButton></div>
+        }
+    }
+    }
+    <RecordFormSection Title="Hesap bilgileri" Icon="account_balance">
+        @if (_activeAccountChoice is { } openChoice)
+        {
+            <AddressLevelSelect @key="openChoice.Field" Level="@(openChoice.IsCountry ? -1 : 0)"
+                                Label="@openChoice.Label" Value="@openChoice.Value" Options="@openChoice.Options"
+                                OptionIcon="@openChoice.Icon" AllowClear="false" FocusSearch="true"
+                                EmptyMessage="Bu ülke için aktif banka tanımı bulunamadı."
+                                Back="CloseAccountChoice" ValueChanged="ApplyAccountChoice" />
+        }
+        else
+        {
+            <UiTextField Label="Hesap adı" @bind-Value="_accountName" Required="true" Disabled="@_accountSaving" />
+            <div class="address-settings-group" aria-label="Hesap seçimleri">
+                @foreach (var choice in AccountChoices())
+                {
+                    var selected = choice.Options.FirstOrDefault(item => item.Value == choice.Value)?.Text;
+                    <button type="button" class="address-settings-row" @key="choice.Field" @ref="_accountChoiceTriggers[(int)choice.Field]"
+                            disabled="@(_accountSaving || !RendererInfo.IsInteractive)" @onclick="() => _activeAccountChoice = choice"
+                            aria-label="@($"{choice.Label} · {selected ?? "Seçin"}")">
+                        @if (choice.IsCountry)
+                        {
+                            <AddressLocationIcon Level="-1" Code="@choice.Value" />
+                        }
+                        else
+                        {
+                            <span class="address-kind"><UiIcon Name="@choice.Icon" /></span>
+                        }
+                        <span>@choice.Label@if (choice.Field == AccountField.Bank) { <span class="required-mark" aria-hidden="true"> *</span> }</span>
+                        <small>@(selected ?? "Seçin")</small><UiIcon Name="chevron_right" />
+                    </button>
+                }
+            </div>
+            @if (_accountKind != nameof(FinanceAccountKind.Cash))
+            {
+                @if (_accountKind != nameof(FinanceAccountKind.Bank))
+                {
+                    <UiTextField Label="Ödeme kuruluşu" @bind-Value="_institution" Required="true" Disabled="@_accountSaving" />
+                }
+                <UiTextField Label="@(BankOnly ? "IBAN" : "IBAN / hesap referansı")" @bind-Value="_identifier" Required="true" Disabled="@_accountSaving" />
+            }
+        }
+    </RecordFormSection>
+</RecordFormDialog>
+
+@code {
+    [Parameter] public bool BankOnly { get; set; }
+    [Parameter] public CurrencyCode InitialCurrency { get; set; } = CurrencyCode.TRY;
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private bool _loading = true, _loadingFailed;
+    private string _error = "";
+    private List<BankDefinition> _banks = [];
+    private string _bankId = "";
+    private Dictionary<Guid,string> _legacyBanks = [];
+    private string _bankCountry = "TR";
+    private enum AccountField { Kind, Currency, Country, Bank }
+    private sealed record AccountChoice(AccountField Field, string Label, string Value, IReadOnlyList<UiSelect.SelectItem> Options, string? Icon = null)
+    {
+        public bool IsCountry => Field == AccountField.Country;
+    }
+
+    private AccountChoice? _activeAccountChoice;
+    private AccountField? _restoreAccountChoiceFocus;
+    private readonly ElementReference[] _accountChoiceTriggers = new ElementReference[4];
+    private bool _accountSaving;
+    private static readonly StringComparer AccountNameOrder =
+        StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("tr-TR"), ignoreCase: true);
+
+    private IEnumerable<AccountChoice> AccountChoices()
+    {
+        if (!BankOnly) yield return new(AccountField.Kind, "Hesap türü", _accountKind, AccountKindItems, "account_balance_wallet");
+        yield return new(AccountField.Currency, "Para birimi", _accountCurrency, CurrencyItems, "currency_exchange");
+        if (_accountKind != nameof(FinanceAccountKind.Bank)) yield break;
+
+        var countries = _banks.Select(b => b.CountryCode).Append("TR").Distinct()
+            .Select(code => new UiSelect.SelectItem(code ?? "", CountryDirectory.Label(code)))
+            .OrderBy(item => item.Text, AccountNameOrder).ToArray();
+        yield return new(AccountField.Country, "Banka ülkesi", _bankCountry, countries);
+
+        var banks = _banks.Where(b => b.CountryCode == _bankCountry)
+            .OrderBy(b => b.Name, AccountNameOrder)
+            .Select(b => new UiSelect.SelectItem(b.Id.ToString(), b.Name)).ToArray();
+        yield return new(AccountField.Bank, "Banka", _bankId, banks, "account_balance");
+    }
+
+    private void CloseAccountChoice()
+    {
+        _restoreAccountChoiceFocus = _activeAccountChoice?.Field;
+        _activeAccountChoice = null;
+    }
+
+    private void ApplyAccountChoice(string value)
+    {
+        if (_activeAccountChoice is not { } choice || !choice.Options.Any(item => item.Value == value)) return;
+
+        switch (choice.Field)
+        {
+            case AccountField.Kind:
+                _accountKind = value;
+                break;
+            case AccountField.Currency:
+                _accountCurrency = value;
+                break;
+            case AccountField.Country:
+                if (_bankCountry != value)
+                {
+                    _bankCountry = value;
+                    _bankId = "";
+                }
+                break;
+            case AccountField.Bank:
+                _bankId = value;
+                break;
+        }
+
+        CloseAccountChoice();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_restoreAccountChoiceFocus is not { } field) return;
+
+        _restoreAccountChoiceFocus = null;
+        await _accountChoiceTriggers[(int)field].FocusAsync(preventScroll: true);
+    }
+
+    private IEnumerable<UiSelect.SelectItem> LegacyBankItems => new[] { new UiSelect.SelectItem("", "Banka seçiniz") }.Concat(_banks.Select(b => new UiSelect.SelectItem(b.Id.ToString(), $"{b.Name} · {CountryDirectory.Label(b.CountryCode)}")));
+    private async Task LinkBank(Guid id)
+    {
+        try { await BankDirectory.LinkLegacyAccountAsync(id, Guid.Parse(_legacyBanks[id])); _accounts = await FinanceService.ListAccountsAsync(); _error = ""; }
+        catch (Exception ex) { _error = ex.Message; }
+    }
+    private List<FinanceAccount> _accounts = [];
+    private string _accountName = "", _accountKind = "Cash", _accountCurrency = "TRY", _institution = "", _identifier = "";
+    private static string AccountLabel(FinanceAccountKind kind) => kind switch { FinanceAccountKind.Cash => "Kasa", FinanceAccountKind.Bank => "Banka", _ => "Ödeme kuruluşu" };
+    private static readonly UiSelect.SelectItem[] AccountKindItems =
+        Enum.GetValues<FinanceAccountKind>().Select(x => new UiSelect.SelectItem(x.ToString(), AccountLabel(x))).ToArray();
+    private static readonly UiSelect.SelectItem[] CurrencyItems = EnumSelect.Of<CurrencyCode>().ToArray();
+    protected override async Task OnInitializedAsync()
+    {
+        _accountCurrency = InitialCurrency.ToString();
+        if (BankOnly) _accountKind = nameof(FinanceAccountKind.Bank);
+        try
+        {
+            _banks = await BankDirectory.ListAsync();
+            if (!BankOnly) _accounts = await FinanceService.ListAccountsAsync();
+        }
+        catch (Exception)
+        {
+            _loadingFailed = true;
+            _error = "Finans hesabı bilgileri yüklenemedi.";
+        }
+        finally { _loading = false; }
+    }
+
+    private async Task SaveAccountAsync()
+    {
+        if (_accountSaving || _loading || _loadingFailed || _activeAccountChoice is not null) return;
+
+        _accountSaving = true;
+        try
+        {
+            var kind = Enum.Parse<FinanceAccountKind>(_accountKind);
+            var bankId = kind == FinanceAccountKind.Bank && Guid.TryParse(_bankId, out var bank) ? (Guid?)bank : null;
+            if (BankOnly && !DonationFormService.IsValidIban(_identifier))
+                throw new InvalidOperationException("Bağış için geçerli bir IBAN giriniz.");
+            await FinanceService.CreateAccountAsync(_accountName, kind, kind == FinanceAccountKind.Bank ? "" : _institution,
+                _identifier, EnumSelect.Parse<CurrencyCode>(_accountCurrency), bankId: bankId);
+            if (!BankOnly) _accounts = await FinanceService.ListAccountsAsync();
+            _accountName = _bankId = _institution = _identifier = _error = "";
+            await OnSaved.InvokeAsync();
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _accountSaving = false; }
+    }
+}

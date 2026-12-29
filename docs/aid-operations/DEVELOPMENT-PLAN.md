@@ -1,6 +1,6 @@
 # Dernek ERP — Geliştirme Planı ve Kabul Kriterleri
 
-**Güncel durum (11 Aralık 2026)** · Faz 0–6 için önceki geliştirme kabulü kayıtlıdır. Faz 7–17 kapsamındaki uygulama teslimi ve açıkları aşağıdaki tabloda izlenir. Faz 18 pilot kabulü açıktır.
+**Güncel durum (29 Aralık 2026)** · Faz 0–6 için önceki geliştirme kabulü kayıtlıdır. Faz 7–17 kapsamındaki teslimler aşağıda izlenir. [Son kontrolde](#kurban-tahsilatı-ve-saha-bağlantısı) üç mali tutarsızlığın saha aktarımını durdurmadığı doğrulandı. Faz 18 pilot kabulü açıktır.
 
 Bu doküman [ANALYSIS](ANALYSIS.md), [ARCHITECTURE](ARCHITECTURE.md), [DATABASE](DATABASE.md), [API](API.md) onayından sonra uygulamaya geçilecek sıralamayı tanımlar. Tasarım sonrası uygulama teslimleri tarih sırasıyla kaydedilmiştir. Hem 17 iş sırası hem de 27 fonksiyonel modül izlenir.
 
@@ -412,3 +412,34 @@ Kurban Yönetimi ekranındaki **Hisseleri otomatik grupla** komutu, kaydedilen s
 Kurban Organizasyonu ekranında doğrudan bağışçı kayıtları ve Grup yönetimi ayrı sekmelerde çalışır. Grup yönetiminin panosu bekleyen hisseleri, açık grupları ve dolu grupları gösterir. Liste görünümü aynı veriyi tablo olarak sunar. Yönetici grup adı, tür ve kapasiteyi girer, ardından her bağışçı kaydından kaç hisse alınacağını seçer. Bir kayıt birden fazla gruba bölünebilir. Bu manuel gruplar yerel pay planlaması içindir. Mevcut saha operasyonlarının bağlı olduğu sicil, görev ve yayın ilişkileri ayrı işlevlerdir.
 
 `QurbaniManualShareGroups` migration’ı grup ile numaralı hisse üyeliği tablolarını ekler. Bir hisse aynı anda tek gruba atanır. Geri dönüş öncesinde grup üyelikleri arşivlenmelidir.
+
+## Kurban tahsilatı ve saha bağlantısı
+
+**29 Aralık 2026 · Yerel doğrulama.** Aynı gruptaki iki belgeden birinin mali hareketi tutarsız olsa bile sistem iki siparişi de tahsil edilmiş olarak kaydedebiliyor. Üç hatalı denemenin her birinde iki sipariş, iki rezervasyon, üç hisse ve 300 TL kampanya geliri oluştu. Mevcut kayıtlar için [salt okunur mali kontrol](DATABASE.md#saha-bağlantısı-öncesi-mali-kontrol) kullanılabilir. Üretim kayıtları taranmadı. Etkilenen gerçek bağış sayısı bilinmiyor.
+
+### Doğrulanan iş akışı
+
+- `AidProjectService.cs`, `QurbaniFieldService.cs`, `FinanceService.cs` ve `ShareLifecycle.cs` doğrudan belgeyi, numaralı payları ve sipariş ödemesini ilişkilendiriyor. `QurbaniSection.razor` ve `QurbaniGroupsPanel.razor` üzerinden **Saha Bağlantısını İncele** ile gruba bağlı belgeler birlikte kontrol ediliyor. Bağlantı, vekâlet ve plan onayı ayrı adımlardır.
+- `CampaignAllocationService.cs`, `FieldTaskService.cs` ve `DonorActivityService.cs` kesinleşen hisse sıralarını yönetim, atanmış personel ve bağışçı kapsamlarında sunuyor. Güncel çağrılar ve yanıt alanları [API sözleşmesinde](API.md#doğrudan-kurban-bağışından-saha-siparişine) yer alıyor.
+- .NET 11 Debug derlemesi 0 hata ve 0 uyarıyla tamamlandı. Depodaki **108 testin tamamı geçti**. Bunların 96'sı birim ve servis testleri, 11'i Chrome tarayıcı testleri, biri çok adımlı PostgreSQL migration ve eşzamanlılık testidir. Atlanan test yok. `QurbaniDistributionTests`, `QurbaniBrowserTests` ve `CampaignProviderTests` iki belgede 300 TL ve üç hissenin korunmasını, eşzamanlı tekrarı, eksik kapasitede geri almayı, vekâlet iptalini ve diğer hissedar bilgilerinin gizliliğini kapsıyor.
+- PostgreSQL 18'de boş veritabanına 64 migration uygulandı. `CampaignCatalog` sürümüne dönüş ve güncel sürüme tekrar yükseltme geçti. Bu bağlantı mevcut şemayı kullanıyor. Zincirin sonundaki `TenantDocumentPrintTemplates` ayrı bir yazdırma ayarı değişikliğidir.
+- Tek yerel ölçümde 5.000 hisse için taslak ve önizleme 765 ms, onay, kesinleştirme ve tekrar toplamı 670 ms, sicil sorgusu 155 ms, saha atamaları sorgusu 139 ms sürdü. Bu süreler üretim hedefi belirlemek için yeterli değildir.
+- Ayrı HTTP kontrolünde `GET /api/v1/donor/me` üye oturumunda 200, oturumsuz ve dernek yöneticisi isteklerinde 401 döndürdü. Üye yanıtında 100,01 TL belgenin ilk iki payı 66,68 TL olarak göründü. Siparişe bağlanan 200 TL belge doğrudan kayıtlarda tekrar etmedi. Bulunmayan kanıt isteği 404 döndürdü.
+
+### Açık hata ve kabul testi
+
+Depodaki 108 testten ayrı olarak yedi senaryo temiz PostgreSQL veritabanlarında çalıştırıldı. `QurbaniDistributionTests.RunAsync` içindeki 200 TL ve 100 TL tutarlı iki bağış kullanıldı. İlk gruba her bağıştan birer hisse, ikinci gruba ilk bağışın kalan hissesi alındı. Geçerli önizlemeden sonra ilk bağış için aşağıdaki koşullar ayrı ayrı denendi. Her koşuda hem yeni önizleme hem de ilk önizlemenin verileriyle `LinkAsync` çağrısı sınandı.
+
+| Koşul | Beklenen | Gözlenen |
+|---|---|---|
+| Aynı bağışa aynı dernekte bir bekleyen hareket daha bağlı | Aktarım durur | **Hata.** İki sipariş oluştu. |
+| Hareketin dolu üye kimliği başka bir üyeye ait | Aktarım durur | **Hata.** İki sipariş oluştu. |
+| Hareketin ödeme hesabı bağıştaki hesap ve bağlı finans hesabıyla uyuşmuyor | Aktarım durur | **Hata.** İki sipariş oluştu. |
+| Ödeme kanıtı eksik veya ödeme referansı farklı (iki ayrı koşu) | Aktarım durur | İkisinde de önizleme ve aktarım reddedildi. Sipariş oluşmadı. |
+| Uyumlu kayıt veya yalnız başka dernekte ek hareket (iki ayrı koşu) | Aktarım tamamlanır | İkisinde de iki sipariş oluştu. |
+
+`QurbaniFieldService.PreviewAsync` yalnız belirli koşulları sağlayan onaylı hareketleri sayıyor. İkinci bekleyen satır sayımdan önce eleniyor. Üye ile ödeme hesabı eşitliği de bu sorguda denetlenmiyor. `CashflowEntry.DonationIndex` ilk iki durumda eşleşme döndürmüyor. Hesap farkını bu yöntem de yakalamıyor.
+
+**Kapanış ölçütü.** Aynı dernek ve bağışa ait tüm hareketler önce sayılmalı. Tek hareket varsa bağışla uyumu ve kanıtı doğrulanmalı. Kurban ekranı sorunlu belgeyi incelemeye ayırmalı. Önizleme ve bağlantı aynı denetimi kullanmalı. Çelişki önizlemeden sonra oluşsa bile grubun hiçbir belgesi için sipariş, rezervasyon, hisse veya kampanya geliri oluşmamalı. Yedi senaryo kalıcı regresyon testlerine alınmalı. Uyumsuz eski mali satırlar silinmemeli veya otomatik değiştirilmemeli.
+
+**Pilot ve geri dönüş.** Canlı gönderim, gerçek Telegram cihazında kesintili yükleme, davetin gerçek alıcıya teslimi ve üretim geçişi bu koşuda sınanmadı. Geri dönüşte yeni bağlantılar durdurulur. Dernek bazında bağış, hareket, sipariş, hisse, görev ve net tutarlar uzlaştırılır. Önceden bağlanmış belgelerin eski sürümde iki kez sayılma riski vardır. İlgili kayıtlar korunur ve mali düzeltmeler yetkili süreçle yürütülür.

@@ -9,12 +9,17 @@
 <UiAlert Text="@_message" />
 @if (Slug == "privacy")
 {
-    <UiGrid TItem="PrivacyDocument" Items="@_documents" Title="Yayınlanan metin sürümleri" Schema="@DocColumns">
-        <RowTemplate Context="d"><td>@d.Title</td><td>@(d.Kind == PrivacyDocumentKind.Notice ? "Aydınlatma" : "Açık rıza")</td><td>@d.Version</td><td>@d.Purpose</td><td><UiButton Small="true" Variant="Text" OnClick="() => ShowDocument(d)">Görüntüle / İşlem Kaydet</UiButton></td></RowTemplate>
-    </UiGrid>
-    <UiGrid TItem="PrivacyEvent" Items="@_events" Title="Aydınlatma ve rıza geçmişi" Schema="@EventColumns">
-        <RowTemplate Context="e"><td>@_documents.FirstOrDefault(d => d.Id == e.DocumentId)?.Title</td><td>@PersonName(e)</td><td>@(e.ConsentGranted is null ? "Aydınlatıldı" : e.ConsentGranted.Value ? "Rıza verildi" : "Rıza geri çekildi / reddedildi")</td><td>@e.Method</td><td>@e.EvidenceReference</td><td>@UiFormat.Date(e.OccurredAtUtc)</td></RowTemplate>
-    </UiGrid>
+    <UiWorkspaceTabs Label="Kişisel veri uyumu" Tabs="@Tabs" @bind-Value="_tab" />
+    <div hidden="@(_tab != "documents")">
+        <UiGrid TItem="PrivacyDocument" Items="@_documents" Title="Yayınlanan metin sürümleri" Schema="@DocColumns">
+            <RowTemplate Context="d"><td>@d.Title</td><td>@(d.Kind == PrivacyDocumentKind.Notice ? "Aydınlatma" : "Açık rıza")</td><td>@d.Version</td><td>@d.Purpose</td><td><UiButton Small="true" Variant="Text" OnClick="() => ShowDocument(d)">Görüntüle / İşlem Kaydet</UiButton></td></RowTemplate>
+        </UiGrid>
+    </div>
+    <div hidden="@(_tab != "events")">
+        <UiGrid TItem="PrivacyEvent" Items="@_events" Title="Aydınlatma ve rıza geçmişi" Schema="@EventColumns">
+            <RowTemplate Context="e"><td>@_documents.FirstOrDefault(d => d.Id == e.DocumentId)?.Title</td><td>@PersonName(e)</td><td>@(e.ConsentGranted is null ? "Aydınlatıldı" : e.ConsentGranted.Value ? "Rıza verildi" : "Rıza geri çekildi / reddedildi")</td><td>@e.Method</td><td>@e.EvidenceReference</td><td>@UiFormat.Date(e.OccurredAtUtc)</td></RowTemplate>
+        </UiGrid>
+    </div>
 }
 else
 {
@@ -91,6 +96,12 @@ else
 </RecordFormDialog>
 
 @code {
+    private string _tab = "documents";
+    private static readonly UiWorkspaceTabs.Tab[] Tabs =
+    [
+        new("documents", "Metin Sürümleri", "description"),
+        new("events", "Aydınlatma ve Rıza Geçmişi", "history"),
+    ];
     private static UiGridColumn<T> Col<T>(string name, Func<T, object?> get) => new(name, get, get);
     private UiGridSchema<PrivacyDocument> DocColumns => new(d => d.Id, [Col<PrivacyDocument>("Başlık", d => d.Title), Col<PrivacyDocument>("Tür", d => d.Kind), Col<PrivacyDocument>("Sürüm", d => d.Version), Col<PrivacyDocument>("Amaç", d => d.Purpose), new("İşlem", null, null, Action: true)]);
     private UiGridSchema<PrivacyEvent> EventColumns => new(e => e.Id, [Col<PrivacyEvent>("Metin", e => _documents.FirstOrDefault(d => d.Id == e.DocumentId)?.Title), Col<PrivacyEvent>("Kişi", PersonName), Col<PrivacyEvent>("İşlem", e => e.ConsentGranted is null ? "Aydınlatıldı" : e.ConsentGranted.Value ? "Rıza verildi" : "Ret / geri çekme"), Col<PrivacyEvent>("Yöntem", e => e.Method), Col<PrivacyEvent>("Kanıt", e => e.EvidenceReference), Col<PrivacyEvent>("Tarih", e => e.OccurredAtUtc)]);

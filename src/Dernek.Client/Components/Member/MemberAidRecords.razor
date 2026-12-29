@@ -1,20 +1,121 @@
 <div class="member-aid-records">
-        @foreach (var order in Data.Orders)
-        {
-            <UiCard Title="@order.Campaign"><p>@order.Code · @UiFormat.Money(order.Total,order.Currency) · @DisplayNames.Of(order.Status)</p>
-                <details><summary>Hisse ve belgeleri göster</summary><ul>@foreach (var share in Data.Shares.Where(x=>x.Order==order.Code))
-                { <li>Hisse @share.Unit · @DisplayNames.Of(share.Status)
-                    @if (share.AnimalTag != null) { <span> · Küpe @share.AnimalTag · Hayvandaki hisse sırası @share.AnimalSlot</span> }
-                    @foreach (var proof in share.Media) { <AidProof Id="proof" /> }
-                </li> }</ul></details>
-            </UiCard>
-        }
-        @foreach (var water in Data.Water)
-        {
-            <UiCard Title="@water.Project"><p>@water.OrderCode · @string.Join(" · ", water.ApprovedStages)</p>
-                @foreach (var proof in water.Media) { <AidProof Id="proof" /> }
-            </UiCard>
-        }
-        @if (Data.Orders.Count==0) { <UiCard Icon="receipt_long" Title="Kampanya siparişleri"><p class="muted">Henüz bir kampanya siparişiniz yok.</p></UiCard> }
+    @foreach (var record in Data.Direct)
+    {
+        var pending = record.Shares - record.Groups.Sum(g => g.Numbers.Length);
+        <UiCard Title="@($"{DisplayNames.Of(record.Period)} · {DisplayNames.Of(record.Type)}")" Icon="pets">
+            <div class="aid-summary">
+                <div><strong>@UiFormat.MoneyTry(record.Amount)</strong> · @record.Shares hisse</div>
+                <StatusBadge Text="@DisplayNames.Of(record.Payment)" />
+            </div>
+            <p class="aid-reference">@record.Certificate · @record.Country · @record.Region</p>
+            <details>
+                <summary>Hisse dağılımını göster</summary>
+                <p>@UiFormat.ShareAmounts(record.Amount, record.Shares)</p>
+                @foreach (var group in record.Groups)
+                {
+                    <div class="aid-unit">
+                        <strong>Grup @group.Reference · @UiFormat.MoneyTry(group.Amount)</strong>
+                        <span>Belgedeki hisse numaraları · @string.Join(", ", group.Numbers)</span>
+                    </div>
+                }
+                @if (record.Status == SlaughterStatus.SlaughterCompleted)
+                {
+                    <p>@DisplayNames.Of(record.Status)</p>
+                }
+                else if (pending > 0)
+                {
+                    <p>@pending hisse grup bekliyor · @UiFormat.MoneyTry(record.Amount - record.Groups.Sum(g => g.Amount))</p>
+                }
+                else
+                {
+                    <p>Grup kaydı oluşturuldu. Saha eşleştirmesi bekleniyor.</p>
+                }
+            </details>
+        </UiCard>
+    }
+    @foreach (var order in Data.Orders)
+    {
+        var shares = Data.Shares.Where(s => s.OrderId == order.Id).ToList();
+        var water = Data.Water.FirstOrDefault(w => w.OrderCode == order.Code);
+        <UiCard Title="@order.Campaign" Icon="@(order.Kind == CampaignAidKind.Qurbani ? "pets" : "receipt_long")" @key="order.Id">
+            <div class="aid-summary">
+                <strong>@UiFormat.Money(order.Total, order.Currency) @if (shares.Count > 0) { <span>· @shares.Count hisse</span> }</strong>
+                <StatusBadge Text="@OrderStatus(order)" />
+            </div>
+            <p class="aid-reference">@string.Join(" · ", new[] { order.Certificate, order.Code, order.Country == null ? null : CountryDirectory.Label(order.Country), order.Region }.Where(x => !string.IsNullOrWhiteSpace(x)))</p>
+            <dl class="aid-totals">
+                <div><dt>Net tahsilat</dt><dd>@UiFormat.Money(order.Confirmed, order.Currency)</dd></div>
+                @if (order.Pending > 0)
+                {
+                    <div><dt>Teyit bekleyen</dt><dd>@UiFormat.Money(order.Pending, order.Currency)</dd></div>
+                }
+                @if (order.Refunded > 0)
+                {
+                    <div><dt>İade edilen</dt><dd>@UiFormat.Money(order.Refunded, order.Currency)</dd></div>
+                }
+                @if (order.Status == CampaignOrderStatus.Open && order.Total > order.Confirmed + order.Pending && order.Refunded == 0)
+                {
+                    <div><dt>Kalan tutar</dt><dd>@UiFormat.Money(order.Total - order.Confirmed - order.Pending, order.Currency)</dd></div>
+                }
+            </dl>
+            @if (shares.Count > 0)
+            {
+                <details>
+                    <summary>Hisse ve belgeleri göster</summary>
+                    @foreach (var share in shares)
+                    {
+                        <div class="aid-unit">
+                            <strong>@share.Product · Hisse @share.Unit · @UiFormat.Money(share.UnitAmount, order.Currency)</strong>
+                            <span>Hisse kodu · @UiFormat.ShareCode(share.ShareCode)</span>
+                            @if (share.Status != CampaignShareStatus.Cancelled)
+                            {
+                                <span>@(share.VerifiedProxy ? "Vekâlet doğrulandı" : "Geçerli vekâlet bekleniyor")</span>
+                            }
+                            @if (share.AnimalTag != null)
+                            {
+                                <span>Küpe @share.AnimalTag · Hayvandaki hisse sırası @share.AnimalSlot</span>
+                            }
+                            <span>@ShareState(share, order)</span>
+                        </div>
+                    }
+                    @foreach (var media in shares.SelectMany(s => s.Media).Distinct())
+                    {
+                        <p>Hisse @string.Join(", ", shares.Where(s => s.Media.Contains(media)).Select(s => UiFormat.ShareCode(s.ShareCode)))</p>
+                        <AidProof Id="media" />
+                    }
+                </details>
+            }
+            @if (water != null)
+            {
+                <p>@water.Project · @string.Join(" · ", water.ApprovedStages)</p>
+                @foreach (var proof in water.Media.Distinct()) { <AidProof Id="proof" /> }
+            }
+        </UiCard>
+    }
+    @if (ShowEmpty && Data.Orders.Count == 0 && Data.Direct.Count == 0)
+    {
+        <UiCard Icon="receipt_long" Title="Bağışlarım"><p class="muted">Henüz kurban bağışınız veya kampanya siparişiniz yok.</p></UiCard>
+    }
 </div>
-@code { [Parameter, EditorRequired] public DonorActivity Data { get; set; } = default!; }
+
+@code {
+    [Parameter, EditorRequired] public DonorActivity Data { get; set; } = default!;
+    [Parameter] public bool ShowEmpty { get; set; } = true;
+
+
+    private static string OrderStatus(DonorOrderView order) => order switch
+    {
+        { Status: CampaignOrderStatus.Cancelled } => "İptal edildi",
+        { RefundPending: true } => "İade inceleniyor",
+        { FundingIssue: not null } => "Finans incelemesinde",
+        { Status: CampaignOrderStatus.Settled } => "Tahsil edildi",
+        { Refunded: > 0, Confirmed: 0 } => "İade edildi",
+        { Confirmed: > 0 } => "Kısmi tahsilat",
+        { Pending: > 0 } => "Ödeme teyidi bekleniyor",
+        _ => "Ödeme bekleniyor"
+    };
+
+    private static string ShareState(DonorShareView share, DonorOrderView order) =>
+        order.RefundPending || order.Status != CampaignOrderStatus.Settled
+            ? OrderStatus(order) : UiFormat.ShareProgress(share);
+}

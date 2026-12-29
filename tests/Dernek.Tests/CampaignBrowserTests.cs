@@ -40,13 +40,16 @@ public sealed class CampaignBrowserTests
         var language = page.GetByLabel("Dil / Language");
         await language.SelectOptionAsync("en");
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Campaign management", Exact=true })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name="Regions", Exact=true }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name="New region", Exact=true }).ClickAsync();
-        await page.GetByLabel("ISO country code (TR, DE, GB)").FillAsync("TR");
+        await page.GetByRole(AriaRole.Button, new() { Name="Country ·" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name=Dernek.Common.Logic.CountryDirectory.Label("TR", true), Exact=true }).ClickAsync();
         var name = $"Browser region {Guid.NewGuid():N}"[..30];
         await page.GetByLabel("Region name", new() { Exact=true }).FillAsync(name);
-        await page.GetByLabel("IANA time zone (Europe/Istanbul)").FillAsync("Europe/Istanbul");
+        await Assertions.Expect(page.GetByLabel("Time zone", new() { Exact=true })).ToBeDisabledAsync();
         await page.GetByRole(AriaRole.Button, new() { Name="Save", Exact=true }).ClickAsync();
         await Assertions.Expect(page.GetByText(name, new() { Exact=true })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name="Field sites", Exact=true }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name="Field sites", Exact=true })).ToBeVisibleAsync();
         // Grid overflow stays inside its own scroll container rather than widening the viewport.
         var dimensions = await page.EvaluateAsync<int[]>("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]");
@@ -84,16 +87,16 @@ public sealed class CampaignBrowserTests
         await row.GetByRole(AriaRole.Button, new() { Name = "Tahsil Et", Exact = true }).ClickAsync();
         await page.WaitForURLAsync("**/dues-cashflow?payment=*");
         await Assertions.Expect(page).ToHaveTitleAsync("Aidat & Nakit Akışı | DernekOtomasyonu");
-        await Assertions.Expect(page.GetByText("Ödeme Mutabakatı", new() { Exact = true })).ToBeVisibleAsync();
-        var paymentDialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Ödeme Mutabakatı" });
-        await Assertions.Expect(paymentDialog.Locator(".payment-review-summary")).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("Ödemeyi Onayla", new() { Exact = true })).ToBeVisibleAsync();
+        var paymentDialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Ödemeyi Onayla" });
+        await Assertions.Expect(paymentDialog.Locator(".payment-review-header")).ToBeVisibleAsync();
         var desktopSpacing = await paymentDialog.EvaluateAsync<double[]>("""
         dialog => {
             const picker = dialog.querySelector('.ui-evidence-picker').getBoundingClientRect();
-            const reference = Array.from(dialog.querySelectorAll('.ui-field')).find(x => x.textContent.includes('Dekont / işlem referansı')).getBoundingClientRect();
-            const button = dialog.querySelector('.evidence-picker-row > button').getBoundingClientRect();
+            const reference = Array.from(dialog.querySelectorAll('.ui-field')).find(x => x.textContent.includes('Dekont / işlem numarası')).getBoundingClientRect();
+            const button = dialog.querySelector('.evidence-picker-actions > button').getBoundingClientRect();
             const select = dialog.querySelector('.evidence-picker-row select').getBoundingClientRect();
-            return [reference.top - picker.bottom, button.left - select.right];
+            return [picker.top - reference.bottom, button.left - select.right];
         }
         """);
         Assert.True(desktopSpacing[0] >= 12 && desktopSpacing[1] >= 8, $"Form spacing: {string.Join(",", desktopSpacing)}");
@@ -103,16 +106,16 @@ public sealed class CampaignBrowserTests
         var mobileSpacing = await paymentDialog.EvaluateAsync<double[]>("""
         dialog => {
             const picker = dialog.querySelector('.ui-evidence-picker').getBoundingClientRect();
-            const reference = Array.from(dialog.querySelectorAll('.ui-field')).find(x => x.textContent.includes('Dekont / işlem referansı')).getBoundingClientRect();
+            const reference = Array.from(dialog.querySelectorAll('.ui-field')).find(x => x.textContent.includes('Dekont / işlem numarası')).getBoundingClientRect();
             const body = dialog.querySelector('.ui-dialog-body');
-            return [reference.top - picker.bottom, body.scrollWidth - body.clientWidth, dialog.getBoundingClientRect().width];
+            return [picker.top - reference.bottom, body.scrollWidth - body.clientWidth, dialog.getBoundingClientRect().width];
         }
         """);
         Assert.True(mobileSpacing[0] >= 12 && mobileSpacing[1] <= 1 && mobileSpacing[2] <= 390, $"Mobile spacing: {string.Join(",", mobileSpacing)}");
         if (Environment.GetEnvironmentVariable("DERNEK_TEST_CAPTURE_UI") == "1")
             await paymentDialog.ScreenshotAsync(new() { Path = "/tmp/codex/dernek-payment-mobile.png" });
         await page.SetViewportSizeAsync(1280, 800);
-        var accountSelect = page.GetByLabel("Finans hesabı", new() { Exact = true });
+        var accountSelect = page.GetByLabel("Ödeme hesabı", new() { Exact = true });
         var selectAppearance = await accountSelect.EvaluateAsync<string>("el => getComputedStyle(el).appearance");
         Assert.Contains(selectAppearance, new[] { "none", "base-select" });
         var selectSpacing = await accountSelect.EvaluateAsync<double[]>("""
@@ -134,9 +137,9 @@ public sealed class CampaignBrowserTests
         await page.GetByLabel("Belge başlığı", new() { Exact = true }).FillAsync($"Test ödeme belgesi {suffix}");
         await page.GetByLabel("Belge dosyası", new() { Exact = true }).SetInputFilesAsync(new FilePayload { Name = "test-proof.pdf", MimeType = "application/pdf", Buffer = System.Text.Encoding.UTF8.GetBytes("%PDF-1.4\nSynthetic test document\n%%EOF") });
         await page.GetByRole(AriaRole.Button, new() { Name = "Arşive Ekle", Exact = true }).ClickAsync();
-        await Assertions.Expect(page.GetByLabel("Arşivdeki ödeme belgesi", new() { Exact = true })).Not.ToHaveValueAsync("");
-        await page.GetByLabel("Dekont / işlem referansı", new() { Exact = true }).FillAsync($"TEST-{suffix}");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Ödemeyi Onayla", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByLabel("Ödeme belgesi", new() { Exact = true })).Not.ToHaveValueAsync("");
+        await page.GetByLabel("Dekont / işlem numarası", new() { Exact = true }).FillAsync($"TEST-{suffix}");
+        await paymentDialog.GetByRole(AriaRole.Button, new() { Name = "Onayla", Exact = true }).ClickAsync();
         await Assertions.Expect(page.GetByText("Ödeme mutabakatı kaydedildi.", new() { Exact = true })).ToBeVisibleAsync();
         db.ChangeTracker.Clear();
         Assert.Equal(DuesStatus.Paid, (await db.Members.SingleAsync(x => x.Id == member.Id)).DuesStatus);
@@ -161,7 +164,7 @@ public sealed class CampaignBrowserTests
         await page.Locator("form.login-form button[type=submit]").ClickAsync();
         await page.WaitForURLAsync("**/association");
         await page.GotoAsync(new Uri(url, "/association/modules/in-kind-aid").AbsoluteUri);
-        await Assertions.Expect(page.GetByText("Depo Stok Hareketleri", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Depo Stoku", Exact = true })).ToBeVisibleAsync();
         var suffix = Guid.NewGuid().ToString("N")[..8];
         var name = $"Test stok {suffix}";
         await page.GetByRole(AriaRole.Button, new() { Name = "Yeni Stok Girişi", Exact = true }).ClickAsync();
@@ -185,6 +188,8 @@ public sealed class CampaignBrowserTests
         await dispatch.GetByLabel("Sevk Miktarı").FillAsync("5");
         await dispatch.GetByRole(AriaRole.Button, new() { Name = "Sevkiyatı Çıkar", Exact = true }).ClickAsync();
         await Assertions.Expect(dispatch).Not.ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Stok Hareketleri", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByText("Depo Stok Hareketleri", new() { Exact = true })).ToBeVisibleAsync();
         var movement = page.GetByRole(AriaRole.Row).Filter(new() { HasText = name }).Filter(new() { HasText = "Sevk çıkışı" });
         await Assertions.Expect(movement).ToBeVisibleAsync();
         await Assertions.Expect(movement.GetByText("Test teslim", new() { Exact = true })).ToBeVisibleAsync();
@@ -258,13 +263,17 @@ public sealed class CampaignBrowserTests
         await page.GetByLabel("Dil / Language").SelectOptionAsync("en");
         await Assertions.Expect(page.GetByRole(AriaRole.Heading,new(){Name="Donors",Exact=true}).First).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Button,new(){Name="New donor",Exact=true}).ClickAsync();
-        await page.GetByLabel("Registration source").SelectOptionAsync("External");
-        await page.GetByRole(AriaRole.Switch,new(){Name="Complete electronic receipt details"}).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name="New person or organization", Exact=true }).ClickAsync();
         var name=$"Browser donor {Guid.NewGuid():N}"[..30];
-        await page.GetByLabel("Full name",new(){Exact=true}).FillAsync(name);
-        await page.GetByLabel("Email",new(){Exact=true}).FillAsync("browser@example.invalid");
+        await page.GetByLabel("Full name (required)",new(){Exact=true}).FillAsync(name);
+        await page.GetByLabel("Email (optional)",new(){Exact=true}).FillAsync("browser@example.invalid");
         await page.GetByRole(AriaRole.Button,new(){Name="Save donor",Exact=true}).ClickAsync();
-        await page.GetByLabel("Search donors...").FillAsync(name);
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Save donor", Exact = true })).Not.ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText(name, new() { Exact = true })).ToBeVisibleAsync();
+        var search = page.GetByLabel("Search donors...");
+        await search.FillAsync("missing-" + name);
+        await Assertions.Expect(page.GetByText(name, new() { Exact = true })).ToHaveCountAsync(0);
+        await search.FillAsync(name);
         await Assertions.Expect(page.GetByText(name,new(){Exact=true})).ToBeVisibleAsync();
         var row=page.GetByRole(AriaRole.Row).Filter(new(){HasText=name});
         await row.GetByRole(AriaRole.Button,new(){Name="Access and CRM",Exact=true}).ClickAsync();

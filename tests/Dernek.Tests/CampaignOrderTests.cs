@@ -105,7 +105,13 @@ public sealed class CampaignOrderTests
         var creator=new AppUser{TenantId=tenantId,Code="FX-CREATOR",Role=UserRole.TenantAdmin,Email=$"fx-{Guid.NewGuid():N}@test.invalid"};
         var reviewer=new AppUser{TenantId=tenantId,Code="FX-REVIEWER",Role=UserRole.TenantAdmin,Email=$"fx-{Guid.NewGuid():N}@test.invalid"};
         var proof=new EvidenceDocument{TenantId=tenantId,Code="FX-PROOF",Title="Synthetic proof"};
-        var donor=new Donor{TenantId=tenantId,Code="FX-DONOR",Name="FX donor"};
+        var member = new Member { TenantId = tenantId, Code = "FX-MEMBER", FullName = "FX donor" };
+        var login = new AppUser { TenantId = tenantId, MemberId = member.Id, Code = "FX-LOGIN", Role = UserRole.Member, Email = "fx-member@test.invalid" };
+        var donor = new Donor { TenantId = tenantId, Code = "FX-DONOR", Name = "FX donor", MemberId = member.Id };
+        db.AddRange(member, login);
+        var owner = new CurrentUserContext();
+        owner.Set("Member", null, login.Id);
+        var portal = new MemberPortalService(db, tenant, owner);
         var account=new FinanceAccount{TenantId=tenantId,Code="FX-ACCOUNT",Bank=new BankDefinition{Name="Test bank FX",NameKey="TEST-FX",CountryCode="TR"},Name="USD bank",Kind=FinanceAccountKind.Bank,Currency=CurrencyCode.USD};
         db.AddRange(creator,reviewer,proof,donor,account);await db.SaveChangesAsync();
         tenant.Set(tenantId,null,null);actor.Set("Creator",null,creator.Id);
@@ -130,6 +136,10 @@ public sealed class CampaignOrderTests
         var detail=await service.GetAsync(id);
         var refund=await service.RequestRefundAsync(id,new(Guid.NewGuid(),detail.Order.Revision,payment,50,"FX test",proof.Id));
         actor.Set("Reviewer",null,reviewer.Id);
+        var pending = Assert.Single(await portal.MyDonationsAsync(member.Id));
+        Assert.True(pending.RefundPending);
+        Assert.Equal(3000m, pending.NetTry);
+        Assert.Equal(0m, pending.Refunded);
         var review=new OrderRefundReview(account.Id,"FX-REFUND",proof.Id,today,1600);
         await Assert.ThrowsAsync<InvalidOperationException>(()=>service.ConfirmRefundAsync(id,refund,review));
         await new AccountingService(db,tenant,actor).ConfigurePostingAccountAsync(PostingPurpose.FxDifference,"TEST-FX","Synthetic FX difference",proof.Id);
@@ -137,6 +147,10 @@ public sealed class CampaignOrderTests
         detail=await service.GetAsync(id);Assert.Equal(50,detail.Order.Confirmed);
         var row=await db.CampaignOrderRefunds.AsNoTracking().SingleAsync(x=>x.Id==refund);
         Assert.Equal(1500,row.ReversedOriginalTry);
+        var confirmed = Assert.Single(await portal.MyDonationsAsync(member.Id));
+        Assert.False(confirmed.RefundPending);
+        Assert.Equal(1500m, confirmed.NetTry);
+        Assert.Equal(50m, confirmed.Refunded);
         Assert.Equal(1500,(await db.Donors.AsNoTracking().SingleAsync(x=>x.Id==donor.Id)).TotalDonatedTry);
         var ledger=await db.LedgerEntries.AsNoTracking().Where(x=>x.CashflowEntryId==row.CashflowEntryId).ToListAsync();
         Assert.Equal(1600,ledger.Sum(x=>x.DebitTry));Assert.Equal(1600,ledger.Sum(x=>x.CreditTry));

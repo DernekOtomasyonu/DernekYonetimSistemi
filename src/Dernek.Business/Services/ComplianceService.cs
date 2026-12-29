@@ -101,6 +101,18 @@ public sealed class ComplianceService(DernekDbContext db, ITenantContext tenant,
         var (id, _) = await AuthorizeAsync(ct);
         return await db.ExternalReceiptLines.AsNoTracking().Where(x => x.TenantId == id && x.ReceiptId == receiptId).ToListAsync(ct);
     }
+    public async Task<Guid?> ReceiptEvidenceForDonationAsync(Guid donationId, CancellationToken ct = default)
+    {
+        var (id, _) = await AuthorizeAsync(ct);
+        return await (
+            from movement in db.CashflowEntries.AsNoTracking()
+            join line in db.ExternalReceiptLines.AsNoTracking()
+                on new { movement.TenantId, MovementId = movement.Id } equals new { line.TenantId, MovementId = line.CashflowEntryId }
+            join receipt in db.ExternalReceipts.AsNoTracking()
+                on new { line.TenantId, line.ReceiptId } equals new { receipt.TenantId, ReceiptId = receipt.Id }
+            where movement.TenantId == id && movement.DonationId == donationId
+            select (Guid?)receipt.EvidenceDocumentId).SingleOrDefaultAsync(ct);
+    }
     public async Task RecordReceiptAsync(Guid authorityId, Guid evidenceId, string number, DateTime issue, IReadOnlyCollection<Guid> cashflowIds, CancellationToken ct = default)
     {
         var (id, actor) = await AuthorizeAsync(ct);

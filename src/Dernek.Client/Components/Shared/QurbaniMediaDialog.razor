@@ -1,53 +1,30 @@
-@* Kurban kesim medya goruntuleyici: Dernek modulu + Uye portali ortak kullanir. *@
-<UiDialog Visible="Record is not null" Title="@DialogTitle" Icon="smart_display" Wide="true" OnClose="OnClose">
-    @if (Record is not null)
+<UiDialog Visible="true" Title="Kurban medyası" Icon="smart_display" OnClose="OnClose">
+    <p>@Record.CertificateNo · @Record.DonorName</p>
+    @if (Published.Length > 0)
     {
-        @if (HasMedia)
-        {
-            <div class="video-ph">
-                <UiIcon Name="play_circle" />
-                <div>Kesim Videosu@(string.IsNullOrWhiteSpace(Record.MediaVideoDuration) ? "" : $" · {Record.MediaVideoDuration}")</div>
-                <div class="small" style="opacity:.8">@Record.CertificateNo · @(string.IsNullOrWhiteSpace(Record.FieldTeam) ? "Saha Ekibi" : Record.FieldTeam)</div>
-            </div>
-        }
-        else
-        {
-            <div class="video-ph" style="background:var(--ui-surface2);color:var(--ui-text);border:1px dashed var(--ui-border);aspect-ratio:16/6;padding:1.5rem;text-align:center;">
-                <UiIcon Name="videocam_off" />
-                <div><strong>Kesim medyası henüz yüklenmedi</strong></div>
-                <div class="small muted">@Record.CertificateNo · @(string.IsNullOrWhiteSpace(Record.FieldTeam) ? "Saha ekibi ataması bekleniyor" : Record.FieldTeam)</div>
-            </div>
-        }
-        <div class="form-row mt">
-            <div class="small muted">Fotoğraf: <b style="color:var(--ui-text)">@Record.MediaPhotoCount</b> görsel</div>
-            <div class="small muted">Medya durumu: <StatusBadge Text="@DisplayNames.Of(Record.MediaStatus)" /></div>
-        </div>
-        @if (Record.MediaPhotoCount > 0)
-        {
-            <div class="row mt">
-                @for (var i = 1; i <= Math.Min(Record.MediaPhotoCount, 6); i++)
-                {
-                    <span class="ui-chip ui-chip--info"><UiIcon Name="photo" /> Foto @i</span>
-                }
-            </div>
-        }
-        @if (Record.MediaStatus == MediaStatus.Ready)
-        {
-            <p class="small muted mt">Medya dosyaları hazır. Gönderim işlemi onaylı bildirim/medya entegrasyonu üzerinden yürütülür.</p>
-        }
+        <p>Bağışçı portalında yayımlanan belgeler</p>
+        <ul>
+            @for (var i = 0; i < Published.Length; i++)
+            {
+                <li><a href="@($"/api/v1/field-operations/media/{Published[i]}/preview")" target="_blank" rel="noopener noreferrer">Belge @(i + 1) · Yeni sekmede aç</a></li>
+            }
+        </ul>
+    }
+    else
+    {
+        <p>Bu kayıt için görüntüleyebileceğiniz yayımlanmış bir saha dosyası bulunmuyor.</p>
+    }
+    @if (!string.IsNullOrWhiteSpace(Record.MediaVideoDuration) || Record.MediaPhotoCount > 0)
+    {
+        <h3>Eski kayıt bilgileri</h3>
+        @if (Record.MediaPhotoCount > 0) { <p>@Record.MediaPhotoCount fotoğraf kaydı</p> }
+        @if (!string.IsNullOrWhiteSpace(Record.MediaVideoDuration)) { <p>Video süresi · @Record.MediaVideoDuration</p> }
+        <p class="muted small">Eski kayıttaki adet ve süre bilgileri dosya erişimini veya teslimatı doğrulamaz.</p>
     }
 </UiDialog>
 
 @code {
-    [Parameter] public QurbaniRecord? Record { get; set; }
+    [Parameter, EditorRequired] public QurbaniRecord Record { get; set; } = null!;
+    [Parameter] public Guid[] Published { get; set; } = [];
     [Parameter] public EventCallback OnClose { get; set; }
-
-    private string DialogTitle => Record is null
-        ? "Kurban Medyası"
-        : string.IsNullOrWhiteSpace(Record.MediaTitle)
-            ? $"{Record.DonorName} · Kurban Medyası"
-            : Record.MediaTitle;
-
-    private bool HasMedia => Record is not null &&
-        (!string.IsNullOrWhiteSpace(Record.MediaVideoDuration) || Record.MediaPhotoCount > 0);
 }

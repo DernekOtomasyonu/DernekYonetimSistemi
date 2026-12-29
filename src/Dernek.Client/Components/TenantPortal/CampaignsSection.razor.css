@@ -1,0 +1,126 @@
+.funding-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.funding-cards ::deep .funding-card {
+    display: grid;
+    grid-template-rows: auto 1fr;
+}
+
+.funding-cards ::deep .ui-card-head {
+    align-items: flex-start;
+    gap: .65rem;
+    padding: .875rem 1rem;
+}
+
+.funding-cards ::deep .ui-card-head > .material-symbols-outlined {
+    display: grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface);
+    font-size: 1.125rem;
+}
+
+.funding-cards ::deep .ui-card-head .title {
+    padding-block-start: .25rem;
+    font-size: 1rem;
+    line-height: 1.4;
+    text-wrap: pretty;
+}
+
+.funding-cards ::deep .ui-card-body {
+    display: grid;
+    grid-template-rows: auto auto auto 1fr auto;
+    min-width: 0;
+    padding: .875rem 1rem 1rem;
+}
+
+.funding-meta,
+.funding-progress,
+.funding-package,
+.funding-status,
+.funding-actions {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-block-end: .75rem;
+}
+
+.funding-meta,
+.funding-progress,
+.funding-package {
+    display: grid;
+    align-content: start;
+    gap: .3rem;
+    font-size: .8125rem;
+}
+
+.funding-context,
+.funding-timing,
+.funding-status,
+.funding-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .35rem .55rem;
+    align-content: start;
+}
+
+.funding-context,
+.funding-timing {
+    color: var(--ui-text2);
+}
+
+.funding-context span + span {
+    border-inline-start: 1px solid var(--ui-border);
+    padding-inline-start: .55rem;
+}
+
+.funding-timing { min-height: 1.5rem; }
+
+.funding-amounts {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: .5rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.funding-amounts > div { min-width: 0; }
+.funding-amounts > strong { white-space: nowrap; }
+.funding-amounts strong, .funding-package strong { font-weight: 600; }
+.funding-package:empty { display: none; }
+
+.funding-actions {
+    gap: .2rem .35rem;
+    border-top: 1px solid var(--ui-divider);
+    padding-block-start: .45rem;
+    padding-block-end: 0;
+}
+
+.funding-actions ::deep .ui-btn {
+    padding-inline: .35rem;
+}
+
+@supports (grid-template-rows: subgrid) {
+    .funding-cards ::deep .funding-card {
+        grid-row: span 6;
+        grid-template-rows: subgrid;
+        row-gap: 0;
+    }
+
+    .funding-cards ::deep .ui-card-body {
+        grid-row: span 5;
+        grid-template-rows: subgrid;
+        row-gap: 0;
+    }
+
+    .funding-package:empty {
+        display: block;
+        padding: 0;
+    }
+}

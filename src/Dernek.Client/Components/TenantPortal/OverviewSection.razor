@@ -1,8 +1,9 @@
 @using Microsoft.Extensions.Logging
-@inject IFinanceService FinanceService
+@using Microsoft.Extensions.DependencyInjection
+@implements IDisposable
+@inject IServiceScopeFactory ScopeFactory
 @inject NavigationManager Nav
 @inject IMemberService MemberService
-@inject IAidService AidService
 @inject TenantContextInitializer TenantInit
 @inject Microsoft.Extensions.Logging.ILogger<OverviewSection> Logger
 
@@ -19,9 +20,9 @@
 @if (_dashboard is not null)
 {
     <div class="association-summary">
-        <KpiCard Title="Toplam Üye" Icon="group" Value="@_dashboard.Dues.Total.ToString()" Subtitle="@($"Oy hakkı: {_dashboard.Dues.VotingEligible}")" />
-        <KpiCard Title="Aidat Durumu" Icon="verified" Value="@($"%{_dashboard.Dues.CompliancePct}")" Subtitle="@($"Gecikmiş: {_dashboard.Dues.Overdue} · Bekleyen: {_dashboard.Dues.Pending}")" AccentClass="orange" />
-        <KpiCard Title="Nakit Bakiyesi (TL)" Icon="account_balance_wallet" Value="@UiFormat.MoneyTry(_dashboard.NetTry)" Subtitle="@($"Giriş {UiFormat.MoneyTry(_dashboard.CashInTry)} · Çıkış {UiFormat.MoneyTry(_dashboard.CashOutTry)}")" AccentClass="green" />
+        <KpiCard Title="Toplam Üye" Icon="" Value="@_dashboard.Dues.Total.ToString()" Subtitle="@($"Oy hakkı: {_dashboard.Dues.VotingEligible}")" />
+        <KpiCard Title="Aidat Durumu" Icon="" Value="@($"%{_dashboard.Dues.CompliancePct}")" Subtitle="@($"Gecikmiş: {_dashboard.Dues.Overdue} · Bekleyen: {_dashboard.Dues.Pending}")" />
+        <KpiCard Title="Nakit Bakiyesi (TL)" Icon="" Value="@UiFormat.MoneyTry(_dashboard.NetTry)" Subtitle="@($"Giriş {UiFormat.MoneyTry(_dashboard.CashInTry)} · Çıkış {UiFormat.MoneyTry(_dashboard.CashOutTry)}")" />
     </div>
 }
 
@@ -92,26 +93,44 @@ else
     private List<Member> _overdue = [];
     private string _error = "", _message = "";
 
+    private readonly CancellationTokenSource _lifetime = new();
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+
     protected override async Task OnInitializedAsync()
     {
-        await TenantInit.ApplyAsync();
-        await ReloadAsync();
+        var ct = _lifetime.Token;
+        try
+        {
+            await TenantInit.ApplyAsync(ct);
+            if (!ct.IsCancellationRequested) await ReloadAsync();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
     private async Task ReloadAsync()
     {
-        if (_loading) return;
+        if (_loading || _lifetime.IsCancellationRequested) return;
+        var ct = _lifetime.Token;
         _loading = true;
         _loaded = false;
         _error = "";
         try
         {
-            _dashboard = await FinanceService.GetDashboardAsync();
-            _pendingCashflow = (await FinanceService.ListCashflowAsync()).Where(c => c.Status == MovementStatus.Pending).ToList();
-            _pendingAids = (await AidService.ListCashAidsAsync()).Where(a => a.Status == CashAidStatus.PendingApproval).ToList();
-            _overdue = (await MemberService.ListAsync()).Where(m => m.DuesStatus == DuesStatus.Overdue).ToList();
-            _loaded = true;
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            var finance = scope.ServiceProvider.GetRequiredService<IFinanceService>();
+            var aid = scope.ServiceProvider.GetRequiredService<IAidService>();
+            var members = scope.ServiceProvider.GetRequiredService<IMemberService>();
+            _dashboard = await finance.GetDashboardAsync(ct);
+            _pendingCashflow = (await finance.ListCashflowAsync(ct)).Where(c => c.Status == MovementStatus.Pending).ToList();
+            _pendingAids = (await aid.ListCashAidsAsync(ct)).Where(a => a.Status == CashAidStatus.PendingApproval).ToList();
+            _overdue = (await members.ListAsync(ct)).Where(m => m.DuesStatus == DuesStatus.Overdue).ToList();
+            _loaded = !ct.IsCancellationRequested;
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Genel bakış kayıtları yüklenemedi.");

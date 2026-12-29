@@ -1,0 +1,98 @@
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+@if (_tabs.Count > 0)
+{
+    <nav class="portal-workspace-tabs" aria-label="Açık ekranlar">
+        @foreach (var tab in _tabs)
+        {
+            <div class="portal-workspace-tab" @key="tab.Href">
+                <a href="@tab.Href" data-portal-route title="@tab.Label" aria-current="@(tab.Href == _activeHref ? "page" : null)">
+                    <UiIcon Name="@tab.Icon" /><span>@tab.Label</span>
+                </a>
+                @if (tab.Href != Items[0].Href)
+                {
+                    <button type="button" disabled="@(!RendererInfo.IsInteractive)" aria-label="@($"{tab.Label} sekmesini kapat")" title="@($"{tab.Label} sekmesini kapat")"
+                            @onclick="() => CloseAsync(tab.Href)"><UiIcon Name="close" /></button>
+                }
+            </div>
+        }
+    </nav>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<PortalShell.PortalNavItem> Items { get; set; } = [];
+    [Parameter] public string CurrentPath { get; set; } = "";
+    [Parameter] public string WorkspaceKey { get; set; } = "";
+
+    private readonly List<PortalShell.PortalNavItem> _tabs = [];
+    private string? _activeHref;
+    private string? _restoredKey;
+    private string StorageKey => $"{Items[0].Href}|{WorkspaceKey}";
+
+    protected override void OnParametersSet()
+    {
+        _activeHref = Items.Where(item => CurrentPath.Equals(item.Href, StringComparison.OrdinalIgnoreCase) ||
+                (item.Href != Items[0].Href && CurrentPath.StartsWith(item.Href + "/", StringComparison.OrdinalIgnoreCase)))
+            .OrderByDescending(item => item.Href.Length)
+            .FirstOrDefault()?.Href;
+        UpdateTabs(_tabs.Select(tab => tab.Href).ToArray());
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Items.Count == 0) return;
+
+        var key = StorageKey;
+        if (_restoredKey != key)
+        {
+            string[]? saved;
+            try { saved = await JS.InvokeAsync<string[]?>("dernekUi.getWorkspaceTabs", key); }
+            catch (JSDisconnectedException) { return; }
+            catch (JSException) { saved = []; }
+            if (Items.Count == 0 || key != StorageKey) return;
+
+            _restoredKey = key;
+            UpdateTabs(saved ?? []);
+            StateHasChanged();
+        }
+
+        await SaveAsync();
+    }
+
+    private void UpdateTabs(IEnumerable<string> saved)
+    {
+        _tabs.Clear();
+        if (Items.Count == 0) return;
+        _tabs.Add(Items[0]);
+        foreach (var href in saved.Append(_activeHref).Distinct(StringComparer.Ordinal))
+        {
+            var item = Items.FirstOrDefault(item => item.Href == href);
+            if (item is not null && item.Href != Items[0].Href)
+                _tabs.Add(item);
+        }
+    }
+
+    private async Task CloseAsync(string href)
+    {
+        var index = _tabs.FindIndex(tab => tab.Href == href);
+        if (index < 1) return;
+
+        _tabs.RemoveAt(index);
+        await SaveAsync();
+        if (_activeHref == href)
+        {
+            var association = CurrentPath.Equals(AppRoutes.AssociationHome, StringComparison.OrdinalIgnoreCase) ||
+                CurrentPath.StartsWith(AppRoutes.AssociationHome + "/", StringComparison.OrdinalIgnoreCase);
+            Navigation.NavigateTo(_tabs[Math.Min(index, _tabs.Count - 1)].Href, forceLoad: !association);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        try { await JS.InvokeVoidAsync("dernekUi.setWorkspaceTabs", StorageKey, _tabs.Select(tab => tab.Href).ToArray()); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+    }
+}

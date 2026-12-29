@@ -4,22 +4,70 @@
 
 @if (Slug == "members-donors")
 {
-    <PageHeader Title="@L("Bağışçılar","Donors")" Subtitle="Şahıs ve kurum kayıtları, bağış geçmişi ve toplam destek."><Actions><UiButton Variant="Primary" Icon="person_add" OnClick="OpenNewDonor">@L("Yeni Bağışçı","New donor")</UiButton></Actions></PageHeader>
+    <PageHeader Title="@L("Bağışçılar","Donors")" Subtitle="@L("Kişi ve kurum kayıtları, bağış geçmişi ve toplam destek.", "Individuals, organizations and contribution history.")">
+        <Actions>
+            @if (_registry?.CanEdit == true)
+            {
+                <UiButton Variant="Primary" Icon="person_add" OnClick="OpenNewDonor" Disabled="@(!_interactive)">@L("Yeni Bağışçı","New donor")</UiButton>
+            }
+        </Actions>
+    </PageHeader>
     <UiAlert Text="@_error" IsError="true" />
     <UiAlert Text="@_message" />
-    <UiSelect Label="Dil / Language" Items="@DonorLanguages" @bind-Value="_donorLanguage" Disabled="@(!_interactive)" />
-    <UiGrid English="@English" TItem="Donor" Schema="@DonorSchema" Title="@L("Bağışçılar","Donors")" Icon="volunteer_activism" Items="@FilteredDonors" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="@L("Bağışçı ara...","Search donors...")">
+    <div class="row">
+        <UiSelect Label="Dil / Language" Items="@DonorLanguages" @bind-Value="_donorLanguage" Disabled="@(!_interactive)" />
+        @if (_registry?.CanEdit == true)
+        {
+            <UiSwitch Label="@($"{L("Benzer kayıtlar","Possible duplicates")} ({_registry.Matches.Count})")"
+                      @bind-Value="_matchesOnly" Disabled="@(!_interactive || _registry.Matches.Count == 0)" />
+        }
+    </div>
+    @if (_matchesOnly)
+    {
+        <p class="muted small" role="status">@L("Eşleşen sicilleri kontrol edin. Kayıtlar ve mali hareketler ayrı tutulur.", "Review the matching profiles. Donor records and transactions remain separate.")</p>
+    }
+    <UiGrid @key="_savedDonor" English="@English" TItem="Donor" Schema="@DonorSchema" Title="@L("Bağışçılar","Donors")" Icon="volunteer_activism" Items="@FilteredDonors" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="@L("Bağışçı ara...","Search donors...")">
         <RowTemplate Context="d">
             <td><span class="row"><Avatar Name="@d.Name" /><span><b>@d.Name</b><br /><small class="muted">@d.Code</small></span></span></td>
             <td>@d.Type<br /><span class="muted small">@d.Tier</span></td>
-            <td>@(d.MemberId.HasValue ? L("Üye sicili","Member registry") : L("Üye dışı","Non-member"))</td>
+            <td>
+                @(d.MemberId.HasValue ? L("Üye sicili","Member registry") : L("Üye dışı","Non-member"))
+                @if (_registry is { CanEdit: true } registry && registry.Matches.TryGetValue(d.Id, out var match)
+                    && _donorsById.TryGetValue(match.OtherId, out var other))
+                {
+                    <br /><StatusBadge Text="@MatchLabel(match.Reason)" />
+                    <br /><UiButton Variant="Text" Small="true" Icon="compare_arrows" OnClick="() => OpenEditDonor(other)">
+                        @L("Eşleşen kayıt", "Matching record") · @(other.Code.Length > 12 ? "…" + other.Code[^8..] : other.Code)
+                    </UiButton>
+                }
+            </td>
             <td>@(string.IsNullOrWhiteSpace(d.Country) ? "—" : d.Country)</td>
-            <td><StatusBadge Text="@(DonorProfileRules.HasReceiptDetails(d) ? L("Bilgiler hazır","Details ready") : L("Bilgiler eksik","Details missing"))" /><br /><span class="muted small">@(d.PrivacyNoticeProvidedAtUtc.HasValue ? L("Aydınlatma kayıtlı","Notice recorded") : L("Aydınlatma kaydı eksik","Notice missing"))</span></td>
+            <td>
+                @if (_registry?.CanEdit == true)
+                {
+                    <StatusBadge Text="@(DonorProfileRules.HasReceiptDetails(d) ? L("Bilgiler hazır","Details ready") : L("Bilgiler eksik","Details missing"))" />
+                    <br /><span class="muted small">@(d.PrivacyNoticeProvidedAtUtc.HasValue ? L("Aydınlatma kayıtlı","Notice recorded") : L("Aydınlatma kaydı eksik","Notice missing"))</span>
+                }
+                else { <span class="muted small">@L("Ayrıntı yetkisi gerekli", "Profile access required")</span> }
+            </td>
             <td class="num">@UiFormat.MoneyTry(d.TotalDonatedTry)</td>
             <td class="num">@d.DonationCount</td>
             <td>@(d.DonationCount == 0 ? "—" : UiFormat.Date(d.LastDonationDate))</td>
             <td>@d.PreferredCampaign</td>
-            <td><UiButton Variant="Text" Small="true" Icon="edit" OnClick="() => OpenEditDonor(d)">@L("Düzenle","Edit")</UiButton><UiButton Variant="Text" Small="true" Icon="history" OnClick="() => _selectedDonor = d">@L("Hareketler","Transactions")</UiButton><UiButton Variant="Text" Small="true" Icon="link" OnClick="() => _relationshipDonor=d">@L("Erişim ve CRM","Access and CRM")</UiButton></td>
+            <td>
+                @if (_registry?.CanEdit == true)
+                {
+                    <UiButton Variant="Text" Small="true" Icon="edit" OnClick="() => OpenEditDonor(d)">@L("Düzenle","Edit")</UiButton>
+                }
+                @if (_registry?.CanReadHistory == true)
+                {
+                    <UiButton Variant="Text" Small="true" Icon="history" Disabled="@_reading" OnClick="() => OpenHistoryAsync(d)">@L("Hareketler","Transactions")</UiButton>
+                }
+                @if (_registry?.CanManageAccess == true)
+                {
+                    <UiButton Variant="Text" Small="true" Icon="link" OnClick="() => _relationshipDonor=d">@L("Erişim ve CRM","Access and CRM")</UiButton>
+                }
+            </td>
         </RowTemplate>
     </UiGrid>
     @if (_relationshipDonor is { } relationshipDonor)
@@ -28,17 +76,20 @@
     }
     @if (_newDonorOpen)
     {
-        <DonorRegistrationDialog English="@English" Existing="@_editDonor" OnClose="CloseDonor" OnSaved="DonorSavedAsync" />
+        <DonorRegistrationDialog English="@English" Existing="@_editDonor" OnClose="CloseDonor" OnDonorSaved="DonorSavedAsync" />
     }
-    <UiDialog Visible="@(_selectedDonor is not null)" Title="@($"Bağışçı: {_selectedDonor?.Name}")" Wide="true" Icon="history" OnClose="() => _selectedDonor = null">
+    <UiDialog Visible="@(_selectedDonor is not null)" Title="@($"{L("Bağışçı","Donor")} · {_selectedDonor?.Name}")" Wide="true" Icon="history" OnClose="() => _selectedDonor = null">
         @if (_selectedDonor is { } donor)
         {
+            @if (_registry?.CanEdit == true)
+            {
             <div class="donor-profile-summary">
                 <div><span>@L("Vergi / kimlik no","Tax / identity number")</span><strong>@DonorProfileRules.MaskIdentity(donor.IdentityNumber)</strong></div>
                 <div><span>@L("Kaynak","Source")</span><strong>@(donor.MemberId.HasValue ? L("Üye sicili","Member registry") : L("Üye dışı","Non-member"))</strong></div>
                 <div><span>@L("Kaydeden","Recorded by")</span><strong>@(donor.RegisteredByName ?? L("Bilinmiyor","Unknown"))</strong></div>
                 <div><span>@L("Aydınlatma kaydı","Privacy notice")</span><strong>@(donor.PrivacyNoticeProvidedAtUtc is { } noticeDate ? UiFormat.Date(noticeDate) : L("Eksik","Missing"))</strong></div>
             </div>
+            }
             <DonationHistoryGrid Title="@L("Bağış Hareketleri","Donation transactions")" Items="@_donations.Where(d => d.DonorId == donor.Id)" />
         }
     </UiDialog>
@@ -71,7 +122,7 @@ else
                 <UiButton Variant="Text" Small="true" OnClick="() => _selected = m">Kart</UiButton>
                 @if (m.DuesStatus != DuesStatus.Paid)
                 {
-                    <UiButton Variant="Tonal" Small="true" Icon="payments" OnClick="() => CollectAsync(m.Id)">Tahsilat Talebi</UiButton>
+                    <UiButton Variant="Tonal" Small="true" Icon="payments" Disabled="@(_collecting || !_interactive)" OnClick="() => CollectAsync(m.Id)">Tahsilat Talebi</UiButton>
                 }
             </td>
         </RowTemplate>
@@ -119,7 +170,29 @@ else
     [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
 
     private List<Member> _members = [];
-    private List<Donor> _donors = [];
+    private DonorRegistry? _registry;
+    private Dictionary<Guid, Donor> _donorsById = [];
+    private bool _matchesOnly, _reading;
+    private string MatchLabel(DonorMatchReason reason) => reason switch
+    {
+        DonorMatchReason.Member => L("Aynı üye","Same member"),
+        DonorMatchReason.Identity => L("Aynı kimlik / ülke","Same ID and country"),
+        DonorMatchReason.Phone => L("Aynı ad ve telefon","Same name and phone"),
+        _ => L("Aynı ad ve e-posta", "Same name and email")
+    };
+    private async Task OpenHistoryAsync(Donor donor)
+    {
+        if (_reading) return;
+        _reading = true;
+        _error = "";
+        try
+        {
+            _donations = await FinanceService.ListDonationsAsync(donorId: donor.Id);
+            _selectedDonor = donor;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _reading = false; }
+    }
     private List<Donation> _donations = [];
     private Donor? _selectedDonor,_relationshipDonor;
     private bool _newDonorOpen;
@@ -127,20 +200,28 @@ else
     private void OpenNewDonor() { _editDonor = null; _newDonorOpen = true; }
     private async Task OpenEditDonor(Donor donor) { try{_error="";_editDonor=await MemberService.GetDonorAsync(donor.Id);_newDonorOpen=true;}catch(Exception ex){_error=ex.Message;} }
     private void CloseDonor() { _newDonorOpen = false; _editDonor = null; }
-    private async Task DonorSavedAsync()
+    private Guid? _savedDonor;
+    private async Task DonorSavedAsync(Guid savedId)
     {
-        _message = _editDonor is null ? L("Bağışçı kaydedildi.","Donor saved.") : L("Bağışçı bilgileri güncellendi.","Donor details updated.");
-        CloseDonor();
-        _query = "";
+        var created = _editDonor == null;
         await ReloadAsync();
+        _message = created ? L("Bağışçı kaydedildi.", "Donor saved.") : L("Bağışçı bilgileri güncellendi.", "Donor details updated.");
+        if (_registry?.Donors.FirstOrDefault(d => d.Id == savedId) is { } saved)
+        {
+            _savedDonor = savedId;
+            _matchesOnly = !created && _matchesOnly && _registry.Matches.ContainsKey(savedId);
+            if (created) _query = saved.Code;
+        }
+        CloseDonor();
     }
     private DuesComplianceSummary? _compliance;
     private string _query = "", _error = "", _message = "";
     private Member? _selected;
 
-    private IEnumerable<Donor> FilteredDonors => _donors.Where(d =>
-        ErpLogic.ContainsTr(d.Name, _query) || ErpLogic.ContainsTr(d.Type, _query) ||
-        ErpLogic.ContainsTr(d.PreferredCampaign, _query) || ErpLogic.ContainsTr(d.Code, _query) || ErpLogic.ContainsTr(d.Country, _query));
+    private IEnumerable<Donor> FilteredDonors => _registry is not { } data ? [] : data.Donors.Where(d =>
+        (!_matchesOnly || data.Matches.ContainsKey(d.Id)) &&
+        (ErpLogic.ContainsTr(d.Name, _query) || ErpLogic.ContainsTr(d.Type, _query) ||
+        ErpLogic.ContainsTr(d.PreferredCampaign, _query) || ErpLogic.ContainsTr(d.Code, _query) || ErpLogic.ContainsTr(d.Country, _query)));
 
     private IEnumerable<Member> FilteredMembers => _members.Where(m =>
         ErpLogic.ContainsTr(m.FullName, _query) || ErpLogic.ContainsTr(m.Email, _query) || ErpLogic.ContainsTr(m.Branch, _query) || ErpLogic.ContainsTr(m.Code, _query));
@@ -156,13 +237,35 @@ else
         _error = "";
         try
         {
+            if (Slug == "members-donors")
+            {
+                _registry = null;
+                _donorsById.Clear();
+                _registry = await MemberService.GetDonorRegistryAsync();
+                if (_registry.Matches.Count == 0) _matchesOnly = false;
+                else _donorsById = _registry.Donors.ToDictionary(x => x.Id);
+                return;
+            }
             _members = await MemberService.ListAsync();
-            _donors = await MemberService.ListDonorsAsync();
-            if (Slug == "members-donors") _donations = await FinanceService.ListDonationsAsync();
-            _compliance = await MemberService.ComplianceAsync();
+            _compliance = DuesComplianceSummary.From(_members.Select(m => (m.DuesStatus, m.VotingEligible)));
         }
         catch (Exception ex) { _error = ex.Message; }
     }
 
-    private async Task CollectAsync(Guid id) { await MemberService.CollectDuesAsync(id); _message = "Aidat talebi kaydedildi; finans bölümünde mutabakat bekliyor."; await ReloadAsync(); }
+    private bool _collecting;
+    private async Task CollectAsync(Guid id)
+    {
+        if (_collecting) return;
+        _collecting = true;
+        _message = _error = "";
+        try
+        {
+            var pending = await MemberService.CollectDuesAsync(id);
+            _message = pending.HasValue ? "Aidat talebi finans bölümünde mutabakat bekliyor." : "Aidat zaten ödenmiş.";
+            await ReloadAsync();
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = "Aidat talebi oluşturulamadı."; }
+        finally { _collecting = false; }
+    }
 }

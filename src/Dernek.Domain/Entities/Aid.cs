@@ -2,6 +2,29 @@ using Dernek.Common.Enums;
 
 namespace Dernek.Domain.Entities;
 
+// Bölünemeyen kuruşlar belge üzerindeki ilk hisse numaralarına birer kez verilir.
+// Grup sırası, bölünme ve yeniden gruplama belge toplamını değiştirmez.
+public readonly record struct QurbaniSplit
+{
+    public decimal BaseAmount { get; }
+    public int ExtraCentShares { get; }
+    public int Count { get; }
+
+    public QurbaniSplit(decimal total, int count)
+    {
+        if (count <= 0 || total < 0 || decimal.Round(total, 2) != total)
+            throw new ArgumentOutOfRangeException(nameof(total), "Hisse sayısı ve tutar geçersiz.");
+        Count = count;
+        var cents = total * 100m;
+        ExtraCentShares = (int)(cents % count);
+        BaseAmount = (cents - ExtraCentShares) / count / 100m;
+    }
+
+    public decimal AmountFor(int number) => number >= 1 && number <= Count
+        ? BaseAmount + (number <= ExtraCentShares ? 0.01m : 0m)
+        : throw new ArgumentOutOfRangeException(nameof(number));
+}
+
 public class QurbaniRecord : TenantEntity
 {
     public string DonorName { get; set; } = "";
@@ -107,6 +130,11 @@ public sealed class QurbaniShareGroup : TenantEntity
     public Guid Revision { get; set; } = Guid.NewGuid();
     public List<QurbaniShareGroupMember> Members { get; set; } = [];
 
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool LinkedToField { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool RequiresReview { get; set; }
+
     public static int CapacityFor(CampaignSpeciesKind species) => species switch
     {
         CampaignSpeciesKind.SmallLivestock => 1,
@@ -121,4 +149,6 @@ public sealed class QurbaniShareGroupMember : TenantEntity
     public Guid QurbaniRecordId { get; set; }
     public QurbaniRecord Record { get; set; } = null!;
     public int ShareNumber { get; set; }
+
+    public decimal AmountTry() => new QurbaniSplit(Record.AmountTry, Record.Shares).AmountFor(ShareNumber);
 }

@@ -19,14 +19,9 @@ public sealed record ProxyData(Guid OrderRevision,CampaignOrderStatus OrderStatu
 
 public sealed class ProxyAuthorizationService(DernekDbContext db,ITenantContext tenant,ICurrentUserContext user)
 {
-    private async Task<(Guid Tenant,Guid Actor)> ScopeAsync(bool review,CancellationToken ct)
-    {
-        var id=tenant.TenantId??throw new UnauthorizedAccessException();var actor=user.UserId??throw new UnauthorizedAccessException();
-        await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Finance,ct);
-        if(review)await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Compliance,ct);
-        if(!await db.Tenants.AnyAsync(x=>x.Id==id&&x.Status==TenantStatus.Active,ct))throw new UnauthorizedAccessException();
-        return(id,actor);
-    }
+    private Task<(Guid Tenant, Guid Actor)> ScopeAsync(bool review, CancellationToken ct) =>
+        PermissionPolicy.FinanceScopeAsync(db, tenant, user, ct, review);
+
     private async Task<CampaignOrder> OrderAsync(Guid id,Guid orderId,CancellationToken ct,bool tracking=true)
     {
         var query=tracking?db.CampaignOrders.AsQueryable():db.CampaignOrders.AsNoTracking();

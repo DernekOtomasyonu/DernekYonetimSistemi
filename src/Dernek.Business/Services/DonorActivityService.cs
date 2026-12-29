@@ -9,10 +9,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dernek.Business.Services;
 
-public sealed record DonorOrderView(string Campaign, string Code, decimal Total, CurrencyCode Currency, CampaignOrderStatus Status);
-public sealed record DonorShareView(string Order, int Unit, CampaignShareStatus Status, List<Guid> Media, string? AnimalTag = null, int? AnimalSlot = null);
+public sealed record DonorOrderView(string Campaign, string Code, decimal Total, CurrencyCode Currency, CampaignOrderStatus Status,
+    Guid Id, CampaignAidKind Kind, string? Country, string? Region, decimal Confirmed, decimal Pending, decimal Refunded,
+    bool RefundPending, ShareFundingIssue? FundingIssue, string? Certificate);
+public sealed record DonorShareView(string Order, int Unit, CampaignShareStatus Status, List<Guid> Media,
+    string? AnimalTag, int? AnimalSlot, Guid OrderId, string ShareCode, string Product, decimal UnitAmount,
+    bool VerifiedProxy, FieldTaskState? FieldStatus);
 public sealed record DonorWaterView(string OrderCode, string Project, WaterProjectStatus Status, List<string> ApprovedStages, List<Guid> Media);
-public sealed record DonorActivity(List<DonorOrderView> Orders, List<DonorShareView> Shares, List<DonorWaterView> Water);
+public sealed record DonorGroupView(string Reference, int[] Numbers, decimal Amount);
+public sealed record DonorQurbaniView(string Certificate, string Country, string Region, QurbaniPeriod Period, QurbaniType Type,
+    int Shares, decimal Amount, DonationStatus Payment, SlaughterStatus Status, List<DonorGroupView> Groups);
+public sealed record DonorActivity(List<DonorOrderView> Orders, List<DonorShareView> Shares, List<DonorWaterView> Water,
+    List<DonorQurbaniView> Direct);
 public sealed class DonorActivityService(DernekDbContext db)
 {
     internal static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(value)));
@@ -36,12 +44,15 @@ public sealed class DonorActivityService(DernekDbContext db)
 
     private async Task<(Guid Tenant, Guid Donor)> OwnerAsync(ClaimsPrincipal principal, string? session, CancellationToken ct)
     {
-        if (principal.Identity?.IsAuthenticated == true && principal.IsInRole(AppRoles.Member) &&
-            Guid.TryParse(principal.FindFirstValue(AppClaims.TenantId), out var id) &&
-            Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var actor))
+        // Açık bir portal oturumunda tarayıcıda kalmış başka bir bağışçı çerezine geçilemez.
+        if (principal.Identity?.IsAuthenticated == true)
         {
-            var member = await db.Users.AsNoTracking().Where(x => x.TenantId == id && x.Id == actor && x.IsActive && x.Role == UserRole.Member &&
-                db.Tenants.Any(t => t.Id == id && t.Status == TenantStatus.Active)).Select(x => x.MemberId).SingleOrDefaultAsync(ct) ?? throw new UnauthorizedAccessException();
+            if (!principal.IsInRole(AppRoles.Member) ||
+                !Guid.TryParse(principal.FindFirstValue(AppClaims.TenantId), out var id) ||
+                !Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var actor))
+                throw new UnauthorizedAccessException();
+            var member = await PermissionPolicy.MemberAccount(db, id, actor).Select(m => (Guid?)m.Id)
+                .SingleOrDefaultAsync(ct) ?? throw new UnauthorizedAccessException();
             var donor = await db.Donors.Where(x => x.TenantId == id && x.MemberId == member).Select(x => (Guid?)x.Id).SingleOrDefaultAsync(ct);
             return (id, donor ?? Guid.Empty);
         }
@@ -54,27 +65,38 @@ public sealed class DonorActivityService(DernekDbContext db)
         return (access.TenantId, access.DonorId);
     }
 
-    private IQueryable<FieldMediaShare> Published(Guid id, Guid donor) =>
-        db.Set<FieldMediaShare>().AsNoTracking().Where(link => link.TenantId == id &&
-            db.CampaignShares.Any(s => s.TenantId == id && s.Id == link.ShareId && s.Order.DonorId == donor && s.Order.Status == CampaignOrderStatus.Settled) &&
-            db.Set<FieldMedia>().Any(m => m.TenantId == id && m.Id == link.MediaId && m.State == FieldMediaState.Published));
-
     public async Task<DonorActivity> ReadAsync(ClaimsPrincipal principal, string? session, CancellationToken ct = default)
     {
         var (id, donor) = await OwnerAsync(principal, session, ct);
-        var orders = await db.CampaignOrders.AsNoTracking().Where(x => x.TenantId == id && x.DonorId == donor).OrderByDescending(x => x.CreatedAtUtc)
-            .Select(x => new DonorOrderView(x.Operation.Campaign.Title, x.Code, x.TotalAmount, x.Currency, x.Status)).ToListAsync(ct);
-        var published = Published(id, donor);
-        var placements = from item in db.Set<CampaignAllocationItem>()
-            join slot in db.Set<CampaignAnimalSlot>() on new { item.TenantId, Id = item.SlotId } equals new { slot.TenantId, Id = (Guid?)slot.Id }
-            join animal in db.CampaignAnimals on new { slot.TenantId, Id = slot.AnimalId } equals new { animal.TenantId, animal.Id }
-            where item.TenantId == id && item.Committed
-            select new { item.ShareId, animal.Tag, slot.Number };
-        var shares = await db.CampaignShares.AsNoTracking().Where(x => x.TenantId == id && x.Order.DonorId == donor).OrderBy(x => x.Order.Code).ThenBy(x => x.UnitNumber)
-            .Select(x => new DonorShareView(x.Order.Code, x.UnitNumber, x.Status, published.Where(m => m.ShareId == x.Id).Select(m => m.MediaId).ToList(),
-                placements.Where(p => p.ShareId == x.Id).Select(p => p.Tag).SingleOrDefault(),
-                placements.Where(p => p.ShareId == x.Id).Select(p => (int?)p.Number).SingleOrDefault())).ToListAsync(ct);
-        var water = await (from order in db.CampaignOrders
+        if (donor == Guid.Empty) return new([], [], [], []);
+        var ownerOrders = db.CampaignOrders.AsNoTracking().Where(o => o.TenantId == id && o.DonorId == donor);
+        var summaries = await ownerOrders.OrderByDescending(o => o.CreatedAtUtc).Select(o => new
+        {
+            o.Id, o.Code, o.TotalAmount, o.Currency, o.Status, o.FundingIssue, o.Operation.AidKind,
+            o.Operation.Campaign.Title, o.Operation.Campaign.Country, o.Operation.Campaign.Region
+        }).ToListAsync(ct);
+        var invalidRecords = QurbaniIssue.InvalidIds(db, id);
+        var payments = await db.CampaignOrderPayments.AsNoTracking().Where(p => p.TenantId == id && p.Order.DonorId == donor &&
+            p.Donation.DonorId == donor).Select(p => new { p.OrderId, p.Donation.Amount, p.Donation.Status,
+                Certificate = db.QurbaniRecords.Where(q => q.TenantId == id && q.Id == p.Donation.QurbaniRecordId && !invalidRecords.Contains(q.Id))
+                    .Select(q => q.CertificateNo).SingleOrDefault() }).ToListAsync(ct);
+        var refunds = await db.CampaignOrderRefunds.AsNoTracking().Where(r => r.TenantId == id && r.Payment.Order.DonorId == donor)
+            .Select(r => new { r.Payment.OrderId, r.Status, r.CashflowEntry.Amount }).ToListAsync(ct);
+        var paid = payments.ToLookup(p => p.OrderId);
+        var returned = refunds.ToLookup(r => r.OrderId);
+        var orders = summaries.Select(o =>
+        {
+            var refunded = returned[o.Id].Where(r => r.Status == OrderRefundStatus.Confirmed).Sum(r => r.Amount);
+            return new DonorOrderView(o.Title, o.Code, o.TotalAmount, o.Currency, o.Status, o.Id, o.AidKind, o.Country, o.Region,
+                paid[o.Id].Where(p => p.Status == DonationStatus.Approved).Sum(p => p.Amount) - refunded,
+                paid[o.Id].Where(p => p.Status == DonationStatus.PendingReconciliation).Sum(p => p.Amount), refunded,
+                returned[o.Id].Any(r => r.Status == OrderRefundStatus.Pending), o.FundingIssue,
+                paid[o.Id].Select(p => p.Certificate).FirstOrDefault(c => c != null));
+        }).ToList();
+
+        var shares = await ShareLifecycle.DetailsAsync(db, id,
+            db.CampaignShares.AsNoTracking().Where(s => s.TenantId == id && s.Order.DonorId == donor), true, ct);
+        var water = await (from order in db.CampaignOrders.AsNoTracking().AsSplitQuery()
             join project in db.Set<WaterProject>() on new { order.TenantId, Id = order.WaterProjectId } equals new { project.TenantId, Id = (Guid?)project.Id }
             join erp in db.ProjectEvents on new { project.TenantId, Id = project.ProjectEventId } equals new { erp.TenantId, erp.Id }
             where order.TenantId == id && order.DonorId == donor && order.Status == CampaignOrderStatus.Settled
@@ -84,19 +106,49 @@ public sealed class DonorActivityService(DernekDbContext db)
                 db.Set<FieldMediaWaterOrder>().Where(x => x.TenantId == id && x.OrderId == order.Id &&
                     db.Set<FieldMedia>().Any(m => m.TenantId == id && m.Id == x.MediaId && m.State == FieldMediaState.Published))
                     .Select(x => x.MediaId).ToList())).ToListAsync(ct);
-        return new(orders, shares, water);
+        return new(orders, shares, water, await DirectAsync(id, donor, invalidRecords, ct));
+    }
+
+    private async Task<List<DonorQurbaniView>> DirectAsync(Guid id, Guid donor, IQueryable<Guid> invalidRecords, CancellationToken ct)
+    {
+        // Yalnız bu bağışçının tekil mali bağlantısı. Aynı isim veya serbest grup adıyla kimlik eşlenmez.
+        var direct = await (from d in db.Donations.AsNoTracking()
+            join q in db.QurbaniRecords on new { d.TenantId, Id = d.QurbaniRecordId } equals new { q.TenantId, Id = (Guid?)q.Id }
+            where d.TenantId == id && d.DonorId == donor && d.Status != DonationStatus.Cancelled &&
+                !invalidRecords.Contains(q.Id) &&
+                !db.CampaignOrderPayments.Any(p => p.TenantId == id && p.DonationId == d.Id)
+            orderby q.CreatedAtUtc descending
+            select new { q.Id, q.CertificateNo, q.Country, q.Region, q.Period, q.QurbaniType, q.Shares, q.AmountTry,
+                Payment = d.Status, q.SlaughterStatus }).ToListAsync(ct);
+        if (direct.Count == 0) return [];
+        var keys = direct.Select(x => x.Id).ToArray();
+        var rows = await db.Set<QurbaniShareGroupMember>().AsNoTracking()
+            .Where(m => m.TenantId == id && keys.Contains(m.QurbaniRecordId))
+            .Select(m => new { m.QurbaniRecordId, m.GroupId, m.ShareNumber }).ToListAsync(ct);
+        var byRecord = rows.ToLookup(m => m.QurbaniRecordId);
+        return direct.Select(q =>
+        {
+            var split = new QurbaniSplit(q.AmountTry, q.Shares);
+            var groups = byRecord[q.Id].Where(m => m.ShareNumber >= 1 && m.ShareNumber <= q.Shares)
+                .GroupBy(m => m.GroupId).OrderBy(g => g.Min(m => m.ShareNumber))
+                .Select(g => new DonorGroupView(g.Key.ToString("N")[..8].ToUpperInvariant(),
+                    g.Select(m => m.ShareNumber).Order().ToArray(), g.Sum(m => split.AmountFor(m.ShareNumber)))).ToList();
+            return new DonorQurbaniView(q.CertificateNo, q.Country, q.Region, q.Period, q.QurbaniType, q.Shares, q.AmountTry,
+                q.Payment, q.SlaughterStatus, groups);
+        }).ToList();
     }
 
     public async Task<MediaFileResult> ReadMediaAsync(ClaimsPrincipal principal, string? session, Guid key, CancellationToken ct)
     {
         var (id, donor) = await OwnerAsync(principal, session, ct);
-        var shares = Published(id, donor);
+        var shares = ShareLifecycle.Published(db, id).Where(link => db.CampaignShares.Any(s =>
+            s.TenantId == id && s.Id == link.ShareId && s.Order.DonorId == donor));
         var water = db.Set<FieldMediaWaterOrder>().Where(link => link.TenantId == id &&
             db.CampaignOrders.Any(o => o.TenantId == id && o.Id == link.OrderId && o.DonorId == donor && o.Status == CampaignOrderStatus.Settled));
-        return await db.Set<FieldMediaFile>().AsNoTracking().Where(file => file.TenantId == id && file.MediaId == key
+        var visible = db.Set<FieldMediaFile>().AsNoTracking().Where(file => file.TenantId == id && file.MediaId == key
             && db.Set<FieldMedia>().Any(m => m.TenantId == id && m.Id == key && m.State == FieldMediaState.Published)
-            && (shares.Any(link => link.MediaId == key) || water.Any(link => link.MediaId == key)))
-            .Select(file => new MediaFileResult(file.Bytes, file.Mime)).SingleOrDefaultAsync(ct) ?? throw new KeyNotFoundException();
+            && (shares.Any(link => link.MediaId == key) || water.Any(link => link.MediaId == key)));
+        return await FieldMediaService.VerifiedFileAsync(visible, ct);
     }
 
     public async Task LogoutAsync(string? session, CancellationToken ct)

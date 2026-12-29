@@ -1,0 +1,52 @@
+.ui-print-page {
+    --paper-accent: #08729f;
+    box-sizing: border-box;
+    min-width: 0;
+    width: 100%;
+    padding: clamp(1rem, 3vw, 1.75rem);
+    border: 1px solid #dce2e7;
+    border-radius: .6rem;
+    background: #fff;
+    color: #14212c;
+    font: 400 .875rem/1.45 system-ui, sans-serif;
+    overflow-wrap: anywhere;
+}
+
+.ui-print-page[data-accent="slate"] { --paper-accent: #364b5e; }
+.ui-print-page[data-accent="teal"] { --paper-accent: #087469; }
+
+.ui-print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: start;
+    flex-wrap: wrap;
+    gap: .8rem 1.5rem;
+    padding-bottom: .8rem;
+    margin-bottom: 1rem;
+    border-bottom: 2px solid var(--paper-accent);
+}
+.ui-print-header > div:first-child { flex: 1 1 13rem; }
+.ui-print-organization { font-size: 1rem; font-weight: 700; }
+.ui-print-header h2 { margin: 0; color: var(--paper-accent); font-size: 1.2rem; }
+.ui-print-header p,.ui-print-footer p { margin: .2rem 0 0; color: #485d70; font-size: .8rem; }
+.ui-print-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .7rem 1rem; margin: 0; }
+.ui-print-fields dt { color: #485d70; font-size: .75rem; }
+.ui-print-fields dd { margin: .12rem 0 0; font-weight: 600; }
+.ui-print-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .75rem; }
+.ui-print-table th,.ui-print-table td { border-bottom: 1px solid #dce2e7; padding: .4rem; text-align: start; vertical-align: top; }
+.ui-print-table th { background: #edf3f7; color: #2a3e50; }
+.ui-print-footer { margin-top: 1rem; padding-top: .55rem; border-top: 1px solid #dce2e7; }
+
+@media print {
+    @page { margin: 15mm; }
+    body { margin: 0; }
+    body > img { display: block; max-width: 100%; max-height: 260mm; margin-inline: auto; object-fit: contain; }
+    .ui-print-page { border: 0; padding: 0; }
+    .ui-print-header,.ui-print-fields > div,.ui-print-table tr { break-inside: avoid; }
+    .ui-print-table thead { display: table-header-group; }
+    .ui-print-table th { print-color-adjust: exact; }
+}
+.ui-print-page .donation-record-body { display: grid; gap: .75rem; }
+.ui-print-page .donation-record-group { padding: .65rem; border: 1px solid #dce2e7; }
+.ui-print-page .donation-record-group + .donation-record-body { margin-top: .75rem; }
+.ui-print-page .donation-record-group h3 { margin: 0 0 .55rem; color: #203a50; font-size: .875rem; }

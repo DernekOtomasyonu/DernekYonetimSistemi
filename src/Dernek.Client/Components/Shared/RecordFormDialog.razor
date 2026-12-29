@@ -1,7 +1,25 @@
-<UiDialog Visible="@Visible" Title="@Title" Icon="@Icon" Wide="@Wide" Class="@($"record-form-dialog {Class}")" OnClose="CloseAsync" ShowDefaultFooter="false">
-    <ChildContent>
+@if (FullPage)
+{
+    @if (Visible)
+    {
+        <section class="ui-card record-form-page @Class" aria-label="@Title">
+            <div class="record-form-page-body">@FormBody</div>
+            <div class="record-form-page-footer">@FormFooter</div>
+        </section>
+    }
+}
+else
+{
+    <UiDialog Visible="@Visible" Title="@Title" Icon="@Icon" Wide="@Wide" Class="@($"record-form-dialog {Class}")" OnClose="CloseAsync" ShowDefaultFooter="false">
+        <ChildContent>@FormBody</ChildContent>
+        <Footer>@FormFooter</Footer>
+    </UiDialog>
+}
+
+@code {
+    private RenderFragment FormBody => @<text>
         @if (!string.IsNullOrWhiteSpace(Description)) { <p class="record-form-description">@Description</p> }
-        @if (Loading)
+        @if (IsLoading)
         {
             <div class="record-form-loading" role="status">@L("Form bilgileri yükleniyor…","Loading form…")</div>
         }
@@ -9,19 +27,19 @@
         {
             <div class="record-form-body-content">@ChildContent</div>
         }
-    </ChildContent>
-    <Footer>
+    </text>;
+
+    private RenderFragment FormFooter => @<text>
         @if (!string.IsNullOrWhiteSpace(Error))
         {
             <div class="record-form-error" role="alert"><UiIcon Name="error_outline" /><span>@Error</span></div>
         }
         <span class="record-form-footer-note">@FooterNote</span>
         <UiButton Variant="Text" Disabled="@Saving" OnClick="CloseAsync">@L("Vazgeç","Cancel")</UiButton>
-        <UiButton Variant="Primary" Icon="save" Disabled="@(Saving || Loading || SubmitDisabled)" OnClick="OnSave">@(Saving ? L("Kaydediliyor…","Saving…") : English && SaveLabel=="Kaydet" ? "Save" : SaveLabel)</UiButton>
-    </Footer>
-</UiDialog>
+        <UiButton Variant="Primary" Icon="@SaveIcon" Disabled="@(Saving || IsLoading || SubmitDisabled)" OnClick="OnSave">@(Saving ? (BusyLabel ?? L("Kaydediliyor…","Saving…")) : English && SaveLabel=="Kaydet" ? "Save" : SaveLabel)</UiButton>
+    </text>;
 
-@code {
+    [Parameter] public bool FullPage { get; set; }
     [Parameter] public bool English { get; set; }
     private string L(string tr,string en)=>English?en:tr;
     [Parameter] public bool Visible { get; set; }
@@ -31,6 +49,8 @@
     [Parameter] public string Description { get; set; } = "";
     [Parameter] public string Error { get; set; } = "";
     [Parameter] public string SaveLabel { get; set; } = "Kaydet";
+    [Parameter] public string SaveIcon { get; set; } = "save";
+    [Parameter] public string? BusyLabel { get; set; }
     [Parameter] public string FooterNote { get; set; } = "";
     [Parameter] public bool Wide { get; set; } = true;
     [Parameter] public bool Loading { get; set; }
@@ -39,5 +59,6 @@
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public RenderFragment ChildContent { get; set; } = default!;
+    private bool IsLoading => Loading || (FullPage && !RendererInfo.IsInteractive);
     private Task CloseAsync() => Saving ? Task.CompletedTask : OnClose.InvokeAsync();
 }

@@ -34,12 +34,15 @@ else
     {
         var http=Context.HttpContext;
         if(http==null)return;
-        if (!http.Response.HasStarted) http.Response.Headers.CacheControl="no-store";
-        _tokens = Antiforgery.GetAndStoreTokens(http);
+        if (!http.Response.HasStarted) http.Response.Headers.CacheControl="no-cache, no-store";
         var session=http.Request.Cookies["__Host-DernekDonor"];
         _hasSession=session!=null && http.User.Identity?.IsAuthenticated != true;
         _name=http.User.Identity?.Name ?? "Bağışçı";
-        try { _data=await Activity.ReadAsync(http.User,session); }
+        try
+        {
+            _data = await Activity.ReadAsync(http.User, session);
+            if (_hasSession) _tokens = Antiforgery.GetAndStoreTokens(http);
+        }
         catch(UnauthorizedAccessException) { _data=null; _tenants=await Auth.ListTenantsAsync(); }
     }
 }

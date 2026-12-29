@@ -1,0 +1,138 @@
+@inject IFinanceService FinanceService
+@inject ComplianceService Compliance
+
+<RecordFormDialog Visible="@(Entry is not null)" Title="Ödemeyi Onayla" Icon="account_balance" Class="payment-review-dialog"
+                  SaveLabel="Onayla" Error="@_error" OnClose="OnClose" OnSave="ConfirmAsync" Loading="@_loading"
+                  Saving="@_saving" SubmitDisabled="@(!PaymentAccountItems.Any(item => !string.IsNullOrEmpty(item.Value)))">
+    @if (Entry is { } pending)
+    {
+        <div class="payment-review">
+            <header class="payment-review-header">
+                <div><strong>@pending.Description</strong><span>@pending.Code</span></div>
+                <strong>@UiFormat.Money(pending.Amount, pending.Currency)</strong>
+            </header>
+            <section class="payment-review-section" aria-label="Ödeme bilgileri">
+                <h3>Ödeme bilgileri</h3>
+                @if (!PaymentAccountItems.Any(item => !string.IsNullOrEmpty(item.Value)))
+                {
+                    <div class="payment-review-notice">
+                        <p>Bu para biriminde aktif kasa veya banka hesabı bulunamadı.</p>
+                        @if (OnCreateAccount.HasDelegate)
+                        {
+                            <UiButton Variant="Outlined" Small="true" Icon="add" OnClick="OnCreateAccount">Hesap Oluştur</UiButton>
+                        }
+                        else
+                        {
+                            <a href="@AppRoutes.AssociationModulePath("dues-cashflow")">Finans hesaplarına git</a>
+                        }
+                    </div>
+                }
+                <div class="payment-review-fields">
+                    <UiSelect Label="Ödeme hesabı" Items="@PaymentAccountItems" Required="true" @bind-Value="_account" Disabled="@_saving" />
+                    <UiTextField Label="Ödeme tarihi" Type="date" @bind-Value="_paymentDate" Required="true" Disabled="@_saving" />
+                    @if (pending.Currency != CurrencyCode.TRY)
+                    {
+                        <UiAmountField Label="Belgeli TL karşılığı" Required="true" @bind-Value="_tryAmount" Disabled="@_saving" />
+                    }
+                    @if (pending.DonationId.HasValue)
+                    {
+                        <AddressPicker Depth="0" CountryLabel="Ödemenin geldiği ülke" @bind-Country="_sourceCountry" Disabled="@_saving" />
+                        @if (!string.IsNullOrWhiteSpace(_sourceCountry) && !DonorProfileRules.IsTurkey(_sourceCountry))
+                        {
+                            <div class="payment-review-wide">
+                                <UiSelect Label="Onaylı yurt dışı yardım bildirimi" Items="@ForeignNoticeItems" @bind-Value="_foreignNotice" Required="true" Disabled="@_saving" />
+                                <small class="muted">İlgili bağış koduyla girilen tamamlanmış bildirimler listelenir.</small>
+                            </div>
+                        }
+                    }
+                </div>
+            </section>
+            <section class="payment-review-section" aria-label="Dekont">
+                <h3>Dekont</h3>
+                <UiTextField Label="Dekont / işlem numarası" Required="true" @bind-Value="_reference" Disabled="@_saving" />
+                <UiEvidencePicker Label="Ödeme belgesi" Items="@EvidenceItems" Required="true" @bind-Value="_paymentEvidence" Disabled="@_saving" />
+            </section>
+        </div>
+    }
+</RecordFormDialog>
+
+@code {
+    [Parameter] public CashflowEntry? Entry { get; set; }
+    [Parameter] public string? DonationCode { get; set; }
+    [Parameter] public EventCallback OnCreateAccount { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnSaved { get; set; }
+
+    private List<FinanceAccount> _accounts = [];
+    private List<ComplianceService.EvidenceInfo> _evidence = [];
+    private List<ComplianceRecord> _notices = [];
+    private string _account = "", _reference = "", _tryAmount = "", _paymentEvidence = "", _error = "";
+    private string _sourceCountry = "", _foreignNotice = "", _paymentDate = "";
+    private Guid? _previousId;
+    private bool _loading, _saving;
+    private IEnumerable<UiSelect.SelectItem> PaymentAccountItems =>
+        new[] { new UiSelect.SelectItem("", "Hesap seçiniz") }.Concat(_accounts
+            .Where(a => a.AvailableForPayment && a.Currency == Entry?.Currency)
+            .Select(a => new UiSelect.SelectItem(a.Id.ToString(), a.AccountLabel)));
+    private IEnumerable<UiSelect.SelectItem> EvidenceItems =>
+        new[] { new UiSelect.SelectItem("", "Belge seçiniz") }.Concat(_evidence.Select(d => new UiSelect.SelectItem(d.Id.ToString(), d.Title)));
+    private IEnumerable<UiSelect.SelectItem> ForeignNoticeItems =>
+        new[] { new UiSelect.SelectItem("", "Bildirim seçin") }.Concat(_notices
+            .Where(x => x.SubjectReference == DonationCode)
+            .Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Title)));
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_previousId == Entry?.Id) return;
+        _previousId = Entry?.Id;
+        if (Entry is null) return;
+
+        _loading = true;
+        _paymentDate = DateTime.Today.ToString("yyyy-MM-dd");
+        _account = _reference = _tryAmount = _paymentEvidence = _sourceCountry = _foreignNotice = _error = "";
+        try
+        {
+            _accounts = await FinanceService.ListAccountsAsync();
+            _evidence = await Compliance.ListEvidenceAsync();
+            _notices = Entry?.DonationId.HasValue == true
+                ? (await Compliance.ListAsync()).Where(x => x.Kind == ComplianceKind.ForeignAidNotice &&
+                    x.Status == ComplianceStatus.Completed && x.ReviewOutcome == ReviewOutcome.Verified).ToList()
+                : [];
+        }
+        catch (UnauthorizedAccessException) { _error = "Ödeme bilgilerini ve arşiv belgelerini görüntülemek için yetki gerekiyor."; }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = "Ödeme bilgileri yüklenemedi."; }
+        finally { _loading = false; }
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (Entry is not { } entry || _loading || _saving) return;
+        _saving = true;
+        _error = "";
+        try
+        {
+            RecordFormValues.RequiredGuid(_account, "Ödeme hesabı");
+            var evidenceId = RecordFormValues.RequiredGuid(_paymentEvidence, "Ödeme belgesi");
+            var date = RecordFormValues.OptionalDate(_paymentDate, "Ödeme tarihi");
+            if (date is null || string.IsNullOrWhiteSpace(_reference))
+                throw new InvalidOperationException("Gerçek ödeme tarihi ve işlem referansı zorunludur.");
+
+            decimal? amount = entry.Currency == CurrencyCode.TRY ? null : RecordFormValues.Money(_tryAmount, "TL karşılığı");
+            if (entry.DonationId is Guid donationId)
+                await FinanceService.ConfirmDonationAsync(donationId, _account, _reference, amount, evidenceId, _sourceCountry,
+                    Guid.TryParse(_foreignNotice, out var notice) ? notice : null, date);
+            else if (entry.MemberId.HasValue)
+                await FinanceService.ConfirmDuesAsync(entry.Id, _account, _reference, amount, evidenceId, date);
+            else if (entry.Direction == FlowDirection.Out)
+                await FinanceService.ConfirmExpenseAsync(entry.Id, _account, _reference, amount, evidenceId, date);
+            else
+                await FinanceService.ConfirmOtherIncomeAsync(entry.Id, _account, _reference, amount, evidenceId, date);
+            await OnSaved.InvokeAsync();
+        }
+        catch (UnauthorizedAccessException) { _error = "Ödemeyi onaylamak için finans yetkisi gerekiyor."; }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = "Ödeme onaylanamadı. İşlem durumunu kontrol edip tekrar deneyin."; }
+        finally { _saving = false; }
+    }
+}

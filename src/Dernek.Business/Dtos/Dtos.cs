@@ -17,7 +17,25 @@ public sealed record GlobalDonorItem(
     IReadOnlyList<Donation> Donations, IReadOnlyList<QurbaniRecord> Sacrifices,
     decimal RecordedDonationTotalTry);
 
-public sealed record DuesComplianceSummary(int Total, int Paid, int Overdue, int Pending, int CompliancePct, int VotingEligible);
+public sealed record DuesComplianceSummary(int Total, int Paid, int Overdue, int Pending, int CompliancePct, int VotingEligible)
+{
+    public static DuesComplianceSummary From(IEnumerable<(DuesStatus Status, bool CanVote)> rows)
+    {
+        int total = 0, paid = 0, overdue = 0, pending = 0, eligible = 0;
+        foreach (var (status, canVote) in rows)
+        {
+            total++;
+            if (canVote) eligible++;
+            switch (status)
+            {
+                case DuesStatus.Paid: paid++; break;
+                case DuesStatus.Overdue: overdue++; break;
+                case DuesStatus.Pending: pending++; break;
+            }
+        }
+        return new(total, paid, overdue, pending, total == 0 ? 0 : (int)Math.Round(100m * paid / total), eligible);
+    }
+}
 
 public sealed record CashflowSummary(decimal TotalIn, decimal TotalOut, decimal Net);
 
@@ -43,9 +61,9 @@ public sealed record DonorProfileDto(
 
 public sealed record NewBranchDto(string Name, string Country, string City, BranchType Type, string Manager, decimal MonthlyBudgetTry, BranchStatus Status);
 
-public sealed record NewDonationDto(string DonorName, string Campaign, decimal Amount, CurrencyCode Currency, DonationRestriction Restriction, FundingMode FundingMode, Guid? DonorId = null, Guid? CampaignId = null, DonationChannel Channel = DonationChannel.OnlinePos, Guid? SustainableProgramId = null);
+public sealed record NewDonationDto(string DonorName, string Campaign, decimal Amount, CurrencyCode Currency, DonationRestriction Restriction, FundingMode FundingMode, Guid? DonorId = null, Guid? CampaignId = null, DonationChannel Channel = DonationChannel.OnlinePos, Guid? SustainableProgramId = null, Guid? CommandId = null);
 
-public sealed record NewQurbaniDto(string DonorName, string DonorPhone, QurbaniPeriod Period, QurbaniType Type, string Country, string Region, int Shares, decimal AmountTry, Guid? DonorId = null, DonationChannel Channel = DonationChannel.OnlinePos);
+public sealed record NewQurbaniDto(string DonorName, string DonorPhone, QurbaniPeriod Period, QurbaniType Type, string Country, string Region, int Shares, decimal AmountTry, Guid? DonorId = null, DonationChannel Channel = DonationChannel.OnlinePos, Guid? CommandId = null);
 
 public sealed record NewCashAidDto(string BeneficiaryName, int HouseholdSize, CashAidProgram Program, string City, decimal AmountTry, string Country = "Türkiye", string Region = "", CashAidFrequency Frequency = CashAidFrequency.OneTime);
 

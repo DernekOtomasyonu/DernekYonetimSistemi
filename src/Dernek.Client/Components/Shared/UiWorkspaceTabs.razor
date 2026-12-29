@@ -1,0 +1,30 @@
+<nav class="ui-workspace-tabs" aria-label="@Label">
+    @foreach (var tab in Tabs)
+    {
+        @if (tab.Href is { } href)
+        {
+            <a @key="tab.Value" href="@(tab.Disabled ? null : href)" role="@(tab.Disabled ? "link" : null)"
+               aria-disabled="@(tab.Disabled ? "true" : null)" aria-current="@(tab.Value == Value ? "page" : null)">
+                <UiIcon Name="@tab.Icon" />
+                @tab.Label
+            </a>
+        }
+        else
+        {
+            <button type="button" @key="tab.Value" aria-pressed="@(tab.Value == Value ? "true" : "false")"
+                    disabled="@(tab.Disabled || !RendererInfo.IsInteractive)" @onclick="() => ValueChanged.InvokeAsync(tab.Value)">
+                <UiIcon Name="@tab.Icon" />
+                @tab.Label
+            </button>
+        }
+    }
+</nav>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public IReadOnlyList<Tab> Tabs { get; set; } = [];
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    public sealed record Tab(string Value, string Label, string Icon, bool Disabled = false, string? Href = null);
+}

@@ -26,6 +26,36 @@ namespace Dernek.Tests;
 #pragma warning disable BL0006
 public sealed class MemberRegistrationUiTests
 {
+    private static ServiceProvider RegistrationProvider(SqliteConnection connection, AppUser actor)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IJSRuntime, TestJsRuntime>();
+        services.AddSingleton<ITenantContext, TenantContext>();
+        services.AddSingleton<NavigationManager, TestNavigation>();
+        services.AddSingleton<AuthenticationStateProvider>(new TestAuth(actor.TenantId!.Value, actor.Id));
+        services.AddScoped<TenantContextInitializer>();
+        services.AddDbContext<DernekDbContext>(options => options.UseSqlite(connection));
+        services.AddDernekBusiness();
+        return services.BuildServiceProvider();
+    }
+
+    private static void AddAddressDirectory(DernekDbContext db)
+    {
+        var istanbul = Guid.NewGuid();
+        Add(1, Guid.Empty, new() { [istanbul] = "İstanbul", [Guid.NewGuid()] = "Bursa" });
+        Add(2, istanbul, new() { [Guid.NewGuid()] = "Kadıköy" });
+
+        void Add(int level, Guid parent, Dictionary<Guid, string> places)
+        {
+            using var buffer = new MemoryStream();
+            using (var compressed = new System.IO.Compression.ZLibStream(buffer, System.IO.Compression.CompressionLevel.Fastest, true))
+                System.Text.Json.JsonSerializer.Serialize(compressed, places);
+            db.AddressBranches.Add(new AddressDirectoryBranch { CountryCode = "TR", Level = level, ParentId = parent, Payload = buffer.ToArray() });
+        }
+    }
+
     [Theory]
     [InlineData("bold", 1)]
     [InlineData("quote", 2)]
@@ -66,7 +96,9 @@ public sealed class MemberRegistrationUiTests
         var db=scope.ServiceProvider.GetRequiredService<DernekDbContext>();await db.Database.EnsureCreatedAsync();db.AddRange(tenant,actor);await db.SaveChangesAsync();
         await using var renderer=new TestRenderer(scope.ServiceProvider);
         await renderer.Dispatcher.InvokeAsync(async ()=>{
-            var root=await renderer.RenderAsync<CampaignOperationsSection>(new Dictionary<string,object?>());
+            var root=await renderer.RenderAsync<CampaignsSection>(new Dictionary<string,object?>());
+            Assert.False(renderer.ContainsText(root,"Saha Konumları"));
+            await renderer.ClickAsync(root,"Dönemler");
             await renderer.ClickAsync(root,"Yeni Dönem");
             await renderer.InputAsync(root,"Dönem adı","Kış yardımı");
             await renderer.ClickAsync(root,"Kaydet");
@@ -75,14 +107,19 @@ public sealed class MemberRegistrationUiTests
             Assert.Equal(CampaignSeasonStatus.Draft,season.Status);
             Assert.True(renderer.ContainsText(root,"Kış yardımı"));
 
+            await renderer.ClickAsync(root,"Bölgeler");
             await renderer.ClickAsync(root,"Yeni Bölge");
-            await renderer.InputAsync(root,"ISO ülke kodu (TR, DE, GB)","TR");
+            await renderer.ClickByLabelAsync(root,"Ülke · ");
+            await renderer.TypeByLabelAsync(root,"Ülke ara","Türkiye");
+            await renderer.ClickAsync(root,"Türkiye");
             await renderer.InputAsync(root,"Bölge adı","İstanbul");
-            await renderer.InputAsync(root,"IANA saat dilimi (Europe/Istanbul)","Europe/Istanbul");
+            Assert.True(renderer.ContainsText(root, "Saat dilimi"));
             await renderer.ClickAsync(root,"Kaydet");
             var region=await db.OperationRegions.AsNoTracking().SingleAsync();
             Assert.Equal(tenant.Id,region.TenantId);
+            Assert.Equal("Europe/Istanbul", region.TimeZoneId);
             Assert.True(renderer.ContainsText(root,"İstanbul"));
+            await renderer.ClickAsync(root,"Sahalar");
             await renderer.ClickAsync(root,"Yeni Saha");
             await renderer.ChangeByLabelAsync(root,"Saha bölgesi",region.Id.ToString());
             await renderer.InputAsync(root,"Saha adı","İstanbul saha noktası");
@@ -91,8 +128,9 @@ public sealed class MemberRegistrationUiTests
             Assert.Equal(region.Id,site.RegionId);
             Assert.True(renderer.ContainsText(root,"İstanbul saha noktası"));
 
+            await renderer.ClickAsync(root,"Kampanya Yönetimi");
             await renderer.ClickAsync(root,"Yeni Kampanya");
-            await renderer.ChangeByLabelAsync(root,"Bölge sicili",region.Id.ToString());
+            await renderer.ChangeByLabelAsync(root,"Kayıtlı bölge (isteğe bağlı)",region.Id.ToString());
             await renderer.InputAsync(root,"Kampanya adı","Gıda destek kampanyası");
             await renderer.InputAsync(root,"Hedef (TRY)","1500");
             await renderer.ClickAsync(root,"Kaydet");
@@ -104,6 +142,7 @@ public sealed class MemberRegistrationUiTests
             Assert.Equal("TR",operation.Campaign.Country);
             Assert.True(renderer.ContainsText(root,"Gıda destek kampanyası"));
 
+            await renderer.ClickAsync(root,"Ürünler");
             await renderer.ClickAsync(root,"Yeni Ürün");
             await renderer.InputAsync(root,"Ürün adı","Gıda paketi");
             await renderer.ClickAsync(root,"Kaydet");
@@ -111,6 +150,7 @@ public sealed class MemberRegistrationUiTests
             Assert.Equal(operation.Id,product.OperationId);
             Assert.True(renderer.ContainsText(root,"Gıda paketi"));
 
+            await renderer.ClickAsync(root,"Fiyatlar");
             await renderer.ClickAsync(root,"Yeni Fiyat");
             await renderer.InputAsync(root,"Tutar","250");
             await renderer.ClickAsync(root,"Kaydet");
@@ -120,6 +160,7 @@ public sealed class MemberRegistrationUiTests
             Assert.Equal(CampaignPriceStatus.Draft,price.Status);
             var proof=new EvidenceDocument{TenantId=tenant.Id,Code="UI-ARCHIVE",Title="Synthetic archive evidence"};
             db.EvidenceDocuments.Add(proof);await db.SaveChangesAsync();
+            await renderer.ClickAsync(root,"Belge İncelemeleri");
             await renderer.ClickAsync(root,"Yeni Belge Kaydı");
             await renderer.ChangeByLabelAsync(root,"Kampanya",operation.Id.ToString());
             await renderer.InputAsync(root,"Arşiv referansı","UI-ARCHIVE-1");
@@ -127,9 +168,13 @@ public sealed class MemberRegistrationUiTests
             await renderer.ClickAsync(root,"Kaydet");
             Assert.Equal(CampaignEvidenceReviewStatus.Pending,(await db.CampaignEvidenceReviews.AsNoTracking().SingleAsync()).Status);
             Assert.True(renderer.ContainsText(root,"UI-ARCHIVE-1"));
-            var english=await renderer.RenderAsync<CampaignOperationsSection>(new Dictionary<string,object?> { ["English"]=true });
+            var english=await renderer.RenderAsync<CampaignsSection>(new Dictionary<string,object?>());
+            await renderer.ChangeByLabelAsync(english,"Dil / Language","en");
             Assert.True(renderer.ContainsText(english,"Campaign management"));
-            Assert.True(renderer.ContainsText(english,"Field sites"));
+            Assert.False(renderer.ContainsText(english,"New site"));
+            await renderer.ClickAsync(english,"Field sites");
+            Assert.True(renderer.ContainsText(english,"New site"));
+            await renderer.ClickAsync(english,"Seasons");
             await renderer.ClickAsync(english,"New season");
             await renderer.InputAsync(english,"Season name","English season");
             await renderer.ClickAsync(english,"Save");
@@ -137,6 +182,71 @@ public sealed class MemberRegistrationUiTests
             Assert.True(await db.CampaignSeasons.AnyAsync(x=>x.Name=="English season"));
 
 
+        });
+    }
+
+    [Fact]
+    public async Task FieldTeamUiHandlesMissingCampaignAndValidatesTeamCapacity()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var tenant = new Tenant { Code = "T", Name = "Test", Slug = "test" };
+        var actor = new AppUser { TenantId = tenant.Id, Role = UserRole.TenantAdmin, Code = "U", Email = "admin@test.invalid" };
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IJSRuntime, TestJsRuntime>();
+        services.AddSingleton<ITenantContext, TenantContext>();
+        services.AddSingleton<NavigationManager, TestNavigation>();
+        services.AddSingleton<AuthenticationStateProvider>(new TestAuth(tenant.Id, actor.Id));
+        services.AddScoped<TenantContextInitializer>();
+        services.AddDbContext<DernekDbContext>(options => options.UseSqlite(connection));
+        services.AddDernekBusiness();
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
+        await db.Database.EnsureCreatedAsync();
+        db.AddRange(tenant, actor);
+        await db.SaveChangesAsync();
+        await scope.ServiceProvider.GetRequiredService<TenantContextInitializer>().ApplyAsync();
+        await using var renderer = new TestRenderer(scope.ServiceProvider);
+
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var root = await renderer.RenderAsync<FieldTeamPanel>(new Dictionary<string, object?>());
+            await renderer.ClickAsync(root, "Saha yetkileri");
+            Assert.True(renderer.HasLabel(root, "Saha ekipleri ve personel yetkileri"));
+            Assert.False(renderer.ContainsText(root, "Kampanyayı aç"));
+            Assert.False(renderer.ContainsText(root, "İşlem başarısız"));
+            await renderer.ClickByLabelAsync(root, "Kapat");
+
+            var now = DateTime.UtcNow;
+            var region = new OperationRegion { TenantId = tenant.Id, Code = "REG", Name = "Test bölgesi", CountryCode = "TR", NormalizedPath = "test" };
+            var campaign = new Campaign { TenantId = tenant.Id, Code = "CAM", Title = "Test kampanyası" };
+            var operation = new CampaignOperation
+            {
+                TenantId = tenant.Id, Code = "OP", CampaignId = campaign.Id, RegionId = region.Id,
+                AidKind = CampaignAidKind.Qurbani, Status = CampaignOperationStatus.Active,
+                StartUtc = now.AddDays(-1), EndUtc = now.AddDays(1), CreatedBy = actor.Id
+            };
+            var site = new OperationSite { TenantId = tenant.Id, Code = "SITE", RegionId = region.Id, Name = "Test sahası", NormalizedName = "test" };
+            var team = new OrganizationTeam { TenantId = tenant.Id, Code = "TEAM", Name = "Test ekibi" };
+            db.AddRange(region, campaign, operation, site, team);
+            await db.SaveChangesAsync();
+
+            await renderer.ClickAsync(root, "Saha yetkileri");
+            await renderer.ClickAsync(root, "Kampanyayı aç");
+            await renderer.InputAsync(root, "Görev kapasitesi", "0");
+            await renderer.ClickAsync(root, "Saha ekibi oluştur");
+            Assert.True(renderer.ContainsText(root, "Görev kapasitesi 0'dan büyük olmalıdır."));
+            Assert.False(await db.Set<OperationFieldTeam>().AnyAsync());
+
+            await renderer.InputAsync(root, "Görev kapasitesi", "3");
+            await renderer.ClickAsync(root, "Saha ekibi oluştur");
+            var saved = await db.Set<OperationFieldTeam>().AsNoTracking().SingleAsync();
+            Assert.Equal(tenant.Id, saved.TenantId);
+            Assert.Equal(operation.Id, saved.OperationId);
+            Assert.Equal(site.Id, saved.SiteId);
+            Assert.Equal(3, saved.Capacity);
         });
     }
 
@@ -156,17 +266,22 @@ public sealed class MemberRegistrationUiTests
         services.AddDbContext<DernekDbContext>(o=>o.UseSqlite(connection));
         services.AddDernekBusiness();
         using var provider=services.BuildServiceProvider();using var scope=provider.CreateScope();
-        var db=scope.ServiceProvider.GetRequiredService<DernekDbContext>();await db.Database.EnsureCreatedAsync();db.AddRange(tenant,actor);await db.SaveChangesAsync();
+        var db=scope.ServiceProvider.GetRequiredService<DernekDbContext>();await db.Database.EnsureCreatedAsync();
+        AddAddressDirectory(db);
+        var team = new OrganizationTeam { TenantId = tenant.Id, Name = "Yardım ekibi" };
+        var worker = new HrStaff { TenantId = tenant.Id, FullName = "Test görevli", TeamId = team.Id };
+        db.AddRange(team, worker);
+        db.AddRange(tenant,actor);await db.SaveChangesAsync();
         await using var renderer=new TestRenderer(scope.ServiceProvider);
         await renderer.Dispatcher.InvokeAsync(async ()=>{
             var root=await renderer.RenderAsync<SocialAidSection>(new Dictionary<string,object?>());
             await renderer.ClickAsync(root,"Yeni Sosyal Yardım");
             await renderer.InputAsync(root,"Yararlanıcı / Grup","Test Ailesi");
             await renderer.InputAsync(root,"Yardım programı","Gıda");
-            await renderer.InputAsync(root,"Bölge","İstanbul");
+            await renderer.PickAddressAsync(root, "İstanbul");
             await renderer.InputAsync(root,"Miktar / Açıklama","2 koli");
             await renderer.InputAsync(root,"Tutar (TRY)","500.25");
-            await renderer.InputAsync(root,"Saha sorumlusu","Test görevli");
+            await renderer.ChangeByLabelAsync(root, "Saha sorumlusu", worker.Id.ToString());
             await renderer.InputAsync(root,"Teslimat belge referansı","TEST-REF");
             await renderer.ClickAsync(root,"Kaydet");
             var entry=await db.SocialAidTrackings.AsNoTracking().SingleAsync();Assert.Equal(tenant.Id,entry.TenantId);Assert.Equal(500.25m,entry.AmountTry);Assert.Equal(ProofStatus.PendingApproval,entry.ProofStatus);
@@ -227,17 +342,7 @@ public sealed class MemberRegistrationUiTests
         var actor=new AppUser{TenantId=tenant.Id,Role=UserRole.TenantAdmin,Code="ADMIN",Email="admin@test.invalid"};
         var proof=new EvidenceDocument{TenantId=tenant.Id,Code="TEST-PROOF",Title="Test doğrulama belgesi"};
         var crm=new CrmContact{TenantId=tenant.Id,Code="TEST-CRM",ContactName="Test CRM"};
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddSingleton<IJSRuntime, TestJsRuntime>();
-        services.AddSingleton<ITenantContext, TenantContext>();
-        services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton<AuthenticationStateProvider>(new TestAuth(tenant.Id,actor.Id));
-        services.AddScoped<TenantContextInitializer>();
-        services.AddDbContext<DernekDbContext>(options => options.UseSqlite(connection));
-        services.AddDernekBusiness();
-        using var provider = services.BuildServiceProvider();
+        using var provider = RegistrationProvider(connection, actor);
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
         await db.Database.EnsureCreatedAsync();
@@ -248,14 +353,16 @@ public sealed class MemberRegistrationUiTests
         {
             var root = await renderer.RenderAsync<DernekPortal>(new Dictionary<string, object?> { ["Slug"] = "members-donors" });
             await renderer.ClickAsync(root, "Yeni Bağışçı");
-            await renderer.ChangeByLabelAsync(root, "Üye sicili", member.Id.ToString());
+            await renderer.TypeByLabelAsync(root, "Üye ara", member.FullName);
+            await renderer.ClickAsync(root, member.FullName);
             Assert.True(renderer.ContainsText(root, member.FullName));
-            await renderer.ClickByLabelAsync(root, "Bağışçıya aydınlatma metni sunuldu");
-            await renderer.InputAsync(root, "Aydınlatma Metni Referansı / Sürümü", "Aydınlatma v1");
-            await renderer.ChangeByLabelAsync(root, "Aydınlatma Yöntemi", "Elektronik");
-            await renderer.ClickByLabelAsync(root, "İsteğe bağlı bilgilendirmeler için e-posta onayı alındı");
-            await renderer.InputAsync(root, "Ayrı İletişim Onayı Referansı", "İletişim v1");
-            await renderer.ChangeByLabelAsync(root, "İletişim Onayı Yöntemi", "Yazılı");
+            await renderer.ClickByLabelAsync(root, "e-Alındı bilgilerini tamamla");
+            await renderer.ClickByLabelAsync(root, "Aydınlatma metni sunuldu");
+            await renderer.InputAsync(root, "Aydınlatma referansı / sürümü", "Aydınlatma v1");
+            await renderer.ChangeByLabelAsync(root, "Aydınlatma yöntemi", "Elektronik");
+            await renderer.ClickByLabelAsync(root, "İsteğe bağlı e-posta onayı");
+            await renderer.InputAsync(root, "İletişim onayı referansı", "İletişim v1");
+            await renderer.ChangeByLabelAsync(root, "İletişim onayı yöntemi", "Yazılı");
             await renderer.ClickAsync(root, "Bağışçıyı Kaydet");
             var donor = await db.Donors.AsNoTracking().SingleAsync();
             Assert.Equal(member.Id, donor.MemberId);
@@ -273,7 +380,7 @@ public sealed class MemberRegistrationUiTests
             Assert.Equal("Test Admin", donor.RegisteredByName);
             Assert.False(renderer.ContainsText(root, member.TcOrTaxId!));
             await renderer.ClickAsync(root, "Düzenle");
-            await renderer.ClickByLabelAsync(root, "İsteğe bağlı bilgilendirmeler için e-posta onayı alındı");
+            await renderer.ClickByLabelAsync(root, "İsteğe bağlı e-posta onayı");
             await renderer.ClickAsync(root, "Bağışçıyı Kaydet");
             var updated = await db.Donors.AsNoTracking().SingleAsync();
             Assert.False(updated.EmailCommunicationConsent);
@@ -303,19 +410,11 @@ public sealed class MemberRegistrationUiTests
         var tenant = new Tenant { Code = "T-1", Name = "Test Derneği", Slug = "test" };
         var donor = new Donor { TenantId = tenant.Id, Code = "D-1", Name = "Test Bağışçı", Type = "Kurumsal" };
         var actor=new AppUser{TenantId=tenant.Id,Role=UserRole.TenantAdmin,Code="ADMIN",Email="admin@test.invalid"};
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IJSRuntime, TestJsRuntime>();
-        services.AddSingleton<ITenantContext, TenantContext>();
-        services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton<AuthenticationStateProvider>(new TestAuth(tenant.Id,actor.Id));
-        services.AddScoped<TenantContextInitializer>();
-        services.AddDbContext<DernekDbContext>(options => options.UseSqlite(connection));
-        services.AddDernekBusiness();
-        using var provider = services.BuildServiceProvider();
+        using var provider = RegistrationProvider(connection, actor);
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
         await db.Database.EnsureCreatedAsync();
+        AddAddressDirectory(db);
         db.AddRange(tenant, donor, actor);
         await db.SaveChangesAsync();
         await using var renderer = new TestRenderer(scope.ServiceProvider);
@@ -331,14 +430,15 @@ public sealed class MemberRegistrationUiTests
             Assert.Equal(125.50m, (await db.Donations.SingleAsync()).Amount);
 
             var sacrificeRoot = await renderer.RenderAsync<DernekPortal>(new Dictionary<string, object?> { ["Slug"] = "sacrifice-management" });
-            await renderer.ClickAsync(sacrificeRoot, "Yeni Kurban Kaydı");
+            await renderer.ClickAsync(sacrificeRoot, "Kurban Bağışı Ekle");
             Assert.False(renderer.HasLabel(sacrificeRoot, "İşlem türü"));
             Assert.False(renderer.HasLabel(sacrificeRoot, "Kampanya / Fon"));
-            await renderer.ChangeByLabelAsync(sacrificeRoot, "Bağışçı", donor.Id.ToString());
-            await renderer.InputAsync(sacrificeRoot, "Ülke", "Türkiye");
-            await renderer.InputAsync(sacrificeRoot, "Bölge", "Bursa");
-            await renderer.InputAsync(sacrificeRoot, "Tutar (TRY)", "2500.00");
-            await renderer.ClickAsync(sacrificeRoot, "Kurbanı Kaydet");
+            await renderer.ClickAsync(sacrificeRoot, "Bağışçı Seç");
+            await renderer.ClickAsync(sacrificeRoot, donor.Name);
+            await renderer.ClickAsync(sacrificeRoot, "Bağışçıyı Seç");
+            await renderer.PickAddressAsync(sacrificeRoot, "Bursa");
+            await renderer.InputAsync(sacrificeRoot, "Bağış tutarı (₺)", "2500.00");
+            await renderer.ClickAsync(sacrificeRoot, "Bağışı Kaydet");
             Assert.Equal("Bursa", (await db.QurbaniRecords.SingleAsync()).Region);
             Assert.Equal(2, await db.Donations.CountAsync());
 
@@ -347,8 +447,7 @@ public sealed class MemberRegistrationUiTests
             Assert.False(renderer.HasLabel(aidRoot, "İşlem türü"));
             Assert.False(renderer.HasLabel(aidRoot, "Bağışçı"));
             await renderer.InputAsync(aidRoot, "Yararlanıcı / Hane", "Test Hane");
-            await renderer.InputAsync(aidRoot, "Şehir", "İstanbul");
-            await renderer.InputAsync(aidRoot, "Bölge / İlçe", "Kadıköy");
+            await renderer.PickAddressAsync(aidRoot, "İstanbul", "Kadıköy");
             await renderer.InputAsync(aidRoot, "Tutar (TRY)", "1500");
             await renderer.ChangeByLabelAsync(aidRoot, "Yardım Sıklığı", nameof(CashAidFrequency.RecurringMonthly));
             await renderer.ClickAsync(aidRoot, "Yardım Dosyasını Kaydet");
@@ -365,20 +464,13 @@ public sealed class MemberRegistrationUiTests
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         var tenant = new Tenant { Code = "T-1", Name = "Test Derneği", Slug = "test" };
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IJSRuntime, TestJsRuntime>();
-        services.AddSingleton<ITenantContext, TenantContext>();
-        services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton<AuthenticationStateProvider>(new TestAuth(tenant.Id));
-        services.AddScoped<TenantContextInitializer>();
-        services.AddDbContext<DernekDbContext>(options => options.UseSqlite(connection));
-        services.AddDernekBusiness();
-        using var provider = services.BuildServiceProvider();
+        var actor = new AppUser { TenantId = tenant.Id, Role = UserRole.TenantAdmin, Code = "ADMIN", Email = "admin@test.invalid" };
+        using var provider = RegistrationProvider(connection, actor);
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
         await db.Database.EnsureCreatedAsync();
-        db.Tenants.Add(tenant);
+        AddAddressDirectory(db);
+        db.AddRange(tenant, actor);
         await db.SaveChangesAsync();
         await using var renderer = new TestRenderer(scope.ServiceProvider);
         await renderer.Dispatcher.InvokeAsync(async () =>
@@ -387,7 +479,7 @@ public sealed class MemberRegistrationUiTests
             await renderer.ClickAsync(root, "Yeni Şube");
             Assert.True(renderer.ContainsText(root, "Yeni Şube Kaydı"));
             await renderer.InputAsync(root, "Şube Adı", "Bursa Temsilciliği");
-            await renderer.InputAsync(root, "Şehir", "Bursa");
+            await renderer.PickAddressAsync(root, "Bursa");
             await renderer.InputAsync(root, "Sorumlu", "Test Sorumlu");
             await renderer.InputAsync(root, "Aylık Bütçe (TL)", "10000.50");
             await renderer.ChangeByLabelAsync(root, "Şube Türü", nameof(BranchType.RepresentativeOffice));
@@ -401,15 +493,17 @@ public sealed class MemberRegistrationUiTests
             Assert.Equal(0, branch.MemberCount);
             await renderer.ClickAsync(root, "Yeni Şube");
             await renderer.InputAsync(root, "Şube Adı", "Bursa Temsilciliği");
-            await renderer.InputAsync(root, "Şehir", "Bursa");
+            await renderer.PickAddressAsync(root, "Bursa");
             await renderer.ClickAsync(root, "Şubeyi Kaydet");
             Assert.True(renderer.ContainsText(root, "Bu isimde bir şube zaten kayıtlı."));
             Assert.Equal(1, await db.Branches.CountAsync());
         });
     }
 
-    [Fact]
-    public async Task ProjectContributionUi_SavesReceiptAndDisplaysDonorAndRecorderHistory()
+    [Theory]
+    [InlineData("500.75", 50075)]
+    [InlineData("1250,50", 125050)]
+    public async Task ProjectContributionUi_SavesReceiptAndDisplaysDonorAndRecorderHistory(string input, int cents)
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -417,16 +511,7 @@ public sealed class MemberRegistrationUiTests
         var donor = new Donor { TenantId = tenant.Id, Code = "D-1", Name = "Kurumsal Bağışçı", Type = "Kurumsal" };
         var project = new ProjectEvent { TenantId = tenant.Id, Code = "P-1", Title = "Proje Testi", BudgetTry = 10000 };
         var actor=new AppUser{TenantId=tenant.Id,Role=UserRole.TenantAdmin,Code="ADMIN",Email="admin@test.invalid"};
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IJSRuntime, TestJsRuntime>();
-        services.AddSingleton<ITenantContext, TenantContext>();
-        services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton<AuthenticationStateProvider>(new TestAuth(tenant.Id,actor.Id));
-        services.AddScoped<TenantContextInitializer>();
-        services.AddDbContext<DernekDbContext>(options => options.UseSqlite(connection));
-        services.AddDernekBusiness();
-        using var provider = services.BuildServiceProvider();
+        using var provider = RegistrationProvider(connection, actor);
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
         await db.Database.EnsureCreatedAsync();
@@ -438,46 +523,21 @@ public sealed class MemberRegistrationUiTests
             var root = await renderer.RenderAsync<ProjectsSection>(new Dictionary<string, object?>());
             await renderer.ClickAsync(root, "Bağış");
             await renderer.ChangeByLabelAsync(root, "Bağışçı", donor.Id.ToString());
-            await renderer.InputAsync(root, "Tutar (TRY)", "500.75");
+            await renderer.InputAsync(root, "Tutar", input);
             await renderer.ClickAsync(root, "Bağışı Kaydet");
             var donation = await db.Donations.AsNoTracking().SingleAsync();
             Assert.Equal(project.Id, donation.ProjectId);
             Assert.Equal(donor.Id, donation.DonorId);
             Assert.Equal("Kurumsal", donation.DonorType);
             Assert.Equal("Test Admin", donation.RecordedByName);
-            Assert.Equal(500.75m, donation.Amount);
-            await renderer.ClickAsync(root, "Detaylar");
+            Assert.Equal(cents / 100m, donation.Amount);
+            Assert.Equal(DonationStatus.PendingReconciliation, donation.Status);
+            await renderer.ClickAsync(root, "Katılım ve bağış raporu");
             Assert.True(renderer.ContainsText(root, "Onaylanan tahsilat (TL)"));
             Assert.True(renderer.ContainsText(root, donor.Name));
             Assert.True(renderer.ContainsText(root, "Test Admin"));
             Assert.True(renderer.ContainsText(root, donation.ReceiptNo));
             Assert.Single(await db.CashflowEntries.AsNoTracking().Where(c => c.DonationId == donation.Id).ToListAsync());
-        });
-    }
-
-    [Fact]
-    public async Task ContributeDialog_SelectsRegisteredDonorAndPreservesDecimalAmount()
-    {
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IJSRuntime, TestJsRuntime>();
-        using var provider = services.BuildServiceProvider();
-        await using var renderer = new TestRenderer(provider);
-        var donor = new Donor { Name = "Örnek Şirket", Type = "Kurumsal", Code = "BGC-1" };
-        ContributeDialog.ContributionInput? result = null;
-        await renderer.Dispatcher.InvokeAsync(async () =>
-        {
-            var root = await renderer.RenderAsync<ContributeDialog>(new Dictionary<string, object?>
-            {
-                ["Visible"] = true, ["RequireDonor"] = true, ["Donors"] = new[] { donor },
-                ["OnConfirm"] = EventCallback.Factory.Create<ContributeDialog.ContributionInput>(this, value => result = value)
-            });
-            await renderer.ChangeByLabelAsync(root, "Bağışçı", donor.Id.ToString());
-            await renderer.InputAsync(root, "Tutar (TRY)", "1250.50");
-            await renderer.ClickAsync(root, "Bağışı Kaydet");
-            Assert.NotNull(result);
-            Assert.Equal(donor.Id, result!.DonorId);
-            Assert.Equal(1250.50m, result.AmountTry);
         });
     }
 
@@ -521,20 +581,13 @@ public sealed class MemberRegistrationUiTests
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         var tenant = new Tenant { Code = "T-1", Name = "Test Derneği", Slug = "test" };
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IJSRuntime, TestJsRuntime>();
-        services.AddSingleton<ITenantContext, TenantContext>();
-        services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton<AuthenticationStateProvider>(new TestAuth(tenant.Id));
-        services.AddScoped<TenantContextInitializer>();
-        services.AddDbContext<DernekDbContext>(options => options.UseSqlite(connection));
-        services.AddDernekBusiness();
-        using var provider = services.BuildServiceProvider();
+        var actor = new AppUser { TenantId = tenant.Id, Role = UserRole.TenantAdmin, Code = "ADMIN", Email = "admin@test.invalid" };
+        using var provider = RegistrationProvider(connection, actor);
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
         await db.Database.EnsureCreatedAsync();
-        db.Tenants.Add(tenant);
+        AddAddressDirectory(db);
+        db.AddRange(tenant, actor);
         db.Branches.Add(new Branch { TenantId = tenant.Id, Code = "B-1", Name = "Merkez" });
         await db.SaveChangesAsync();
 
@@ -550,8 +603,8 @@ public sealed class MemberRegistrationUiTests
             await renderer.InputAsync(root, "E-Posta", "ui-member@example.test");
             await renderer.InputAsync(root, "Telefon", "05320000001");
             await renderer.InputAsync(root, "TC / Vergi No", "12345678901");
-            await renderer.InputAsync(root, "İl", "İstanbul");
-            await renderer.InputAsync(root, "Adres (DERBİS üye defteri)", "Test Adresi");
+            await renderer.PickAddressAsync(root, "İstanbul");
+            await renderer.InputAsync(root, "Açık adres / daire ve diğer bilgiler", "Test Adresi");
             await renderer.InputAsync(root, "Yıllık Aidat", "2500.50");
             await renderer.InputAsync(root, "Doğum Tarihi", "1990-01-02");
             await renderer.InputAsync(root, "Uyruk", "T.C.");
@@ -587,7 +640,7 @@ public sealed class MemberRegistrationUiTests
     }
 
     [Fact]
-    public async Task Grid_SortsPagesSelectsAndExportsOnlySelectedRows()
+    public async Task Grid_SortsPagesAndExportsOnlyTargetedRow()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -618,15 +671,17 @@ public sealed class MemberRegistrationUiTests
             await renderer.ClickAsync(root, "Adet");
             Assert.True(renderer.ContainsText(root, "Person 30"));
             Assert.False(renderer.ContainsText(root, "Person 01"));
-            await renderer.ChangeByLabelAsync(root, "Sayfa başına satır sayısı", "10");
+            await renderer.ChangeByLabelAsync(root, "Satır / sayfa", "10");
             Assert.True(renderer.ContainsText(root, "Person 21"));
             Assert.False(renderer.ContainsText(root, "Person 20"));
             await renderer.ClickByLabelAsync(root, "Sonraki sayfa");
             Assert.True(renderer.ContainsText(root, "Person 20"));
             Assert.False(renderer.ContainsText(root, "Person 21"));
-            await renderer.ClickByLabelAsync(root, "11. satırı seç");
-            Assert.True(renderer.ContainsText(root, "Seçilenleri aktar"));
-            await renderer.ClickAsync(root, "Seçilenleri aktar");
+            await renderer.OpenRowMenuAsync(root, "Person 20");
+            await renderer.ClickAsync(root, "Bu satırı dışa aktar");
+            Assert.True(renderer.ContainsText(root, "Dosya biçimi"));
+            await renderer.ClickAsync(root, "CSV");
+            await renderer.ClickAsync(root, "İndir");
             Assert.Equal("dernekUi.downloadCsv", js.Identifier);
             var csv = Assert.IsType<string>(js.Arguments![1]);
             Assert.Contains("Person 20", csv);
@@ -659,7 +714,7 @@ public sealed class MemberRegistrationUiTests
     }
 
     [Fact]
-    public async Task OrganizationSettings_EditAndSaveBothProfilePages()
+    public async Task OrganizationSettings_EditAndSaveAcrossProfileTabs()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -684,11 +739,23 @@ public sealed class MemberRegistrationUiTests
         {
             var root = await renderer.RenderAsync<OrganizationProfileSection>(new Dictionary<string, object?>());
             await renderer.InputAsync(root, "Dernek Adı", "Güncellenen Dernek");
+            Assert.False(renderer.ContainsText(root, "E-posta"));
+            await renderer.ClickAsync(root, "İletişim ve Sosyal Medya");
             await renderer.InputAsync(root, "E-posta", "info@example.test");
+            await renderer.ClickAsync(root, "Adres");
+            await renderer.InputAsync(root, "Posta Kodu", "34000");
+            await renderer.ClickAsync(root, "İletişim ve Sosyal Medya");
+            await renderer.InputAsync(root, "Instagram", "ftp://example.test");
+            await renderer.ClickAsync(root, "Değişiklikleri Kaydet");
+            Assert.True(renderer.ContainsText(root, "Instagram için geçerli bir web adresi giriniz."));
+            Assert.Empty(await db.Tenants.AsNoTracking().Select(t => t.ContactEmail).SingleAsync());
+            await renderer.InputAsync(root, "Instagram", "https://instagram.com/example");
+            await renderer.ClickAsync(root, "Değişiklikleri Kaydet");
+            Assert.True(renderer.ContainsText(root, "Değişiklikler kaydedildi."));
+            await renderer.ClickAsync(root, "Kurum Bilgileri");
             await renderer.ClickAsync(root, "Değişiklikleri Kaydet");
             Assert.True(renderer.ContainsText(root, "Değişiklikler kaydedildi."));
             var social = await renderer.RenderAsync<OrganizationProfileSection>(new Dictionary<string, object?> { ["SocialProfiles"] = true });
-            await renderer.InputAsync(social, "Instagram", "https://instagram.com/example");
             await renderer.InputAsync(social, "ResearchCave", "https://researchcave.example/profile");
             await renderer.InputAsync(social, "Web sitesi adresi", "example.test");
             await renderer.ClickAsync(social, "Değişiklikleri Kaydet");
@@ -697,6 +764,7 @@ public sealed class MemberRegistrationUiTests
             var saved = await db.Tenants.SingleAsync();
             Assert.Equal("Güncellenen Dernek", saved.Name);
             Assert.Equal("info@example.test", saved.ContactEmail);
+            Assert.Equal("34000", saved.PostalCode);
             Assert.Equal("https://example.test", saved.WebsiteUrl);
             Assert.Equal("https://instagram.com/example", saved.InstagramUrl);
             Assert.Equal("https://researchcave.example/profile", saved.ResearchCaveUrl);
@@ -851,8 +919,14 @@ public sealed class MemberRegistrationUiTests
                  new Claim(AppClaims.TenantId, tenantId.ToString()), new Claim(ClaimTypes.NameIdentifier, userId?.ToString() ?? "")], "test"))));
     }
 
-    private sealed class TestRenderer(IServiceProvider services) : Renderer(services, services.GetRequiredService<ILoggerFactory>())
+    private sealed class TestRenderer : Renderer
     {
+        public TestRenderer(IServiceProvider services) : base(services, services.GetRequiredService<ILoggerFactory>())
+        {
+            if (services.GetService<IJSRuntime>() is { } js)
+                ElementReferenceContext = new WebElementReferenceContext(js);
+        }
+
         public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
         protected override RendererInfo RendererInfo { get; } = new("Test", true);
         protected override Task UpdateDisplayAsync(in RenderBatch renderBatch) => Task.CompletedTask;
@@ -901,6 +975,13 @@ public sealed class MemberRegistrationUiTests
         private static RenderTreeFrame Attribute(RenderTreeFrame[] body, string name) =>
             body.TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).Single(f => f.AttributeName == name);
 
+        public Task OpenRowMenuAsync(int root, string text)
+        {
+            var row = Elements(root).Single(e => e.Element.ElementName == "tr" && e.Body.Any(f => MatchesText(f, text)));
+            return DispatchEventAsync(Attribute(row.Body, "onkeydown").AttributeEventHandlerId, null,
+                new KeyboardEventArgs { ShiftKey = true, Key = "F10" });
+        }
+
         public Task ClickAsync(int root, string text)
         {
             var button = Elements(root).Single(e => e.Element.ElementName == "button" &&
@@ -932,6 +1013,21 @@ public sealed class MemberRegistrationUiTests
 
         public Task ChangeByLabelAsync(int root, string label, object value) =>
             DispatchEventAsync(Attribute(ByLabel(root, label), "onchange").AttributeEventHandlerId, null, new ChangeEventArgs { Value = value });
+
+        public async Task PickAddressAsync(int root, string city, string? district = null)
+        {
+            if (HasLabel(root, "Ülke · "))
+            {
+                await ClickByLabelAsync(root, "Ülke · ");
+                await TypeByLabelAsync(root, "Ülke ara", "Türkiye");
+                await ClickAsync(root, "Türkiye");
+            }
+            await ClickByLabelAsync(root, "İl / Şehir · ");
+            await ClickAsync(root, city);
+            if (district == null) return;
+            await ClickByLabelAsync(root, "İlçe · ");
+            await ClickAsync(root, district);
+        }
 
         public Task InputAsync(int root, string label, string value)
         {

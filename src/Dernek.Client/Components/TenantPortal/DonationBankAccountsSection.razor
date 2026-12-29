@@ -1,0 +1,81 @@
+@inject DonationFormService Forms
+
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+<UiCard Title="Kayıtlı Hesaplar" Icon="account_balance" Flush="true">
+    <Actions>
+        <UiButton Variant="Primary" Small="true" Icon="add" Disabled="@(_info is null || _busy || !RendererInfo.IsInteractive)"
+                  OnClick="() => _accountOpen = true">Banka Hesabı Ekle</UiButton>
+    </Actions>
+    <ChildContent>
+        @if (_info is { } info)
+        {
+            @foreach (var bank in info.Banks)
+            {
+                <UiSettingsRow @key="bank.Id" Title="@($"{bank.Bank} · {bank.Currency}")"
+                               Description="@string.Join(" ", bank.Iban.Chunk(4).Select(chunk => new string(chunk)))" Icon="account_balance">
+                    <Trailing>
+                        <UiSwitch Value="@bank.Published" Label="@($"{bank.Bank} {bank.Currency} hesabını bağışa aç")"
+                                  HideLabel="true" Disabled="@(_busy || !RendererInfo.IsInteractive)" ValueChanged="value => PublishAsync(bank.Id, value)" />
+                    </Trailing>
+                </UiSettingsRow>
+            }
+            @if (info.Banks.Length == 0)
+            {
+                <div class="ui-empty">
+                    <strong>Henüz bağış hesabı yok</strong>
+                    <p>Bir banka hesabı ekleyip bağışa açtığınızda IBAN, üyeler ve bağış formunda görünür.</p>
+                </div>
+            }
+        }
+        else if (_error.Length == 0) { <div class="ui-empty" role="status">Banka hesapları yükleniyor…</div> }
+    </ChildContent>
+</UiCard>
+
+@if (_accountOpen)
+{
+    <FinanceAccountsDialog BankOnly="true" OnClose="() => _accountOpen = false" OnSaved="AccountSavedAsync" />
+}
+
+@code {
+    private DonationFormInfo? _info;
+    private string _error = "", _message = "";
+    private bool _busy, _accountOpen;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _info = await Forms.ReadAsync(manage: true);
+            if (_info is null) _error = "Bağış hesapları bu dernek için kullanılamıyor.";
+        }
+        catch (Exception) { _error = "Banka hesapları yüklenemedi."; }
+    }
+
+    private async Task AccountSavedAsync()
+    {
+        _accountOpen = false;
+        _busy = true;
+        _error = "";
+        _message = "Banka hesabı eklendi. Üyelere göstermek için hesabı bağışa açın.";
+        try { _info = await Forms.ReadAsync(manage: true); }
+        catch (Exception) { _error = "Yeni hesap kaydedildi. Hesap listesini yenilemek için sayfayı yeniden açın."; }
+        finally { _busy = false; }
+    }
+
+    private async Task PublishAsync(Guid id, bool publish)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = _message = "";
+        try
+        {
+            await Forms.PublishAsync(id, publish);
+            _info = await Forms.ReadAsync(manage: true);
+            _message = publish ? "Banka hesabı bağışa açıldı." : "Banka hesabı bağışa kapatıldı.";
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = "Hesabın bağış durumu güncellenemedi."; }
+        finally { _busy = false; }
+    }
+}

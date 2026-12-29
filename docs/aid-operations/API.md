@@ -403,6 +403,29 @@ Belgeli davet için `POST /api/v1/donors/{id}/access-invitations/{requestId}/iss
 
 Etiket oluşturma komutunda `animalId`, `groupId`, `shareId` ve `waterProjectId` alanlarından tam biri gönderilir. `revision` seçilen kaydın sürümüdür. Basılı etiket her iki sembolde de aynı sayısal kodu taşır. Telegram saha sorgusu hisse için kesinleşen plan ve hayvan görevini, kuyu için atanmış proje aşamasını doğrular. Çözümleme sonucu hisse için `shareId`, kuyu için `waterProjectId` içerir. Kod tek başına bağışçı oturumu veya video erişimi sağlamaz.
 
-Atanmış hayvan görevinin `shares` dizisi her kesinleşmiş yer için `position` (hayvandaki hisse sırası) ve `donor` (bağışçı adı) taşır. Liste görevdeki hayvan ve kesinleşmiş plan ile sınırlandırılır. Saha personeli seçili görev için birden fazla fotoğraf ve video yükleyebilir.
+Atanmış hayvan görevinin `shares` dizisi her kesinleşmiş yer için `position` (hayvandaki hisse sırası), `donor` (bağışçı adı), `shareCode` ve `eligible` taşır. Liste görevdeki hayvan, saha ve kesinleşmiş plan ile sınırlandırılır. Hayvan görevinin yerleri doğrulanamazsa veya bir hisse uygunluğunu kaybederse `requiresReview` değeri `true` olur. Kuyu görevinde boş hisse listesi olağandır. Mini App oturum önbelleğine hissedar listesini yazmaz. Saha personeli seçili görev için birden fazla fotoğraf ve video yükleyebilir.
 
 Kurban planı satırları `draftGroupNumber` ve `product` alanlarını taşır. Küpesi henüz atanmayan satırlarda `animalTag` boş kalır. Grup diğer hisseleri beklerken `GROUP_PENDING`, finans veya yetkilendirme koşulları tamamlanmamış hisse için `SHARE_INELIGIBLE` döner.
+
+### Doğrudan kurban bağışından saha siparişine
+
+**29 Aralık 2026 · Bilinen hata.** Önizleme ve bağlantı, aynı bağışın ikinci bekleyen hareketini, farklı bir üyeye ait hareketi veya ödeme hesabı uyuşmazlığını kaçırabiliyor. [Doğrulama sonuçları ve kabul ölçütleri](DEVELOPMENT-PLAN.md#açık-hata-ve-kabul-testi) bu üç durumu kapsıyor.
+
+Dernek portalı aşağıdaki işlemleri Blazor sunucusundan ortak uygulama servisleriyle yürütür. Bu metotlar için ayrıca HTTP rotası açılmadı. Dernek ve kullanıcı oturumdan alınır. Kayıt ve grup işlemlerinde finans yetkisi, saha bağlantısında ayrıca etkin yönetici hesabı ve ilgili sicil bölgesine erişim aranır.
+
+| Uygulama çağrısı | Girdi ve sonuç |
+|---|---|
+| `IAidService.AddQurbaniAsync(NewQurbaniDto)` | Sicildeki `DonorId`, dönem, tür, ülke, bölge, hisse adedi, TL toplamı ve kanal alınır. Tekrar denemede aynı `CommandId` gönderilir. 1–50.000 hisse, en çok iki ondalık basamak ve hisse başına en az bir kuruş gerekir. Sonuç belge kimliğidir. Bağış ve nakit hareketi mutabakat bekler. |
+| `IAidService.QurbaniGroupsAsync()` | `Records`, `Groups`, `Pending`, `Donations`, `Conflicts` ve `Orders` döner. Bekleyen payın adedi ve tutarı `Available` ve `AvailableTry` alanlarındadır. İnceleme nedenleri belge kimliğine göre okunur. |
+| `SaveQurbaniGroupAsync(QurbaniGroupInput)` ve `DeleteQurbaniGroupAsync(groupId, revision)` | Yeni grupta `Revision` boştur. Düzenleme ve dağıtma güncel sürümü kullanır. `Shares` her belge kimliğini o belgeden alınacak adede eşler. Küçükbaşta bir, büyükbaşta en çok yedi hisse seçilir. Saha siparişine bağlanan üyelikler değiştirilemez. |
+| `QurbaniFieldService.PreviewAsync(recordId)` | Belgeyle doğrudan ve diğer gruplar üzerinden bağlantılı tüm belgeleri kapsar. `Sources` belge ve tahsilatları, `GroupNames` ve `GroupRevisions` grupları, `Offers` seçilebilir kampanya, ürün ve fiyatları taşır. Tüm paylar gruplanmış olmalı ve her belge için adet × birim fiyat belge toplamına eşit olmalıdır. Önizleme kapasite ayırmaz. |
+| `QurbaniFieldService.LinkAsync(QurbaniFieldInput)` | `CommandId`, başlangıçtaki `RecordId`, seçilen `PriceId`, önizlemedeki sırayla `GroupRevisions` ve `Sources` içinden aynı sırayla alınan `DonationIds` gönderilir. Bağlantı yeniden denetlenir. Her belge için bir sipariş oluşturulur. Dönen kimlik başlangıç belgesinin siparişidir ve `CommandId` ile aynıdır. Diğer siparişler grup sorgusundan okunur. |
+
+İstemci gösterim için sıraladığı tablodan kimlik dizilerini yeniden üretmemelidir. Sürüm veya fiyat değişirse önizleme yenilenir. Kapasite yetersizliğinde işlemin tamamı geri alınır. Yanıt kaybolduğunda aynı kullanıcı aynı içerikle aynı komutu tekrarlayabilir. Yeni bağış, tahsilat veya yevmiye oluşturulmaz. Vekâlet, plan onayı ve kesinleştirme ayrı komutlardır.
+
+### Bağışçı ve saha istemcilerinde okuma ve tekrar
+
+- `GET /api/v1/donor/me` tek yanıtta `orders`, `shares`, `water` ve `direct` döndürür. Siparişe aktarılmamış belgelerde `direct[].groups[]` yalnız sahibine ait `numbers`, bunların toplamı `amount` ve kısa `reference` alanlarını içerir. Aktarılan belge `orders[].certificate` üzerinden izlenir ve `direct` içinde tekrarlanmaz. `orders[].confirmed` onaylı iadeler düşüldükten sonraki tutardır. `pending`, `refunded` ve `refundPending` ayrıca gösterilir.
+- `shares[].unit` belgedeki birimi, `animalSlot` kesinleşmiş hayvan sırasını belirtir. `verifiedProxy`, `fieldStatus` ve `media` ayrı alanlardır. `GET /api/v1/donor/me/proofs/{id}` her okumada sahipliği ve yayın durumunu denetler. Oturum açmış bir portal kullanıcısı, tarayıcıda kalmış başka bir bağışçı oturumuna geçemez.
+- `POST /telegram/{slug}/field/tasks/{id}/commands` için istemci `commandId`, görev `revision` değeri ve hedef `state` değerini gönderir. Sunucu güncel atamayı ve geçişi denetler. Kabul edilen komut ve eşdeğer tekrar HTTP 204 döndürür. Görev komutunda 403, 404 veya 409 alan kayıt incelemeye ayrılır. İlk görev listesi isteğinde 401 alınırsa kuyruk korunur. Aynı istekte 403 alınırsa ilgili hesabın yerel görev, komut ve medya kayıtları temizlenir.
+- `/telegram/{slug}/field/media` altında yükleme `POST` ile başlar. İstemci `GET /{id}` ile alınan `parts` dizisindeki parçaları atlar, kalanları sıfırdan başlayan `PUT /{id}/parts/{number}` ile gönderir. Son parça hariç parça boyutu 1 MiB, dosya üst sınırı 50 MiB'dir. JPEG, PNG, MP4 ve WebM kabul edilir. `POST /{id}/complete` eksiksiz yüklemeyi işleme kuyruğuna alır. Yayın ve bağışçıya bildirim ayrı izlenir.

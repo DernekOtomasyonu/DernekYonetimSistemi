@@ -1,20 +1,128 @@
-<UiGrid TItem="Donation" Schema="GridSchemas.Donations" Title="@Title" Icon="receipt_long" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Bağışçı, proje, makbuz veya kaydeden ara..." EmptyTitle="Bağış kaydı yok">
+<div class="donation-history">
+<UiGrid TItem="Donation" Schema="GridSchemas.Donations" Title="@Title" Icon="receipt_long" Items="@Filtered"
+        Class="donation-history-grid" RowActivated="OpenDetails" RowActions="ActionsFor" ShowSearch="true" @bind-SearchText="_query"
+        SearchPlaceholder="Bağışçı, kampanya veya referans ara" EmptyTitle="Bağış kaydı yok"
+        TitlebarActions="@TitlebarActions" DefaultColumnFilters="false">
     <RowTemplate Context="d">
-        <td><b>@d.DonorName</b>@if (Donor.IsLegacyPlaceholder(d.DonorName)) { <br /><span class="small muted">Eski yer tutucu kayıt</span> }</td>
-        <td>@(d.DonorType ?? "Bilinmiyor")</td>
-        <td>@d.Campaign<br /><span class="muted small">@(d.FundingMode is null ? "" : DisplayNames.Of(d.FundingMode.Value))</span></td>
-        <td>@DisplayNames.Of(d.Channel)</td>
+        <td>
+            <button type="button" class="donation-details-button" title="@d.DonorName"
+                    aria-label="@($"{d.DonorName} bağış ayrıntısı")" @onclick="() => OpenDetails(d)" @onclick:stopPropagation>
+                <span class="ui-grid-cell-text">@d.DonorName</span>
+            </button>
+            <span class="ui-grid-cell-text small muted donation-donor-type">@(d.DonorType ?? "Bilinmiyor")</span>
+            <span class="ui-grid-cell-text small muted donation-mobile-campaign" title="@d.Campaign">@d.Campaign</span>
+        </td>
+        <td><span class="ui-grid-cell-text" title="@d.DonorType">@(d.DonorType ?? "Bilinmiyor")</span></td>
+        <td>
+            <span class="ui-grid-cell-text" title="@d.Campaign">@d.Campaign</span>
+            @if (d.FundingMode is { } mode) { <span class="ui-grid-cell-text muted small">@DisplayNames.Of(mode)</span> }
+        </td>
+        <td>
+            <span class="ui-grid-cell-text" title="@DisplayNames.Of(d.Channel)">@DisplayNames.Of(d.Channel)</span>
+            <span class="ui-grid-cell-text small muted donation-channel-restriction" title="@DisplayNames.Of(d.Restriction)">@DisplayNames.Of(d.Restriction)</span>
+        </td>
         <td><StatusBadge Text="@DisplayNames.Of(d.Restriction)" /></td>
-        <td class="num">@UiFormat.Money(d.Amount, d.Currency)</td>
-        <td>@UiFormat.Date(d.Date)</td>
-        <td><span class="muted">@d.ReceiptNo</span>@if (d.OfficialReceiptNumber is not null) { <br /><span>Harici belge: @d.OfficialReceiptNumber</span> }</td>
-        <td>@(d.RecordedByName ?? "Bilinmiyor")@if (d.RecordedByName is not null) { <br /><span class="muted small">@d.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span> }</td>
-        <td><StatusBadge Text="@DisplayNames.Of(d.Status)" /></td>
+        <td class="num">
+            <span class="donation-amount">@UiFormat.Money(d.Amount, d.Currency)</span>
+            <span class="donation-mobile-date muted small">@UiFormat.Date(d.Date)</span>
+        </td>
+        <td class="donation-date">@UiFormat.Date(d.Date)</td>
+        <td>
+            <span class="ui-grid-cell-text muted" title="@d.ReceiptNo">@d.ReceiptNo</span>
+            @if (d.OfficialReceiptNumber is { } receipt) { <span class="ui-grid-cell-text muted small" title="@receipt">Harici belge: @receipt</span> }
+        </td>
+        <td>
+            <span class="ui-grid-cell-text" title="@d.RecordedByName">@(d.RecordedByName ?? "Bilinmiyor")</span>
+            @if (d.RecordedByName is not null) { <span class="ui-grid-cell-text muted small">@RecordedAt(d)</span> }
+        </td>
+        <td>
+            <StatusBadge Text="@DisplayNames.Of(d.Status)" />
+            @if (Movements != null && !Movements.ContainsKey(d.Id))
+            {
+                <span class="muted small">Hareketi inceleyin</span>
+            }
+        </td>
     </RowTemplate>
 </UiGrid>
+</div>
+
+<UiDialog Visible="@(_detail is not null)" Title="Bağış Ayrıntısı" Icon="receipt_long" Wide="true" OnClose="CloseDetails" ShowDefaultFooter="false">
+    <ChildContent>
+        @if (_detail is { } donation)
+        {
+            var actions = ActionsFor?.Invoke(donation) ?? [];
+            var evidence = Movements?.GetValueOrDefault(donation.Id)?.PaymentEvidenceDocumentId;
+            <div class="donation-detail-header">
+                <div><small>@donation.ReceiptNo</small><h2>@donation.DonorName</h2></div>
+                <div><strong>@UiFormat.Money(donation.Amount, donation.Currency)</strong><StatusBadge Text="@DisplayNames.Of(donation.Status)" /></div>
+            </div>
+            @if (Movements != null && !Movements.ContainsKey(donation.Id))
+            {
+                <p role="alert">Bu bağış için tek ve uyumlu bir kasa veya banka hareketi bulunamadı. Mutabakat gereklidir.</p>
+            }
+            <DonationRecordDetails Donation="@donation" Compact="true">
+                <PaymentActions>
+                    @foreach (var action in actions.Where(action => action.Primary))
+                    {
+                        <UiButton Variant="Primary" Small="true" Icon="@action.Icon" OnClick="() => RunDetailActionAsync(action)">@action.Label</UiButton>
+                    }
+                    @if (evidence is { } documentId)
+                    {
+                        <UiButton Variant="Outlined" Small="true" Icon="visibility" OnClick="() => _evidenceId = documentId">Dekontu Gör</UiButton>
+                    }
+                </PaymentActions>
+            </DonationRecordDetails>
+        }
+    </ChildContent>
+    <Footer>
+        @if (_detail is { } donation)
+        {
+            @if (ActionsFor?.Invoke(donation) is { } actions)
+            {
+                @foreach (var action in actions.Where(action => !action.Primary))
+                {
+                    <UiButton Variant="Text" Small="true" Icon="@action.Icon" OnClick="() => RunDetailActionAsync(action)">@action.Label</UiButton>
+                }
+            }
+            <UiButton Variant="Text" Small="true" OnClick="CloseDetails">Kapat</UiButton>
+            <UiButton Variant="Outlined" Small="true" Icon="print" OnClick="() => _printing = donation">Yazdırma Önizlemesi</UiButton>
+        }
+    </Footer>
+</UiDialog>
+
+@if (_printing is { } printable)
+{
+    <UiPrintDialog Kind="PrintDocumentKind.Donation" Title="Bağış İşlem Özeti" Reference="@printable.ReceiptNo"
+                   Note="Uygulama içi işlem özeti. Resmî alındı belgesi yerine geçmez." OnClose="() => _printing = null">
+        <DonationRecordDetails Donation="@printable" />
+    </UiPrintDialog>
+}
+@if (_evidenceId.HasValue)
+{
+    <EvidencePreviewDialog DocumentId="@_evidenceId" OnClose="() => _evidenceId = null" />
+}
+
 @code {
     [Parameter] public string Title { get; set; } = "Bağış İşlemleri";
     [Parameter] public IEnumerable<Donation> Items { get; set; } = [];
+    [Parameter] public RenderFragment? TitlebarActions { get; set; }
+    [Parameter] public Func<Donation, IReadOnlyList<UiGridRowAction>>? ActionsFor { get; set; }
+    [Parameter] public IReadOnlyDictionary<Guid, CashflowEntry>? Movements { get; set; }
+    private Donation? _detail, _printing;
+    private Guid? _evidenceId;
     private string _query = "";
-    private IEnumerable<Donation> Filtered => Items.Where(i => ErpLogic.ContainsTr(i.DonorName, _query) || ErpLogic.ContainsTr(i.DonorType, _query) || ErpLogic.ContainsTr(i.Campaign, _query) || ErpLogic.ContainsTr(i.ReceiptNo, _query) || ErpLogic.ContainsTr(i.RecordedByName, _query));
+    private void OpenDetails(Donation donation) => _detail = donation;
+    private void CloseDetails() => _detail = null;
+    private async Task RunDetailActionAsync(UiGridRowAction action)
+    {
+        CloseDetails();
+        await action.Execute.InvokeAsync();
+    }
+    private static string RecordedAt(Donation donation) => donation.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+    private IEnumerable<Donation> Filtered => Items.Where(i =>
+        ErpLogic.ContainsTr(i.DonorName, _query) || ErpLogic.ContainsTr(i.DonorType, _query) ||
+        ErpLogic.ContainsTr(i.Campaign, _query) || ErpLogic.ContainsTr(i.ReceiptNo, _query) ||
+        ErpLogic.ContainsTr(i.OfficialReceiptNumber, _query) || ErpLogic.ContainsTr(i.RecordedByName, _query) ||
+        ErpLogic.ContainsTr(DisplayNames.Of(i.Channel), _query) || ErpLogic.ContainsTr(DisplayNames.Of(i.Restriction), _query) ||
+        ErpLogic.ContainsTr(DisplayNames.Of(i.Status), _query));
 }

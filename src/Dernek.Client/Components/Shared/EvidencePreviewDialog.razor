@@ -1,0 +1,87 @@
+@using Microsoft.JSInterop
+@inject ComplianceService Service
+@inject IJSRuntime JS
+
+<UiDialog Visible="@(DocumentId.HasValue)" Wide="true" Title="@(_document?.Title ?? L("Belge Önizlemesi", "Document preview"))"
+          Icon="description" OnClose="OnClose" ShowDefaultFooter="false">
+    <ChildContent>
+        @if (_document is { } document)
+        {
+            <div @ref="_previewSource">
+                <UiDocumentPreview @key="document.Id" Title="@document.FileName" Content="@document.Content" Mime="@document.ContentType" />
+            </div>
+        }
+        else if (_error.Length > 0)
+        {
+            <div class="ui-empty" role="alert">@_error</div>
+        }
+        else
+        {
+            <div class="ui-empty" role="status">@L("Önizleme yükleniyor…", "Loading preview…")</div>
+        }
+    </ChildContent>
+    <Footer>
+        @if (_document is not null && _error.Length > 0)
+        {
+            <span class="record-form-error" role="alert">@_error</span>
+        }
+        <UiButton Variant="Text" OnClick="OnClose">@L("Kapat", "Close")</UiButton>
+        @if (_document is not null)
+        {
+            <UiButton Variant="Outlined" Icon="download" OnClick="DownloadAsync">@L("İndir", "Download")</UiButton>
+            @if (UiDocumentPreview.Supports(_document.ContentType))
+            {
+                <UiButton Variant="Primary" Icon="print" OnClick="PrintAsync">@L("Yazdır", "Print")</UiButton>
+            }
+        }
+    </Footer>
+</UiDialog>
+
+@code {
+    [Parameter] public Guid? DocumentId { get; set; }
+    [Parameter] public bool English { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    private Guid? _requestedId;
+    private EvidenceDocument? _document;
+    private ElementReference _previewSource;
+    private string _error = "";
+    private string L(string tr, string en) => English ? en : tr;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_requestedId == DocumentId) return;
+        _requestedId = DocumentId;
+        _document = null;
+        _error = "";
+        if (DocumentId is not { } id) return;
+        try
+        {
+            var document = await Service.GetEvidenceAsync(id);
+            if (DocumentId == id) _document = document;
+        }
+        catch (Exception)
+        {
+            if (DocumentId == id) _error = L("Belge önizlemesi açılamadı.", "The document preview could not be opened.");
+        }
+    }
+
+    private async Task DownloadAsync()
+    {
+        if (_document is not { } document) return;
+        _error = "";
+        try
+        {
+            using var stream = new DotNetStreamReference(new MemoryStream(document.Content, writable: false));
+            await JS.InvokeVoidAsync("dernekUi.downloadDocument", document.FileName, document.ContentType, stream);
+        }
+        catch (Exception) { _error = L("Belge indirilemedi.", "The document could not be downloaded."); }
+    }
+
+    private async Task PrintAsync()
+    {
+        if (_document is not { } document) return;
+        _error = "";
+        try { await JS.InvokeVoidAsync("dernekUi.printEvidence", _previewSource, document.Title); }
+        catch (JSException) { _error = L("Belge yazdırılamadı. Önizlemenin yüklenmesini bekleyin.", "The file could not be printed. Wait for the preview to finish loading."); }
+    }
+}

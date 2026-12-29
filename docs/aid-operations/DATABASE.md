@@ -307,3 +307,57 @@ Hayvan incelemesi, grup, slot ve bölge yetkisi `AnimalReviewSlotsAndGroups` ile
 İzole PostgreSQL üzerinde son model ve yedekten geri yükleme sonuçları DEVELOPMENT-PLAN.md dosyasındaki 11 Aralık 2026 tesliminde kayıtlıdır.
 
 FieldMediaDecisionHistory, yeni medya kararlarını ayrı satırlar halinde tutar. Her satırda önceki durum, karar, aktör, sunucu zamanı, giriş revizyonu ve arşiv belgesi vardır. Karar ve güncel medya durumu aynı transaction’da kaydedilir. Dernek ve medya kimliğiyle birlikte giriş revizyonu benzersizdir. Medya ve belge için dernek kapsamlı bileşik yabancı anahtar kullanılır.
+
+### Doğrudan kurban kaydı, numaralı pay ve tahsilat · 29 Aralık 2026
+
+Bu düzeltme yeni tablo, sütun, seed veya migration gerektirmez. Çalışma alanındaki mevcut PostgreSQL migration zinciri kullanılır. Üretim verisinde güncelleme ve eski siciller arasında otomatik birleştirme yapılmaz.
+
+| Kaynak | Benzersizlik, doğrulama ve hesaplama |
+|---|---|
+| `QurbaniRecord` | Yeni kayıtta toplam pozitif, iki ondalık basamaklı TRY, hisse adedi 1–50.000 aralığında ve her hisse en az bir kuruştur. Sertifika aynı dernekte boşluk ve harf farklılığı giderildikten sonra kontrol edilir. Bu kontrol eski belgelerde benzersiz indeks varsaymaz. |
+| `QurbaniShareGroupMember` | Mevcut `(TenantId, QurbaniRecordId, ShareNumber)` benzersizdir. Kayıt ve grup ilişkisi dernek anahtarını da içerir. Pay 1'den başlar. Üst sınır belgedeki hisse adedidir. Grup kapasitesi mevcut kurallarda küçükbaşta 1, büyükbaşta 7 olup bağlı kampanyanın onaylı kuralı ayrıca denetlenir. |
+| `QurbaniSplit` | Toplam kuruş `K`, hisse sayısı `N` ise her sıra `floor(K/N)` kuruş alır. İlk `K mod N` sıra birer kuruş daha alır. Bedel sıra numarasına bağlıdır. Gruplar arası taşıma ve tekrar hesaplama toplamı değiştirmez. `LinkedToField` ve `RequiresReview` yalnız okuma modelinde hesaplanır. |
+| `Donation` ve `CampaignOrderPayment` | `QurbaniRecordId` ile mevcut bağış, `(TenantId, DonationId)` benzersiz ödeme ilişkisiyle sipariş bulunur. Birden fazla etkin tahsilat ilişkilendirilmez. İptal ve yerine geçirilmiş geçerli kayıt tek etkin bağış olarak okunur. Bağlantısız eski belge için mali bağlantı uydurulmaz. |
+| `CampaignShare` ve `CampaignAllocationItem` | Sipariş satırının birim numarası, doğrudan belgede pay numarasını korur. Kesinleşmiş satırlarda mevcut filtreli benzersiz indeksler hisse ve yeri korur. Planın ve hayvanın aynı operasyona ve derneğe ait olması gerekir. |
+| `CampaignOrderRefund` | Onaylı iadede bağış toplamından `ReversedOriginalTry` düşülür. Döviz farkı muhasebe kaydında kalır. Beklemedeki veya iptal edilen iade net bağışı azaltmaz. Belgesiz döviz karşılığı tahmin edilmez. |
+| `CashflowEntry` | Ödenmemiş üye için aynı dernek, üye, gelir yönü ve aidat kategorisinde tek açık talep seri hale getirilebilir işlem içinde aranır. Birden fazla açık kayıt veya farklı tutar varsa inceleme gerekir. Onaysız talep üyeyi ödenmiş duruma geçirmez. |
+
+#### Saha bağlantısı öncesi mali kontrol
+
+`CampaignOrderPayments` tablosundaki benzersizlik, aynı bağışa birden fazla `CashflowEntries` satırı bağlanmasını engellemez. Hareket sayısını durum, tutar veya kanıt filtresinden önce belirleyin. Bir hareketin üye alanı boş olabilir. Doluysa bağışın üyesiyle aynı olmalıdır. Onaylı kayıtta iki ödeme hesabı referansının, hareketin işaret ettiği aynı derneğe ait finans hesabıyla eşleşmesi gerekir.
+
+Aşağıdaki salt okunur PostgreSQL sorgusu yetkili inceleme için hazırlanmıştır. `psql` içindeki `tenant_id` değişkeni inceleme yetkisi doğrulanmış tek derneğin UUID değeri olmalıdır. Sorgu yalnız onaylı doğrudan kurban bağışlarını tarar. Kişisel veri, belge numarası veya hesap bilgisi döndürmeden her bağışı ilk eşleşen sorun altında bir kez sayar. Boş sonuç diğer ödeme, vekâlet veya plan koşullarını doğrulamaz.
+
+```sql
+WITH review AS (
+    SELECT d."Id",
+           CASE
+             WHEN count(c."Id") = 0 THEN 'MISSING_MOVEMENT'
+             WHEN count(c."Id") > 1 THEN 'MULTIPLE_MOVEMENTS'
+             WHEN bool_or(c."MemberId" IS NOT NULL AND c."MemberId" IS DISTINCT FROM d."MemberId")
+               THEN 'MEMBER_MISMATCH'
+             WHEN bool_or(a."Id" IS NULL OR d."PaymentAccount" IS DISTINCT FROM a."Id"::text
+                            OR c."PaymentAccount" IS DISTINCT FROM a."Id"::text)
+               THEN 'ACCOUNT_MISMATCH'
+             WHEN bool_or(e."Id" IS NULL OR nullif(btrim(d."PaymentReference"), '') IS NULL
+                            OR c."PaymentReference" IS DISTINCT FROM d."PaymentReference")
+               THEN 'PAYMENT_PROOF_MISMATCH'
+           END AS issue
+    FROM "Donations" d
+    LEFT JOIN "CashflowEntries" c
+      ON c."TenantId" = d."TenantId" AND c."DonationId" = d."Id"
+    LEFT JOIN "FinanceAccounts" a
+      ON a."TenantId" = d."TenantId" AND a."Id" = c."FinanceAccountId"
+    LEFT JOIN "EvidenceDocuments" e
+      ON e."TenantId" = d."TenantId" AND e."Id" = c."PaymentEvidenceDocumentId"
+    WHERE d."TenantId" = :'tenant_id'::uuid
+      AND d."QurbaniRecordId" IS NOT NULL AND d."Status" = 'Approved'
+    GROUP BY d."Id"
+)
+SELECT issue, count(*) AS donations
+FROM review WHERE issue IS NOT NULL GROUP BY issue ORDER BY issue;
+```
+
+Yedi ayrı sentetik PostgreSQL örneğinde sorgu mükerrer hareketi, yanlış üyeyi, hesap farkını, eksik kanıtı ve farklı ödeme referansını doğru sınıflandırdı. Uyumlu kayıtta ve yalnız başka bir dernekte ek hareket bulunduğunda sonuç boştu. Sorgu hiçbir kaydı düzeltmez. İnceleme sonucunda gerekirse yetkili mali düzeltme süreci işletilir.
+
+**Geri dönüş ve eski veriler.** Uygulama sürümünü geri almak, bu sürümde yapılmış bağlantıları çözmez. Önce yeni bağlantı ve kesinleştirme komutlarını durdurun. Belge, ödeme, sipariş, rezervasyon, hisse ve görev sayıları ile net tahsilatı aynı dernek bazında karşılaştırın. Önceki sürüm bağlı belgeleri çift sayabilir. Onaylı hareketleri silmeden yetkili düzeltme veya mevcut plan ters işlem akışını kullanın. Aktif saha görevi, medya veya muhasebe bağı varsa düzeltme öncesi ilgili birimlerden doğrulama gerekir.

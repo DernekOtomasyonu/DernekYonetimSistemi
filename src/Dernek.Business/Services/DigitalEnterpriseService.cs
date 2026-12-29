@@ -55,14 +55,17 @@ public sealed class DigitalEnterpriseService : IDigitalEnterpriseService
     public async Task AddArticleAsync(string title, ArticleChannel channel, ArticleLanguage language, CancellationToken ct = default)
     {
         var db = _db;
-        db.Articles.Add(new ContentArticle { Code = await CodeHelper.NextAsync(db.Articles, "ICR", 904, ct), Title = title, Channel = channel, Author = _user.UserName, Language = language, PublishedDate = DateTime.UtcNow.Date, Views = 1, SeoScore = 90, Status = ArticleStatus.Published });
+        db.Articles.Add(new ContentArticle { Code = CodeHelper.New("ICR"), Title = title, Channel = channel, Author = _user.UserName, Language = language, PublishedDate = DateTime.UtcNow.Date, Views = 1, SeoScore = 90, Status = ArticleStatus.Published });
         AuditHelper.Append(db, _tenant, _user, $"Yeni içerik yayınlandı: {title}", "İçerik Yönetimi");
         await db.SaveChangesAsync(ct);
     }
 
     public async Task<List<LedgerEntry>> ListLedgerAsync(CancellationToken ct = default)
     {
-        await PermissionPolicy.EnsureConfiguredAsync(_db,_tenant.TenantId,_user.UserId,PermissionArea.Accounting,ct); var db = _db; return await db.LedgerEntries.AsNoTracking().OrderByDescending(l => l.Date).ToListAsync(ct); }
+        var (tenant, _) = await PermissionPolicy.ScopeAsync(_db, _tenant, _user, PermissionArea.Accounting, ct);
+        return await _db.LedgerEntries.AsNoTracking().Where(l => l.TenantId == tenant)
+            .OrderByDescending(l => l.Date).ToListAsync(ct);
+    }
 
     public async Task AddCrmAsync(NewCrmContactDto input, CancellationToken ct=default)
     {
@@ -105,7 +108,7 @@ public sealed class DigitalEnterpriseService : IDigitalEnterpriseService
         if (!Enum.IsDefined(priority)) throw new InvalidOperationException("Geçersiz öncelik.");
         title = title.Trim();
         var db = _db;
-        db.ProductivityTasks.Add(new ProductivityTask { Code = await CodeHelper.NextAsync(db.ProductivityTasks, "VR", 10, ct), Title = title, Workflow = workflow.Trim(), Assignee = string.IsNullOrWhiteSpace(assignee) ? _user.UserName : assignee.Trim(), DueDate = DateTime.SpecifyKind(dueDate.Date, DateTimeKind.Utc), Priority = priority, Completed = false });
+        db.ProductivityTasks.Add(new ProductivityTask { Code = CodeHelper.New("VR"), Title = title, Workflow = workflow.Trim(), Assignee = string.IsNullOrWhiteSpace(assignee) ? _user.UserName : assignee.Trim(), DueDate = DateTime.SpecifyKind(dueDate.Date, DateTimeKind.Utc), Priority = priority, Completed = false });
         AuditHelper.Append(db, _tenant, _user, $"Yeni iş akışı görevi eklendi: {title}", "Verimlilik Araçları");
         await db.SaveChangesAsync(ct);
     }

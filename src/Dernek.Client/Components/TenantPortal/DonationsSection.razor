@@ -1,20 +1,148 @@
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
 @inject IFinanceService FinanceService
 @inject TenantContextInitializer TenantInit
 
-<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Bağış Yönetimi" Subtitle="Şartlı/şartsız bağış kayıtları, işlem referansı ve ödeme mutabakatı.">
-    <Actions><UiButton Variant="Primary" Icon="volunteer_activism" OnClick='() => (Actions?.OpenQuickAction("donation") ?? Task.CompletedTask)'>Yeni Bağış</UiButton></Actions>
-</PageHeader>
+<PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Bağış Yönetimi" Subtitle="Şartlı/şartsız bağış kayıtları, işlem referansı ve ödeme mutabakatı." />
 <UiAlert Text="@_error" IsError="true" />
-@if(_loaded){<CampaignOrdersSection Changed="ReloadAsync" />}
-<DonationHistoryGrid Items="@_items" />
-<p><a href="/association/modules/official-receipts">Resmî alındı belgesi ilişkilendirme ve tahsilat yetkileri</a></p>
+<UiAlert Text="@_message" />
+<UiWorkspaceTabs Label="Bağış yönetimi" Tabs="@Tabs" @bind-Value="_tab" />
+<div hidden="@(_tab != "donations")">
+    <DonationHistoryGrid Items="@_items" ActionsFor="ActionsFor" Movements="@_movements">
+        <TitlebarActions>
+            <UiButton Variant="Primary" Small="true" Icon="add" Disabled="@(!RendererInfo.IsInteractive)"
+                      OnClick='() => (Actions?.OpenQuickAction("donation") ?? Task.CompletedTask)'>Yeni Bağış</UiButton>
+        </TitlebarActions>
+    </DonationHistoryGrid>
+    <p><a href="/association/modules/official-receipts">Resmî alındı belgesi ilişkilendirme ve tahsilat yetkileri</a></p>
+</div>
+<div hidden="@(_tab != "orders")">
+    @if (_loaded && _tab == "orders")
+    {
+        <CampaignOrdersSection Changed="ReloadAsync" />
+    }
+</div>
+<PaymentReconciliationDialog Entry="@_reconciliation" DonationCode="@_reconcilingDonation?.Code"
+                             OnClose="CloseReconciliation" OnSaved="ReconciliationSavedAsync" />
+
+<RecordFormDialog Visible="@(_correcting is not null)" Title="Bağış Kaydını Düzelt" Icon="edit" Wide="false"
+                  Error="@_correctionError" Saving="@_correctingBusy" OnClose="() => _correcting = null"
+                  OnSave="CorrectAsync" SaveLabel="Düzeltme Kaydı Oluştur">
+    @if (_correcting is { } original)
+    {
+        <RecordFormSection Title="Düzeltme bilgileri" Icon="receipt_long"
+                           Description="Önceki bekleyen kayıt iptal edilir. Yeni kayıt aynı bağışçı ve kampanyayla mutabakat bekler.">
+            <p><strong>@original.DonorName</strong> · @original.ReceiptNo</p>
+            @if (original.QurbaniRecordId.HasValue)
+            {
+                <p class="muted small">Kurban kaydına bağlı tutar @UiFormat.Money(original.Amount, original.Currency). Bu kayıtta ödeme kanalı düzeltilebilir.</p>
+            }
+            else
+            {
+                <UiAmountField Label="@($"Tutar ({original.Currency})")" @bind-Value="_correctionAmount" Required="true" Disabled="@_correctingBusy" />
+            }
+            <UiSelect Label="Ödeme kanalı" Items="EnumSelect.Of<DonationChannel>()" @bind-Value="_correctionChannel" Disabled="@_correctingBusy" />
+            <UiTextField Label="Düzeltme gerekçesi" @bind-Value="_correctionReason" Required="true" Disabled="@_correctingBusy" />
+        </RecordFormSection>
+    }
+</RecordFormDialog>
 @code {
+    private string _tab = "donations";
+    private static readonly UiWorkspaceTabs.Tab[] Tabs =
+    [
+        new("donations", "Bağış İşlemleri", "volunteer_activism"),
+        new("orders", "Kampanya Siparişleri", "receipt_long"),
+    ];
     [Parameter] public CurrencyCode Currency { get; set; } = CurrencyCode.TRY;
     [CascadingParameter] private DernekPortal.PortalActions? Actions { get; set; }
     private List<Donation> _items = [];
-    private string _error = "";
+    private Dictionary<Guid, CashflowEntry> _movements = [];
+    private HashSet<Guid> _correctable = [];
+    private Donation? _correcting, _reconcilingDonation;
+    private CashflowEntry? _reconciliation;
+    private string _error = "", _message = "", _correctionError = "", _correctionAmount = "", _correctionChannel = "", _correctionReason = "";
+    private bool _correctingBusy;
     private bool _loaded;
 
     protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); _loaded=true; }
-    private async Task ReloadAsync() { _error = ""; try { _items = await FinanceService.ListDonationsAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task ReloadAsync()
+    {
+        _error = "";
+        try
+        {
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            var finance = scope.ServiceProvider.GetRequiredService<IFinanceService>();
+            _items = await finance.ListDonationsAsync();
+            _movements = CashflowEntry.DonationIndex(_items, await finance.ListCashflowAsync());
+            _correctable = await finance.ListCorrectableDonationIdsAsync();
+        }
+        catch (Exception)
+        {
+            _items = [];
+            _movements = [];
+            _correctable = [];
+            _error = "Bağış kayıtları yüklenemedi. Oturumu ve yetkileri kontrol edin.";
+        }
+    }
+
+    private IReadOnlyList<UiGridRowAction> ActionsFor(Donation donation)
+    {
+        if (donation.Status != DonationStatus.PendingReconciliation ||
+            !_movements.TryGetValue(donation.Id, out var movement) || movement.Status != MovementStatus.Pending)
+            return [];
+        var actions = new List<UiGridRowAction>
+        {
+            new("Ödemeyi İncele", "verified", EventCallback.Factory.Create(this, () => OpenReconciliation(donation, movement)), Primary: true)
+        };
+        if (_correctable.Contains(donation.Id) && movement.PaymentEvidenceDocumentId is null && movement.PaymentReference is null)
+            actions.Insert(0, new("Kaydı Düzelt", "edit", EventCallback.Factory.Create(this, () => OpenCorrection(donation))));
+        return actions;
+    }
+
+    private void OpenReconciliation(Donation donation, CashflowEntry movement)
+    {
+        _error = _message = "";
+        _reconcilingDonation = donation;
+        _reconciliation = movement;
+    }
+
+    private void CloseReconciliation()
+    {
+        _reconciliation = null;
+        _reconcilingDonation = null;
+    }
+
+    private async Task ReconciliationSavedAsync()
+    {
+        CloseReconciliation();
+        _message = "Bağış ödemesi onaylandı.";
+        await ReloadAsync();
+    }
+
+    private void OpenCorrection(Donation donation)
+    {
+        _error = _message = _correctionError = _correctionReason = "";
+        _correcting = donation;
+        _correctionAmount = donation.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        _correctionChannel = donation.Channel.ToString();
+    }
+
+    private async Task CorrectAsync()
+    {
+        if (_correcting is not { } original || _correctingBusy) return;
+        _correctingBusy = true;
+        _correctionError = "";
+        try
+        {
+            await FinanceService.CorrectPendingDonationAsync(original.Id, RecordFormValues.Money(_correctionAmount, "Tutar"),
+                EnumSelect.Parse<DonationChannel>(_correctionChannel), _correctionReason);
+            _correcting = null;
+            _message = "Düzeltme kaydı oluşturuldu. Yeni kayıt mutabakat bekliyor.";
+            await ReloadAsync();
+        }
+        catch (UnauthorizedAccessException) { _correctionError = "Bağış düzeltme yetkisi gerekiyor."; }
+        catch (InvalidOperationException ex) { _correctionError = ex.Message; }
+        catch (Exception) { _correctionError = "Düzeltme kaydedilemedi. Kayıt durumunu yenileyip tekrar deneyin."; }
+        finally { _correctingBusy = false; }
+    }
 }

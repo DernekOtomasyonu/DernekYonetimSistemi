@@ -8,7 +8,7 @@
 
     @if (Module == "overview" && _dashboard is not null)
     {
-        <PageHeader Eyebrow="Süper Yönetici" Title="Platform Yönetim Merkezi" Subtitle="Tüm dernekler, sistem geneli hareketler ve otomasyon tek merkezden.">
+        <PageHeader Eyebrow="Süper Yönetici" Title="Platform Yönetim Merkezi" Subtitle="Tüm dernekler ve sistem geneli finans hareketleri.">
             <Actions>
                 <UiButton Variant="Outlined" Href="@AppRoutes.AdminDonors" Icon="groups">Tüm Bağışçılar</UiButton>
                 <UiButton Variant="Outlined" Href="@AppRoutes.AdminMovements" Icon="receipt_long">Tüm Hareketler (@_movements.Count)</UiButton>
@@ -41,7 +41,7 @@
                 @foreach (var m in _movements.Take(5))
                 {
                     <div class="listrow">
-                        <span class="avatar" style="background:@(m.Entry.Direction == FlowDirection.In ? "var(--ui-ok)" : "var(--ui-error)")"><UiIcon Name="@(m.Entry.Direction == FlowDirection.In ? "arrow_downward" : "arrow_upward")" /></span>
+                        <span class="avatar @(m.Entry.Direction == FlowDirection.In ? "avatar--credit" : "avatar--debit")"><UiIcon Name="@(m.Entry.Direction == FlowDirection.In ? "arrow_downward" : "arrow_upward")" /></span>
                         <div style="flex:1;min-width:0">
                             <div style="font-weight:500">@m.Entry.Description</div>
                             <div class="small muted">@m.TenantName · @UiFormat.Date(m.Entry.Date)</div>
@@ -139,28 +139,16 @@
     }
     else
     {
-        <PageHeader Eyebrow="Platform Admin" Title="Sistem Geneli Otomasyon & Denetim" Subtitle="Tüm kiracılar için çalışan görevler ve güvenlik denetim kayıtları." />
-        <UiCard Title="Otomasyon Kuralları" Icon="bolt" Flush="true" Class="mb">
-            @foreach (var rule in _automations)
-            {
-                <div class="listrow">
-                    <div style="flex:1;min-width:12rem">
-                        <div style="font-weight:500">@rule.Title</div>
-                        <div class="small muted">@rule.Trigger · @rule.ActionSummary · Son: @rule.LastRun (@rule.ExecutionsCount işlem)</div>
-                    </div>
-                    <UiButton Variant="Text" Small="true" Icon="play_arrow" Disabled="@(!rule.Enabled)" OnClick="() => RunAsync(rule.Id)">Çalıştır</UiButton>
-                    <UiSwitch Label="@rule.Title" HideLabel="true" Value="@rule.Enabled" ValueChanged="() => ToggleAutomationAsync(rule.Id)" />
-                </div>
-            }
-        </UiCard>
-        <UiCard Title="Sistem Denetim Kayıtları" Icon="shield" Flush="true">
-            @foreach (var log in _audit.Take(10))
+        <PageHeader Eyebrow="Platform Admin" Title="Denetim Kayıtları" />
+        <UiCard Title="Son İşlemler" Icon="shield" Flush="true">
+            @foreach (var log in _audit)
             {
                 <div class="listrow">
                     <div style="flex:1;min-width:0"><div>@log.Action</div><div class="small muted">@log.ModuleLabel · @log.Actor</div></div>
                     <span class="muted small">@UiFormat.DateTimeLabel(log.CreatedAtUtc)</span>
                 </div>
             }
+            @if (_audit.Count == 0) { <div class="ui-empty">Denetim kaydı bulunamadı.</div> }
         </UiCard>
     }
 </PortalShell>
@@ -172,7 +160,6 @@
     private PlatformDashboard? _dashboard;
     private List<TenantListItem> _tenants = [];
     private List<GlobalMovementItem> _movements = [];
-    private List<AutomationRule> _automations = [];
     private List<AuditLogEntry> _audit = [];
     private string _query = "", _statusFilter = "Tümü", _error = "", _message = "";
     private TenantListItem? _inspected;
@@ -186,7 +173,7 @@
         new("/admin/movements", "Dernek Hareketleri", "receipt_long", "Platform"),
         new("/admin/addresses", "Adres Tanımları", "location_on", "Tanımlar"),
         new("/admin/banks", "Banka Tanımları", "account_balance", "Tanımlar"),
-        new("/admin/automation", "Otomasyon & Denetim", "shield", "Platform"),
+        new("/admin/audit", "Denetim Kayıtları", "shield", "Platform"),
     ];
 
     private IEnumerable<TenantListItem> FilteredTenants =>
@@ -209,11 +196,14 @@
         try
         {
             if (Module is "donors" or "donations" or "banks" or "addresses") return;
+            if (Module == "audit")
+            {
+                _audit = await AutomationService.RecentAuditAsync(20);
+                return;
+            }
             _dashboard = await AdminService.GetDashboardAsync();
             _tenants = await AdminService.ListTenantsAsync();
             _movements = await AdminService.ListGlobalMovementsAsync();
-            _automations = await AutomationService.ListAsync();
-            _audit = await AutomationService.RecentAuditAsync(20);
             if (_inspected is not null)
                 _inspected = _tenants.FirstOrDefault(t => t.Tenant.Id == _inspected.Tenant.Id) ?? _inspected;
         }
@@ -222,6 +212,4 @@
 
     private async Task ApproveAsync(Guid id) { try { await AdminService.ApproveMovementAsync(id); _message = "Hareket onaylandı."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
     private async Task ToggleStatusAsync() { if (_inspected is null) return; await AdminService.ToggleTenantStatusAsync(_inspected.Tenant.Id); _message = "Dernek durumu güncellendi."; await ReloadAsync(); }
-    private async Task ToggleAutomationAsync(Guid id) { await AutomationService.ToggleAsync(id); await ReloadAsync(); }
-    private async Task RunAsync(Guid id) { await AutomationService.RunAsync(id); _message = "Otomasyon çalıştırıldı."; await ReloadAsync(); }
 }

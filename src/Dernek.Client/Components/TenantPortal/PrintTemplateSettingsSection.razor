@@ -1,0 +1,88 @@
+@inject DocumentPrintService PrintService
+
+<UiWorkspaceTabs Label="Belge şablonları" Tabs="@Tabs" Value="@_tab" ValueChanged="ChangeAsync" />
+<UiAlert Text="@_error" IsError="true" />
+<UiAlert Text="@_message" />
+@if (_profile is { } profile)
+{
+    <div class="form-row">
+        <RecordFormSection Title="Çıktı görünümü" Icon="print">
+            <UiTextField Label="Belge başlığı" @bind-Value="_title" Placeholder="@DocumentTitle" Disabled="@EditDisabled" />
+            <UiTextField Label="Alt bilgi" @bind-Value="_footer" Disabled="@EditDisabled" />
+            <UiSelect Label="Belge vurgu rengi" Items="@Accents" @bind-Value="_accent" Disabled="@EditDisabled" />
+            <UiSwitch Label="Derneğin adres ve iletişim bilgilerini göster" @bind-Value="_showContact" Disabled="@EditDisabled" />
+        </RecordFormSection>
+        <div aria-label="Şablon önizlemesi">
+            <UiPrintPage Profile="@(profile with { Template = Draft })" Title="@DocumentTitle" />
+        </div>
+    </div>
+    <div class="settings-savebar">
+        <UiButton Variant="Outlined" OnClick="Reset" Disabled="@EditDisabled">Vazgeç</UiButton>
+        <UiButton Variant="Primary" Icon="save" OnClick="SaveAsync" Disabled="@EditDisabled">Şablonu Kaydet</UiButton>
+    </div>
+}
+
+@code {
+    private static readonly UiSelect.SelectItem[] Accents = [new("blue", "Mavi"), new("slate", "Gri"), new("teal", "Petrol yeşili")];
+    private IReadOnlyList<UiWorkspaceTabs.Tab> Tabs =>
+    [
+        new(nameof(PrintDocumentKind.Donation), "Bağış Kaydı", "volunteer_activism", _saving),
+        new(nameof(PrintDocumentKind.Receipt), "Harici Belge Özeti", "receipt_long", _saving),
+        new(nameof(PrintDocumentKind.Report), "Tablo Raporu", "table_view", _saving)
+    ];
+    private string _tab = nameof(PrintDocumentKind.Donation), _title = "", _footer = "", _accent = "blue";
+    private string _error = "", _message = "";
+    private bool _showContact = true, _saving;
+    private PrintProfile? _profile;
+    private bool EditDisabled => !RendererInfo.IsInteractive || _saving;
+    private PrintDocumentKind Kind => Enum.Parse<PrintDocumentKind>(_tab);
+    private string DocumentTitle => Tabs.Single(tab => tab.Value == _tab).Label;
+    private PrintTemplate Draft => new(_title, _footer, _showContact, _accent);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task ChangeAsync(string tab)
+    {
+        if (_saving || tab == _tab) return;
+        _tab = tab;
+        _error = _message = "";
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var kind = Kind;
+        _profile = null;
+        try
+        {
+            var profile = await PrintService.ReadAsync(kind);
+            if (Kind != kind) return;
+            _profile = profile;
+            Reset();
+        }
+        catch (Exception) { if (Kind == kind) _error = "Şablon yüklenemedi."; }
+    }
+
+    private void Reset()
+    {
+        if (_profile is not { Template: var template }) return;
+        (_title, _footer, _showContact, _accent) = (template.Title, template.Footer, template.ShowContact, template.Accent);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_profile is null || _saving) return;
+        _saving = true;
+        _error = _message = "";
+        try
+        {
+            await PrintService.SaveAsync(Kind, Draft, _profile.Version);
+            await LoadAsync();
+            _message = "Belge şablonu kaydedildi.";
+        }
+        catch (UnauthorizedAccessException) { _error = "Belge şablonunu değiştirmek için yönetici yetkisi gerekiyor."; }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = "Belge şablonu kaydedilemedi."; }
+        finally { _saving = false; }
+    }
+}

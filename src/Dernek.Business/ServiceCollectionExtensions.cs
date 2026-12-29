@@ -15,6 +15,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<BankDirectoryService>();
         services.AddScoped<DonationFormService>();
         services.AddScoped<IOrganizationProfileService, OrganizationProfileService>();
+        services.AddScoped<DocumentPrintService>();
         services.AddScoped<ITeamService, TeamService>();
         services.AddScoped<IAdminService, AdminService>();
         services.AddScoped<IAutomationService, AutomationService>();
@@ -34,6 +35,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<CampaignEvidenceReviewService>();
         services.AddScoped<CampaignAnimalService>();
         services.AddScoped<CampaignAllocationService>();
+        services.AddScoped<QurbaniFieldService>();
         services.AddScoped<OperationLabelService>();
         services.AddScoped<FieldStaffService>();
         services.AddScoped<FieldTaskService>();

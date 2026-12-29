@@ -5,7 +5,6 @@
 <PageHeader Title="@Title" Subtitle="@Subtitle">
     <Actions>
         @if (Slug=="privacy-requests") { <UiButton Variant="Primary" Icon="add" OnClick='()=>Open("request")'>Yeni Başvuru</UiButton> }
-        else { <UiButton Variant="Outlined" Icon="policy" OnClick='()=>Open("rule")'>Saklama Kuralı</UiButton><UiButton Variant="Primary" Icon="add" OnClick='()=>Open("case")'>İmha İncelemesi</UiButton> }
     </Actions>
 </PageHeader>
 <UiAlert Text="@_error" IsError="true" /><UiAlert Text="@_message" />
@@ -17,12 +16,21 @@
 }
 else
 {
-    <UiGrid TItem="RetentionRule" Schema="@RuleSchema" Items="@_rules" Title="Saklama Politikası Kuralları" Icon="policy">
-        <RowTemplate Context="r"><td>@r.Title</td><td>@ScopeLabel(r.Scope)</td><td>@r.RetainMonths ay</td><td>@r.ReviewIntervalMonths ay</td><td>@ArticleContent.PlainText(r.LegalBasis)</td></RowTemplate>
-    </UiGrid>
-    <UiGrid TItem="DisposalCase" Schema="@CaseSchema" Items="@_cases" Title="İmha ve İnceleme Kayıtları" Icon="fact_check">
-        <RowTemplate Context="c"><td>@c.Code</td><td>@Person(c.MemberId,c.DonorId,null)</td><td>@UiFormat.Date(c.EligibleDateUtc)</td><td>@CaseStatus(c.Status)</td><td>@c.RemovedFieldNames</td><td>@if(c.Status is DisposalStatus.Pending or DisposalStatus.Approved){<UiButton Variant="Text" Small="true" OnClick="()=>OpenCase(c)">@(c.Status==DisposalStatus.Pending?"İncele":"Alanları Temizle")</UiButton>}</td></RowTemplate>
-    </UiGrid>
+    <UiWorkspaceTabs Label="Saklama ve imha bölümleri" Tabs="@RetentionTabs" @bind-Value="_retentionTab" />
+    @if (_retentionTab == "rules")
+    {
+        <UiGrid TItem="RetentionRule" Schema="@RuleSchema" Items="@_rules" Title="Saklama Politikası Kuralları" Icon="policy">
+            <TitlebarActions><UiButton Small="true" Variant="Primary" Icon="add" OnClick='() => Open("rule")'>Yeni Saklama Kuralı</UiButton></TitlebarActions>
+            <RowTemplate Context="r"><td>@r.Title</td><td>@ScopeLabel(r.Scope)</td><td>@r.RetainMonths ay</td><td>@r.ReviewIntervalMonths ay</td><td>@ArticleContent.PlainText(r.LegalBasis)</td></RowTemplate>
+        </UiGrid>
+    }
+    else
+    {
+        <UiGrid TItem="DisposalCase" Schema="@CaseSchema" Items="@_cases" Title="İmha ve İnceleme Kayıtları" Icon="fact_check">
+            <TitlebarActions><UiButton Small="true" Variant="Primary" Icon="add" OnClick='() => Open("case")'>Yeni İmha İncelemesi</UiButton></TitlebarActions>
+            <RowTemplate Context="c"><td>@c.Code</td><td>@Person(c.MemberId,c.DonorId,null)</td><td>@UiFormat.Date(c.EligibleDateUtc)</td><td>@CaseStatus(c.Status)</td><td>@c.RemovedFieldNames</td><td>@if(c.Status is DisposalStatus.Pending or DisposalStatus.Approved){<UiButton Variant="Text" Small="true" OnClick="()=>OpenCase(c)">@(c.Status==DisposalStatus.Pending?"İncele":"Alanları Temizle")</UiButton>}</td></RowTemplate>
+        </UiGrid>
+    }
 }
 <RecordFormDialog Visible="@_open" Title="@DialogTitle" Icon="policy" SaveLabel="@(_mode=="execute"?"Onaylı Alanları Temizle":"Kaydet")" Error="@_error" OnClose="()=>_open=false" OnSave="SaveAsync" Saving="@_saving">
     <RecordFormSection Title="İşlem bilgileri" Icon="description">
@@ -46,7 +54,13 @@ else
 @code {
     [Parameter] public string Slug {get;set;}="";
     private string Title=>Slug=="privacy-requests"?"KVKK İlgili Kişi Başvuruları":"Saklama ve İmha Yönetimi";
-    private string Subtitle=>Slug=="privacy-requests"?"30 günlük cevap takibi, kimlik kontrolü ve yazılı/elektronik cevap kanıtı.":"Belgeli politika, süre kontrolü ve bağımsız inceleme ile sınırlı iletişim alanı temizliği.";
+    private string Subtitle=>Slug=="privacy-requests"?"30 günlük cevap takibi, kimlik kontrolü ve yazılı/elektronik cevap kanıtı.":"";
+    private static readonly UiWorkspaceTabs.Tab[] RetentionTabs =
+    [
+        new("rules", "Saklama Kuralları", "policy"),
+        new("cases", "İmha İncelemeleri", "fact_check")
+    ];
+    private string _retentionTab = "rules";
     private List<PrivacyRequest> _requests=[];private List<RetentionRule> _rules=[];private List<DisposalCase> _cases=[];private List<Member> _members=[];private List<Donor> _donors=[];private List<ComplianceService.EvidenceInfo> _files=[];
     private PrivacyRequest? _request;private DisposalCase? _case;private bool _open,_saving,_approve;
     private string _error="",_message="",_mode="",_kind="Access",_person="",_external="",_date="",_notes="",_method="Written",_evidence="",_scope="MemberContact",_title="",_months="0",_reviewMonths="6",_rule="";

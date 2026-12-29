@@ -26,7 +26,8 @@ public static class ErpLogic
     public static string FormatMoney(decimal amount, CurrencyCode currency)
     {
         var symbol = currency switch { CurrencyCode.USD => "$", CurrencyCode.EUR => "€", CurrencyCode.GBP => "£", _ => "₺" };
-        return $"{symbol}{amount.ToString("#,##0", new CultureInfo("tr-TR"))}";
+        var format = amount == decimal.Truncate(amount) ? "#,##0" : "#,##0.00";
+        return $"{symbol}{amount.ToString(format, CultureInfo.GetCultureInfo("tr-TR"))}";
     }
 
     public static int CampaignProgress(decimal raised, decimal target)
@@ -52,7 +53,7 @@ public static class ErpLogic
     public static (bool Valid, string? Error) ValidateNewMember(string fullName, string email, decimal duesAmount)
     {
         if ((fullName?.Trim().Length ?? 0) < 3) return (false, "Ad Soyad en az 3 karakter olmalıdır.");
-        if (string.IsNullOrWhiteSpace(email) || !email.Contains('@') || !email.Contains('.')) return (false, "Geçerli bir e-posta adresi giriniz.");
+        if (!ValidEmail(email)) return (false, "Geçerli bir e-posta adresi giriniz.");
         if (duesAmount < 0) return (false, "Aidat tutarı negatif olamaz.");
         return (true, null);
     }
@@ -64,10 +65,23 @@ public static class ErpLogic
         var digits = System.Text.RegularExpressions.Regex.Replace(tcOrTaxId ?? "", @"\s+", "");
         if (!System.Text.RegularExpressions.Regex.IsMatch(digits, @"^\d{10,11}$"))
             return (false, "T.C. Kimlik No (11 hane) veya Vergi No (10 hane) geçerli olmalıdır.");
-        if ((phone?.Trim().Length ?? 0) < 7) return (false, "Geçerli bir telefon numarası giriniz.");
+        var contact = ValidateMemberContact(email, phone, city, address);
+        if (!contact.Valid) return contact;
+        if (!bylaw) return (false, "Dernek tüzüğü onayı zorunludur.");
+        return (true, null);
+    }
+
+    private static bool ValidEmail(string? value) =>
+        System.Net.Mail.MailAddress.TryCreate(value?.Trim(), out var parsed) &&
+        parsed.Host.Contains('.') && parsed.Address == value!.Trim();
+
+    public static (bool Valid, string? Error) ValidateMemberContact(string email, string phone, string city, string address)
+    {
+        if (!ValidEmail(email)) return (false, "Geçerli bir e-posta adresi giriniz.");
+        if (string.IsNullOrWhiteSpace(phone) || phone.Count(char.IsAsciiDigit) < 7)
+            return (false, "Geçerli bir telefon numarası giriniz.");
         if (string.IsNullOrWhiteSpace(city) || string.IsNullOrWhiteSpace(address))
             return (false, "DERBİS üye defteri için il ve adres bilgisi zorunludur.");
-        if (!bylaw) return (false, "Dernek tüzüğü onayı zorunludur.");
         return (true, null);
     }
 

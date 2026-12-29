@@ -10,51 +10,60 @@
         <UiButton Variant="Tonal" Disabled="@(_busy||!_loaded||_data.OrderStatus==CampaignOrderStatus.Cancelled||_data.Units.Count>0)" Icon="add" OnClick="PrepareAsync">@L("Birim Kimliklerini Hazırla","Prepare unit identities")</UiButton>
         <UiButton Variant="Primary" Disabled="@(_busy||!_loaded||_data.OrderStatus==CampaignOrderStatus.Cancelled||_data.Units.Count==0)" OnClick="OpenNewAsync">@L("Yeni Vekâlet Kaydı","New authorization")</UiButton>
     </div>
-    <UiCard Title="@L("Kapasite Rezervasyonu","Capacity reservation")" Icon="inventory">
-        <p>@L("Kampanya kapasitesi","Campaign capacity"): @(_reservations.CampaignCapacity?.ToString()??"—")</p>
-        <div class="row">
-            <UiButton Variant="Text" Disabled="@_busy" OnClick="RefreshReservationsAsync">@L("Yenile","Refresh")</UiButton>
-            <UiButton Variant="Tonal" Disabled="@(_busy||!_loaded||_data.Units.Count==0||_data.OrderStatus!=CampaignOrderStatus.Open||_reservations.Reservations.Any(x=>x.Status==CapacityReservationStatus.Active&&!x.ExpiredByClock))" OnClick='()=>OpenReservation("reserve")'>@L("Rezervasyon Oluştur","Create reservation")</UiButton>
-            @if(_reservations.Reservations.Any(x=>x.Status==CapacityReservationStatus.Active))
-            {
-                <UiButton Variant="Text" Disabled="@_busy" OnClick='()=>OpenReservation("release")'>@L("Rezervasyonu Bırak","Release reservation")</UiButton>
-                <UiButton Variant="Text" Disabled="@(_busy||_reservations.Reservations.Any(x=>x.Status==CapacityReservationStatus.Active&&!x.ExpiredByClock))" OnClick='()=>OpenReservation("expire")'>@L("Süresi Dolanı Kapat","Close expired reservation")</UiButton>
-            }
-        </div>
-        <UiGrid English="@English" TItem="ReservationRow" Items="@_reservations.Reservations" Schema="@ReservationSchema" Title="@L("Rezervasyon Geçmişi","Reservation history")" Icon="history">
-            <RowTemplate Context="row"><td>@row.Product</td><td>@row.Units</td><td>@row.ExpiresAtUtc.ToString("yyyy-MM-dd HH:mm") UTC</td><td>@ReservationStatus(row)</td></RowTemplate>
+    <UiWorkspaceTabs Label="@L("Vekâlet ve rezervasyon kayıtları","Authorization and reservation records")" Tabs="@Tabs" @bind-Value="_tab" />
+    <div hidden="@(_tab != "reservations")">
+        <UiCard Title="@L("Kapasite Rezervasyonu","Capacity reservation")" Icon="inventory">
+            <p>@L("Kampanya kapasitesi","Campaign capacity"): @(_reservations.CampaignCapacity?.ToString()??"—")</p>
+            <div class="row">
+                <UiButton Variant="Text" Disabled="@_busy" OnClick="RefreshReservationsAsync">@L("Yenile","Refresh")</UiButton>
+                <UiButton Variant="Tonal" Disabled="@(_busy||!_loaded||_data.Units.Count==0||_data.OrderStatus!=CampaignOrderStatus.Open||_reservations.Reservations.Any(x=>x.Status==CapacityReservationStatus.Active&&!x.ExpiredByClock))" OnClick='()=>OpenReservation("reserve")'>@L("Rezervasyon Oluştur","Create reservation")</UiButton>
+                @if(_reservations.Reservations.Any(x=>x.Status==CapacityReservationStatus.Active))
+                {
+                    <UiButton Variant="Text" Disabled="@_busy" OnClick='()=>OpenReservation("release")'>@L("Rezervasyonu Bırak","Release reservation")</UiButton>
+                    <UiButton Variant="Text" Disabled="@(_busy||_reservations.Reservations.Any(x=>x.Status==CapacityReservationStatus.Active&&!x.ExpiredByClock))" OnClick='()=>OpenReservation("expire")'>@L("Süresi Dolanı Kapat","Close expired reservation")</UiButton>
+                }
+            </div>
+            <UiGrid English="@English" TItem="ReservationRow" Items="@_reservations.Reservations" Schema="@ReservationSchema" Title="@L("Rezervasyon Geçmişi","Reservation history")" Icon="history">
+                <RowTemplate Context="row"><td>@row.Product</td><td>@row.Units</td><td>@row.ExpiresAtUtc.ToString("yyyy-MM-dd HH:mm") UTC</td><td>@ReservationStatus(row)</td></RowTemplate>
+            </UiGrid>
+        </UiCard>
+    </div>
+    <div hidden="@(_tab != "units")">
+        <UiGrid English="@English" TItem="ShareUnitRow" Title="@L("Birim Kapsamı","Unit coverage")" Items="@_data.Units" Schema="@UnitSchema" Icon="list">
+            <TitlebarActions>
+                @if(_mode=="new")
+                {
+                    <UiButton Variant="Text" Small="true" OnClick="SelectUnits">@L("İlk 5.000 boş birimi seç","Select first 5,000 uncovered units")</UiButton>
+                    <UiButton Variant="Text" Small="true" OnClick="()=>_selected.Clear()">@L("Seçimi temizle","Clear selection")</UiButton>
+                    <span>@_selected.Count @L("seçili","selected")</span>
+                }
+            </TitlebarActions>
+            <RowTemplate Context="row">
+                <td>@row.Code</td><td>@row.Product</td><td>@row.UnitNumber</td><td>@(row.ReservationExpired?L("Rezervasyon süresi dolmuş","Reservation expired"):ShareStatus(row.Status))</td>
+                <td>@(row.ValidCoverage?L("Belge doğrulandı","Document verified"):row.ActiveProxyId.HasValue?L("Süre kontrolü gerekli","Validity review required"):L("Belge yok","No document"))</td>
+                <td><UiButton Variant="Text" Small="true" OnClick="()=>HistoryAsync(row.Id)">@L("Geçmiş","History")</UiButton>@if(_mode=="new"){<UiSwitch Label="@L("Birim seç","Select unit")" HideLabel="true" Value="@_selected.Contains(row.Id)" Disabled="@_busy" ValueChanged="v=>Toggle(row.Id,v)" />}</td>
+            </RowTemplate>
         </UiGrid>
-    </UiCard>
-    <UiGrid English="@English" TItem="ShareUnitRow" Title="@L("Birim Kapsamı","Unit coverage")" Items="@_data.Units" Schema="@UnitSchema" Icon="list">
-        <ToolbarActions>
-            @if(_mode=="new")
-            {
-                <UiButton Variant="Text" Small="true" OnClick="SelectUnits">@L("İlk 5.000 boş birimi seç","Select first 5,000 uncovered units")</UiButton>
-                <UiButton Variant="Text" Small="true" OnClick="()=>_selected.Clear()">@L("Seçimi temizle","Clear selection")</UiButton>
-                <span>@_selected.Count @L("seçili","selected")</span>
-            }
-        </ToolbarActions>
-        <RowTemplate Context="row">
-            <td>@row.Code</td><td>@row.Product</td><td>@row.UnitNumber</td><td>@(row.ReservationExpired?L("Rezervasyon süresi dolmuş","Reservation expired"):ShareStatus(row.Status))</td>
-            <td>@(row.ValidCoverage?L("Belge doğrulandı","Document verified"):row.ActiveProxyId.HasValue?L("Süre kontrolü gerekli","Validity review required"):L("Belge yok","No document"))</td>
-            <td><UiButton Variant="Text" Small="true" OnClick="()=>HistoryAsync(row.Id)">@L("Geçmiş","History")</UiButton>@if(_mode=="new"){<UiSwitch Label="@L("Birim seç","Select unit")" HideLabel="true" Value="@_selected.Contains(row.Id)" Disabled="@_busy" ValueChanged="v=>Toggle(row.Id,v)" />}</td>
-        </RowTemplate>
-    </UiGrid>
-    <UiGrid English="@English" TItem="ProxyRow" Title="@L("Vekâlet Geçmişi","Authorization history")" Items="@_data.Proxies" Schema="@ProxySchema" Icon="history">
-        <RowTemplate Context="row">
-            <td>@row.Code</td><td>@row.Kind</td><td>@row.UnitCount</td><td>@Status(row)</td><td>@(row.ValidUntilUtc?.ToString("yyyy-MM-dd")??"—")</td>
-            <td>
-                @if(row.Status==ProxyAuthorizationStatus.Pending){<UiButton Variant="Text" Small="true" OnClick='()=>OpenReviewAsync(row,"review")'>@L("İncele","Review")</UiButton>}
-                @if(row.Status is ProxyAuthorizationStatus.Pending or ProxyAuthorizationStatus.Verified){<UiButton Variant="Text" Small="true" OnClick='()=>OpenReviewAsync(row,"revoke")'>@L("İptal Et","Revoke")</UiButton>}
-            </td>
-        </RowTemplate>
-    </UiGrid>
+    </div>
+    <div hidden="@(_tab != "proxies")">
+        <UiGrid English="@English" TItem="ProxyRow" Title="@L("Vekâlet Geçmişi","Authorization history")" Items="@_data.Proxies" Schema="@ProxySchema" Icon="history">
+            <RowTemplate Context="row">
+                <td>@row.Code</td><td>@row.Kind</td><td>@row.UnitCount</td><td>@Status(row)</td><td>@(row.ValidUntilUtc?.ToString("yyyy-MM-dd")??"—")</td>
+                <td>
+                    @if(row.Status==ProxyAuthorizationStatus.Pending){<UiButton Variant="Text" Small="true" OnClick='()=>OpenReviewAsync(row,"review")'>@L("İncele","Review")</UiButton>}
+                    @if(row.Status is ProxyAuthorizationStatus.Pending or ProxyAuthorizationStatus.Verified){<UiButton Variant="Text" Small="true" OnClick='()=>OpenReviewAsync(row,"revoke")'>@L("İptal Et","Revoke")</UiButton>}
+                </td>
+            </RowTemplate>
+        </UiGrid>
+    </div>
     @if(_historyOpen)
     {
-        <UiGrid English="@English" TItem="ShareHistoryRow" Items="@_history" Schema="@HistorySchema" Title="@L("Birim Geçmişi","Unit history")" Icon="history">
-            <ToolbarActions><UiButton Variant="Text" Small="true" OnClick="()=>_historyOpen=false">@L("Kapat","Close")</UiButton></ToolbarActions>
-            <RowTemplate Context="row"><td>@row.OccurredAtUtc.ToString("yyyy-MM-dd HH:mm") UTC</td><td>@(row.PreviousStatus.HasValue?ShareStatus(row.PreviousStatus.Value):"—")</td><td>@ShareStatus(row.NewStatus)</td><td>@row.Reason</td></RowTemplate>
-        </UiGrid>
+        <div hidden="@(_tab != "history")">
+            <UiGrid English="@English" TItem="ShareHistoryRow" Items="@_history" Schema="@HistorySchema" Title="@L("Birim Geçmişi","Unit history")" Icon="history">
+                <TitlebarActions><UiButton Variant="Text" Small="true" OnClick="CloseHistory">@L("Kapat","Close")</UiButton></TitlebarActions>
+                <RowTemplate Context="row"><td>@row.OccurredAtUtc.ToString("yyyy-MM-dd HH:mm") UTC</td><td>@(row.PreviousStatus.HasValue?ShareStatus(row.PreviousStatus.Value):"—")</td><td>@ShareStatus(row.NewStatus)</td><td>@row.Reason</td></RowTemplate>
+            </UiGrid>
+        </div>
     }
     @if(_mode!="")
     {
@@ -81,6 +90,16 @@
 </UiCard>
 
 @code {
+    private string _tab = "reservations";
+    private UiWorkspaceTabs.Tab[] Tabs =>
+    [
+        new("reservations", L("Rezervasyonlar", "Reservations"), "inventory"),
+        new("units", L("Birim Kapsamı", "Unit coverage"), "list"),
+        new("proxies", L("Vekâlet Geçmişi", "Authorization history"), "history"),
+        ..(_historyOpen
+            ? new UiWorkspaceTabs.Tab[] { new("history", L("Birim Geçmişi", "Unit history"), "history") }
+            : []),
+    ];
     [Parameter] public Guid OrderId {get;set;}
     [Parameter] public bool English {get;set;}
     [Parameter] public EventCallback Changed {get;set;}
@@ -89,6 +108,12 @@
     private ShareReservationData _reservations=new(Guid.Empty,CampaignOrderStatus.Open,null,[]);
     private List<ShareHistoryRow> _history=[];
     private bool _historyOpen;
+
+    private void CloseHistory()
+    {
+        _historyOpen = false;
+        _tab = "units";
+    }
     private string _ttl="30";
     private string ShareStatus(CampaignShareStatus status)=>status switch{CampaignShareStatus.Reserved=>L("Rezerve","Reserved"),CampaignShareStatus.Funded=>L("Fonlandı","Funded"),CampaignShareStatus.Eligible=>L("İdari uygunluk","Administrative eligibility"),CampaignShareStatus.FundingIssue=>L("Finans/kapasite incelemesi","Funding/capacity review"),CampaignShareStatus.Cancelled=>L("İptal","Cancelled"),_=>L("Taslak","Draft")};
     private string ReservationStatus(ReservationRow row)=>row.ExpiredByClock?L("Süresi dolmuş","Expired by clock"):row.Status switch{CapacityReservationStatus.Active=>L("Etkin","Active"),CapacityReservationStatus.Converted=>L("Tahsilata bağlandı","Converted"),CapacityReservationStatus.Released=>L("Bırakıldı","Released"),_=>L("Süresi doldu","Expired")};
@@ -96,7 +121,7 @@
     private UiGridSchema<ShareHistoryRow> HistorySchema=>new(x=>x.Id,[new(L("Tarih","Date"),x=>x.OccurredAtUtc,x=>x.OccurredAtUtc),new(L("Önceki","Previous"),x=>x.PreviousStatus,x=>x.PreviousStatus),new(L("Yeni","New"),x=>x.NewStatus,x=>x.NewStatus),new(L("Gerekçe","Reason"),x=>x.Reason,x=>x.Reason)]);
     private async Task RefreshReservationsAsync(){if(_busy)return;_busy=true;try{await ReloadAsync();}catch(Exception){_error=L("Yüklenemedi.","Could not load.");}finally{_busy=false;}}
     private void OpenReservation(string mode){if(_busy)return;_mode=mode;_reason=_error="";_command=Guid.NewGuid();_ttl="30";}
-    private async Task HistoryAsync(Guid id){if(_busy)return;_busy=true;try{_history=await Reservations.HistoryAsync(id);_historyOpen=true;}catch(Exception){_error=L("Geçmiş yüklenemedi.","Could not load history.");}finally{_busy=false;}}
+    private async Task HistoryAsync(Guid id){if(_busy)return;_busy=true;try{_history=await Reservations.HistoryAsync(id);_historyOpen=true;_tab="history";}catch(Exception){_error=L("Geçmiş yüklenemedi.","Could not load history.");}finally{_busy=false;}}
     private List<ComplianceService.EvidenceInfo> _files=[];
     private HashSet<Guid> _selected=[];
     private ProxyRow? _review;
@@ -119,7 +144,7 @@
         catch(Exception){_error=L("İşlem tamamlanamadı.","Could not complete action.");}finally{_busy=false;}
     }
     private Task PrepareAsync()=>ActAsync(()=>Proxies.PrepareUnitsAsync(OrderId,_data.OrderRevision));
-    private async Task OpenNewAsync(){if(_busy)return;try{_files=await Compliance.ListEvidenceAsync();_command=Guid.NewGuid();_selected.Clear();_grantor=_scope=_until=_evidence="";_grantDate=DateTime.UtcNow.ToString("yyyy-MM-dd");_kind=nameof(ProxyAuthorizationKind.Written);_mode="new";}catch(Exception){_error=L("Belge seçenekleri yüklenemedi.","Could not load evidence.");}}
+    private async Task OpenNewAsync(){if(_busy)return;try{_files=await Compliance.ListEvidenceAsync();_command=Guid.NewGuid();_selected.Clear();_grantor=_scope=_until=_evidence="";_grantDate=DateTime.UtcNow.ToString("yyyy-MM-dd");_kind=nameof(ProxyAuthorizationKind.Written);_mode="new";_tab="units";}catch(Exception){_error=L("Belge seçenekleri yüklenemedi.","Could not load evidence.");}}
     private async Task OpenReviewAsync(ProxyRow row,string mode){if(_busy)return;try{_files=await Compliance.ListEvidenceAsync();_review=row;_reason=_evidence="";_approve=true;_mode=mode;}catch(Exception){_error=L("Belge seçenekleri yüklenemedi.","Could not load evidence.");}}
     private void Toggle(Guid id,bool selected){if(selected){if(_selected.Count<5000)_selected.Add(id);}else _selected.Remove(id);}
     private void SelectUnits(){_selected=_data.Units.Where(x=>!x.ActiveProxyId.HasValue).Take(5000).Select(x=>x.Id).ToHashSet();}

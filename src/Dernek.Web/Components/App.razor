@@ -7,9 +7,10 @@
     <BasePath />
     <ResourcePreloader />
     <link rel="stylesheet" href="_content/Dernek.Client/css/fonts.css" />
-    <link rel="stylesheet" href="_content/Dernek.Client/css/ui-material.css" />
+    <link rel="stylesheet" href="@Assets["_content/Dernek.Client/css/ui-material.css"]" />
+    <link rel="stylesheet" id="dernek-print-styles" href="@Assets["_content/Dernek.Client/css/document-print.css"]" />
     <link rel="stylesheet" href="Dernek.Web.styles.css" />
-    <link rel="stylesheet" href="_content/Dernek.Client/css/interactions.css" />
+    <link rel="stylesheet" href="@Assets["_content/Dernek.Client/css/interactions.css"]" />
     <ImportMap />
     <link rel="icon" type="image/png" href="favicon.png" />
     <HeadOutlet @rendermode="PageRenderMode" />
@@ -19,7 +20,7 @@
     <CascadingAuthenticationState>
         <Routes @rendermode="PageRenderMode" />
     </CascadingAuthenticationState>
-    <script src="_content/Dernek.Client/js/dernek.js"></script>
+    <script src="@Assets["_content/Dernek.Client/js/dernek.js"]"></script>
     <script src="_content/Dernek.Client/js/article-editor.js"></script>
     <script src="_content/Dernek.Client/js/toasts.js"></script>
     <script src="_framework/blazor.web.js"></script>

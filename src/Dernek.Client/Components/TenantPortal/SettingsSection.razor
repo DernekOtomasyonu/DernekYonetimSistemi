@@ -3,30 +3,31 @@
 @inject IJSRuntime JS
 @inject TenantContextInitializer TenantInit
 @inject ITenantContext TenantContext
-@inject IDigitalEnterpriseService DigitalService
 @inject IOrganizationProfileService ProfileService
 
 <div class="settings-workspace">
     @if (string.IsNullOrEmpty(Section))
     {
         <header class="settings-header">
-            <div class="settings-header-copy"><span class="settings-eyebrow">Dernek Yönetimi</span><h1>Ayarlar</h1><p>Çalışma alanınız ve dijital hizmetlerinizi yönetin.</p></div>
+            <h1>Ayarlar</h1>
         </header>
         <div class="settings-search">
-            <UiIcon Name="search" /><input type="search" placeholder="Ayarlarda ara" aria-label="Ayarlarda ara" @bind-value="_query" @bind-value:event="oninput" />
+            <UiIcon Name="search" /><input type="search" placeholder="Ayarlarda ara" aria-label="Ayarlarda ara"
+                                          disabled="@(!RendererInfo.IsInteractive)" @bind-value="_query" @bind-value:event="oninput" />
             @if (!string.IsNullOrWhiteSpace(_query)) { <button class="ui-icon-btn" type="button" aria-label="Aramayı temizle" @onclick='() => _query = ""'><UiIcon Name="close" /></button> }
         </div>
         @if (string.IsNullOrWhiteSpace(_query))
         {
-            <a class="settings-profile" href="@AppRoutes.AssociationSettingPath("organization")">
+            <a class="settings-profile" href="@AppRoutes.AssociationSettingPath("organization")" aria-label="Dernek Bilgileri">
                 <span class="settings-avatar"><UiIcon Name="account_balance" /></span>
-                <span class="settings-profile-copy"><strong>@(_organizationName ?? TenantContext.TenantName ?? "Dernek")</strong><small>Dernek çalışma alanı · @(TenantContext.TenantSlug ?? "—")</small></span>
+                <span class="settings-profile-copy"><strong>@(_organizationName ?? TenantContext.TenantName ?? "Dernek")</strong><small>Dernek Bilgileri</small></span>
                 <UiIcon Name="chevron_right" />
             </a>
         }
         @foreach (var group in SettingsCatalog.Groups)
         {
-            var items = SettingsCatalog.Items.Where(item => item.Group == group.Id && Matches(item)).ToList();
+            var items = SettingsCatalog.Items.Where(item => item.Group == group.Id && Matches(item) &&
+                (item.Id != "organization" || !string.IsNullOrWhiteSpace(_query))).ToList();
             if (items.Count > 0)
             {
                 <UiSettingsGroup Title="@group.Title">
@@ -43,26 +44,93 @@
     {
         <header class="settings-header settings-header-detail">
             <a href="@AppRoutes.AssociationSettings" class="settings-back" aria-label="Ayarlara dön"><UiIcon Name="chevron_left" /><span>Ayarlar</span></a>
-            <h1>@item.Title</h1><p>@item.Description</p>
+            <h1>@item.Title</h1>
         </header>
         <UiAlert Text="@_message" />
         <UiAlert Text="@_error" IsError="true" />
         @switch (Section)
         {
             case "appearance":
+                <section class="ui-card settings-theme-card" aria-labelledby="settings-theme-title">
+                    <header class="settings-theme-heading">
+                        <span class="settings-theme-icon"><UiIcon Name="palette" /></span>
+                        <div>
+                            <h2 id="settings-theme-title">Tema rengi</h2>
+                            <p>Menüler, butonlar ve vurgular seçtiğiniz renge uyum sağlar.</p>
+                        </div>
+                    </header>
+                    <fieldset class="settings-theme-options">
+                        <legend class="settings-theme-legend">Tema rengi</legend>
+                        @foreach (var tone in AccentTones)
+                        {
+                            <label class="settings-theme-choice">
+                                <input type="radio" name="appearance-tone" value="@tone.Hex" checked="@(_accent == tone.Hex)"
+                                       disabled="@(!RendererInfo.IsInteractive)" @onchange="() => ChangeAccentAsync(tone.Hex)" />
+                                <span class="settings-theme-tile">
+                                    <span class="settings-theme-swatch" style="@($"--swatch:{tone.Hex};--swatch-ink:{tone.Ink}")">
+                                        @if (_accent == tone.Hex) { <UiIcon Name="check" /> }
+                                    </span>
+                                    <span>@tone.Name</span>
+                                </span>
+                            </label>
+                        }
+                    </fieldset>
+                    <p class="settings-theme-status" aria-live="polite">
+                        <UiIcon Name="check" /> <span>@AccentName etkin</span>
+                    </p>
+                    <details class="settings-theme-custom">
+                        <summary>Özel renk</summary>
+                        <form class="settings-accent-custom" @onsubmit="() => ChangeAccentAsync(_accentDraft)" @onsubmit:preventDefault>
+                            <div class="settings-accent-picker">
+                                <label for="appearance-accent">Renk seç</label>
+                                <input id="appearance-accent" type="color" value="@_accent" disabled="@(!RendererInfo.IsInteractive)"
+                                       @onchange="ChangeAccentFromPickerAsync" />
+                            </div>
+                            <UiTextField Label="HEX renk kodu" @bind-Value="_accentDraft" Placeholder="#2ABDFF" Disabled="@(!RendererInfo.IsInteractive)" />
+                            <UiButton Type="submit" Variant="Outlined" Disabled="@(!RendererInfo.IsInteractive)">Uygula</UiButton>
+                        </form>
+                    </details>
+                    <fieldset class="settings-appearance-group">
+                        <legend>Yazı boyutu</legend>
+                        <p>Okuma için tercih ettiğiniz boyutu seçin.</p>
+                        <div class="settings-font-options">
+                            @foreach (var font in FontItems)
+                            {
+                                <label class="settings-theme-choice">
+                                    <input type="radio" name="appearance-font" value="@font.Value" checked="@(_fontScale == font.Value)"
+                                           disabled="@(!RendererInfo.IsInteractive)" @onchange="() => ChangeFontAsync(font.Value)" />
+                                    <span>@font.Text</span>
+                                </label>
+                            }
+                        </div>
+                    </fieldset>
+                    <fieldset class="settings-appearance-group">
+                        <legend>Arka plan</legend>
+                        <div class="settings-background-options">
+                            @foreach (var background in BackgroundItems)
+                            {
+                                <label class="settings-theme-choice">
+                                    <input type="radio" name="appearance-background" checked="@(_background == background.Id)"
+                                           disabled="@(!RendererInfo.IsInteractive)" @onchange="() => ChangeBackgroundAsync(background.Id)" />
+                                    <span><span class="settings-background-swatch" style="@($"--swatch:{background.Color}")"></span>@background.Label</span>
+                                </label>
+                            }
+                        </div>
+                    </fieldset>
+                    <div class="settings-theme-preview">
+                        <h3>Canlı önizleme</h3>
+                        <p>Butonların görünümünü ve basılı durumunu deneyin.</p>
+                        <div class="row">
+                            <UiButton Variant="Primary" Icon="volunteer_activism" OnClick='() => _preview = "Birincil düğme"'>Yeni Bağış</UiButton>
+                            <UiButton Variant="Tonal" OnClick='() => _preview = "İkincil düğme"'>Ayrıntılar</UiButton>
+                        </div>
+                        @if (_preview.Length > 0) { <p role="status">@_preview</p> }
+                    </div>
+                </section>
                 <UiSettingsGroup Title="Görünüm" Footer="Bu tercihler bu tarayıcıda saklanır.">
                     <UiSettingsRow Title="Koyu Tema" Description="@(_dark ? "Koyu tema etkin" : "Açık tema etkin")" Icon="dark_mode" Tone="purple">
                         <Trailing><UiSwitch Value="@_dark" ValueChanged="ChangeThemeAsync" Label="Koyu tema" HideLabel="true" /></Trailing>
                     </UiSettingsRow>
-                </UiSettingsGroup>
-                <UiSettingsGroup Title="Yazı Boyutu" Footer="Seçiminiz tüm paneldeki yazı boyutlarını günceller.">
-                    @foreach (var font in FontItems)
-                    {
-                        <button type="button" class="settings-option" aria-pressed="@(_fontScale == font.Value ? "true" : "false")" @onclick="() => ChangeFontAsync(font.Value)">
-                            <span>@font.Text</span><span class="muted small">@font.Value px</span>
-                            @if (_fontScale == font.Value) { <span class="settings-check"><UiIcon Name="check" /></span> }
-                        </button>
-                    }
                 </UiSettingsGroup>
                 break;
             case "currency":
@@ -77,56 +145,29 @@
                 </UiSettingsGroup>
                 break;
             case "organization":
-                <OrganizationProfileSection />
-                break;
             case "social-profiles":
-                <OrganizationProfileSection SocialProfiles="true" />
+                <OrganizationProfileSection SocialProfiles='@(Section == "social-profiles")' />
+                break;
+            case "print-templates":
+                <PrintTemplateSettingsSection />
                 break;
             case "telegram":
                 <TelegramSettingsSection />
                 break;
-            case "content":
-                <DigitalSection />
+            case "bank-accounts":
+                <DonationBankAccountsSection />
                 break;
-            default:
-                <UiSettingsGroup Title="Kanal Durumu" Footer="Kanal etkinliği derneğiniz için kaydedilir. Metrikler mevcut kanal kayıtlarından gelir.">
-                    @if (_loading) { <div class="settings-row"><span class="muted">Kanal bilgileri yükleniyor…</span></div> }
-                    else if (_channels.Count == 0) { <div class="settings-row"><span class="muted">Bu hizmet için kayıtlı kanal bulunmuyor.</span></div> }
-                    @foreach (var channel in _channels)
-                    {
-                        <UiSettingsRow Title="@channel.ChannelName" Description="@channel.PrimaryFeature" Icon="@item.Icon" Tone="@item.Tone">
-                            <Trailing><UiSwitch Value="@channel.Enabled" ValueChanged="v => ChangeChannelAsync(channel, v)" Disabled="@_busy" Label="@channel.ChannelName" HideLabel="true" /></Trailing>
-                        </UiSettingsRow>
-                    }
+            case "donation-form":
+                <DonationFormSettings />
+                break;
+            case "payments":
+                <DonationPresetSettings />
+                <UiSettingsGroup Title="Hızlı Bağlantılar">
+                    <UiSettingsRow Title="Bağış Banka Hesapları" Icon="account_balance" Tone="blue" Href="@AppRoutes.AssociationSettingPath("bank-accounts")" />
+                    <UiSettingsRow Title="Paylaşılabilir Bağış Formu" Icon="volunteer_activism" Tone="teal" Href="@AppRoutes.AssociationSettingPath("donation-form")" />
+                    <UiSettingsRow Title="Bağış Yönetimi" Icon="receipt_long" Tone="green" Href="@AppRoutes.AssociationModulePath("donations")" />
+                    <UiSettingsRow Title="Üye Portalı Girişi" Icon="open_in_new" Tone="blue" Href="@AppRoutes.MemberLogin" />
                 </UiSettingsGroup>
-                @foreach (var channel in _channels)
-                {
-                    <UiSettingsGroup Title="@($"{channel.ChannelName} · Performans")">
-                        <UiSettingsRow Title="Aktif Kullanıcı" Icon="group" Tone="blue"><Trailing>@channel.ActiveUsers.ToString("N0")</Trailing></UiSettingsRow>
-                        <UiSettingsRow Title="Dönüşüm" Icon="trending_up" Tone="green"><Trailing>%@channel.ConversionRatePct</Trailing></UiSettingsRow>
-                        <UiSettingsRow Title="Çalışma Süresi" Icon="schedule" Tone="teal"><Trailing>%@channel.UptimePct</Trailing></UiSettingsRow>
-                    </UiSettingsGroup>
-                }
-                @if (Section == "website")
-                {
-                    <UiSettingsGroup Title="Web ve Sosyal Medya">
-                        <UiSettingsRow Title="Web & Sosyal Medya Profilleri" Description="Web sitesi ve sosyal medya bağlantılarını güncelle" Icon="share" Tone="teal" Href="@AppRoutes.AssociationSettingPath("social-profiles")" />
-                    </UiSettingsGroup>
-                }
-                @if (Section == "payments")
-                {
-                    <DonationPresetSettings />
-                    <DonationFormSettings />
-                    <UiSettingsGroup Title="İşlemler" Footer="Bağış kayıtları ve makbuzlar Bağış Yönetimi bölümünde tutulur.">
-                        <UiSettingsRow Title="Bağış Yönetimi" Description="Bağış kayıtlarını görüntüle veya yeni kayıt oluştur" Icon="receipt_long" Tone="green" Href="@AppRoutes.AssociationModulePath("donations")" />
-                    </UiSettingsGroup>
-                }
-                @if (Section == "member-portal")
-                {
-                    <UiSettingsGroup Title="Portal">
-                        <UiSettingsRow Title="Üye Portalı Girişi" Description="Üye giriş sayfasını aç" Icon="open_in_new" Tone="blue" Href="@AppRoutes.MemberLogin" />
-                    </UiSettingsGroup>
-                }
                 break;
         }
     }
@@ -142,19 +183,24 @@
     private string _query = "", _fontScale = "16", _message = "", _error = "";
     private string? _organizationName;
     private CurrencyCode _currency = CurrencyCode.TRY;
-    private bool _dark, _loading, _busy;
-    private List<DigitalChannelMetric> _channels = [];
-    private static readonly UiSelect.SelectItem[] FontItems = [new("16", "Standart"), new("18", "Büyük"), new("20", "Çok büyük")];
+    private bool _dark;
+    private const string DefaultAccent = "#2ABDFF";
+    private string _accent = DefaultAccent, _accentDraft = DefaultAccent;
+    private string _background = "white", _preview = "";
+    private static readonly UiSelect.SelectItem[] FontItems = [new("14", "Kompakt"), new("16", "Normal"), new("18", "Büyük"), new("20", "Çok büyük")];
+    private static readonly (string Id, string Label, string Color)[] BackgroundItems =
+        [("white", "Beyaz", "#fff"), ("gray", "Açık gri", "#f5f5f7")];
+    private static readonly (string Name, string Hex, string Ink)[] AccentTones =
+    [
+        ("Mavi", DefaultAccent, "#131313"),
+        ("Pembe", "#FF37C7", "#131313"),
+        ("Yeşil", "#00C3A0", "#131313"),
+        ("Turuncu", "#FF4D00", "#131313"),
+        ("Mor", "#8251FB", "#fff"),
+        ("Fuşya", "#F50DB4", "#131313"),
+    ];
+    private string AccentName => AccentTones.FirstOrDefault(tone => tone.Hex == _accent).Name ?? $"Özel renk ({_accent})";
     private bool Matches(SettingsItem item) => ErpLogic.ContainsTr(item.Title + " " + item.Description, _query);
-
-    private DigitalPlatform? Platform => Section switch
-    {
-        "website" => DigitalPlatform.SeoEngine,
-        "mobile" => DigitalPlatform.MobileApp,
-        "member-portal" => DigitalPlatform.WebPortal,
-        "payments" => DigitalPlatform.OnlinePayment,
-        _ => null
-    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -164,13 +210,6 @@
         {
             try { _organizationName = (await ProfileService.GetAsync()).Details.Name; }
             catch (Exception) { _organizationName = TenantContext.TenantName; }
-        }
-        if (Platform is { } platform)
-        {
-            _loading = true;
-            try { _channels = (await DigitalService.ListChannelsAsync()).Where(c => c.Platform == platform).ToList(); }
-            catch (Exception) { _error = "Kanal bilgileri yüklenemedi."; }
-            finally { _loading = false; }
         }
     }
 
@@ -184,6 +223,8 @@
             {
                 _fontScale = preferences.FontScale;
                 _dark = preferences.Dark;
+                _accent = _accentDraft = preferences.Accent?.ToUpperInvariant() ?? DefaultAccent;
+                _background = preferences.Background ?? "white";
                 if (Enum.TryParse<CurrencyCode>(preferences.Currency, out var currency)) _currency = currency;
                 StateHasChanged();
             }
@@ -202,6 +243,38 @@
         try { await JS.InvokeVoidAsync("dernekUi.setDark", dark); _dark = dark; _message = "Tema güncellendi."; }
         catch (JSException) { _error = "Tema kaydedilemedi."; }
     }
+    private async Task ChangeBackgroundAsync(string background)
+    {
+        _error = _message = "";
+        try
+        {
+            await JS.InvokeVoidAsync("dernekUi.setBackground", background);
+            _background = background;
+        }
+        catch (JSException) { _error = "Arka plan kaydedilemedi."; }
+    }
+
+    private Task ChangeAccentFromPickerAsync(ChangeEventArgs args) => ChangeAccentAsync(args.Value?.ToString() ?? "");
+
+    private async Task ChangeAccentAsync(string value)
+    {
+        _error = _message = "";
+        var hex = value.Trim();
+        if (hex.StartsWith('#')) hex = hex[1..];
+        if (hex.Length != 6 || !hex.All(char.IsAsciiHexDigit))
+        {
+            _error = "#2ABDFF biçiminde altı haneli bir renk kodu giriniz.";
+            return;
+        }
+
+        var accent = "#" + hex.ToUpperInvariant();
+        try
+        {
+            await JS.InvokeVoidAsync("dernekUi.setAccent", accent);
+            _accent = _accentDraft = accent;
+        }
+        catch (JSException) { _error = "Renk tonu kaydedilemedi."; }
+    }
     private async Task ChangeCurrencyAsync(CurrencyCode currency)
     {
         try
@@ -212,14 +285,5 @@
         }
         catch (JSException) { _error = "Para birimi kaydedilemedi."; }
     }
-    private async Task ChangeChannelAsync(DigitalChannelMetric channel, bool enabled)
-    {
-        if (_busy || channel.Enabled == enabled) return;
-        _busy = true;
-        _error = "";
-        try { await DigitalService.SetChannelEnabledAsync(channel.Id, enabled); channel.Enabled = enabled; _message = "Kanal durumu güncellendi."; }
-        catch (Exception) { _error = "Kanal durumu kaydedilemedi."; }
-        finally { _busy = false; }
-    }
-    private sealed record BrowserPreferences(string FontScale, bool Dark, string Currency);
+    private sealed record BrowserPreferences(string FontScale, bool Dark, string Currency, string? Accent, string? Background);
 }

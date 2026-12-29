@@ -1,0 +1,53 @@
+.bank-transfer-list {
+    display: grid;
+    gap: .75rem;
+}
+
+.bank-transfer-account,
+.bank-transfer-empty {
+    min-width: 0;
+    padding: .9rem;
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-divider);
+    border-radius: var(--ui-control-radius);
+}
+
+.bank-transfer-heading,
+.bank-transfer-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .35rem .65rem;
+}
+
+.bank-transfer-heading { justify-content: space-between; }
+.bank-transfer-heading strong { flex: 1 1 10rem; overflow-wrap: anywhere; font-size: .92rem; }
+.bank-transfer-heading span {
+    padding: .2rem .45rem;
+    border-radius: .4rem;
+    color: var(--ui-text2);
+    background: var(--ui-surface2);
+    font-size: .75rem;
+}
+
+.bank-transfer-account dl { display: grid; gap: .65rem; margin: .8rem 0; }
+.bank-transfer-account dt { margin-bottom: .12rem; color: var(--ui-text2); font-size: .75rem; }
+.bank-transfer-account dd { margin: 0; overflow-wrap: anywhere; font-size: .875rem; }
+
+.bank-transfer-account code {
+    display: block;
+    width: fit-content;
+    padding: .45rem .55rem;
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface2);
+    color: var(--ui-text);
+    user-select: all;
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.bank-transfer-actions small { color: var(--ui-text2); }
+.bank-transfer-empty { display: grid; justify-items: start; gap: .35rem; }
+.bank-transfer-empty p { margin: 0; color: var(--ui-text2); font-size: .875rem; }
+.bank-transfer-empty ::deep .material-symbols-outlined { color: var(--ui-text2); }

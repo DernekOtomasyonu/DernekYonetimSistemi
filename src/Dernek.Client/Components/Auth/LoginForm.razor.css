@@ -1,0 +1,65 @@
+.login-tenant-control {
+    position: relative;
+    gap: .7rem;
+}
+
+.login-tenant-control select {
+    appearance: none;
+    padding-inline-end: 2.45rem;
+    cursor: pointer;
+    text-overflow: ellipsis;
+}
+
+.login-tenant-chevron {
+    position: absolute;
+    inset-inline-end: .7rem;
+    top: 50%;
+    transform: translateY(-50%);
+    display: grid;
+    place-items: center;
+    width: 1.65rem;
+    height: 1.65rem;
+    color: var(--ui-text2);
+    pointer-events: none;
+}
+
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+    .login-tenant-control select,
+    .login-tenant-control select::picker(select) {
+        appearance: base-select;
+    }
+
+    .login-tenant-control select::picker-icon {
+        display: none;
+    }
+
+    .login-tenant-control select::picker(select) {
+        margin-top: .25rem;
+        inline-size: anchor-size(width);
+        min-inline-size: 0;
+        max-inline-size: calc(100vw - 1.5rem);
+        max-height: min(16rem, 45dvh);
+        overflow: auto;
+        padding: .25rem;
+        border: 1px solid var(--ui-border);
+        border-radius: var(--ui-control-radius);
+        background: var(--ui-surface);
+        color: var(--ui-text);
+        box-shadow: var(--ui-shadow2);
+    }
+
+    .login-tenant-control select option {
+        min-height: 2.5rem;
+        padding: .55rem .6rem;
+        border-radius: var(--ui-radius-sm);
+        white-space: normal;
+    }
+
+    .login-tenant-control select option:checked,
+    .login-tenant-control select option:hover,
+    .login-tenant-control select option:focus-visible {
+        color: var(--ui-primary);
+        background: var(--ui-primary-light);
+    }
+}

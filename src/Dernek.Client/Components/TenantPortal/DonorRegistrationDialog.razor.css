@@ -1,4 +1,4 @@
-.donor-editor-scope ::deep .donor-editor.wide { max-width: 46rem; border-radius: .8rem; }
+.donor-editor-scope ::deep .donor-editor.wide { max-width: 46rem; border-radius: var(--ui-dialog-radius); }
 .donor-editor-scope ::deep .donor-editor .ui-dialog-head {
     min-height: 3.25rem;
     padding: .55rem 1.15rem;
@@ -26,14 +26,14 @@
     padding: .15rem;
     border: 1px solid var(--ui-border);
     background: var(--ui-surface2);
-    border-radius: .5rem;
+    border-radius: var(--ui-radius-sm);
 }
 
 .donor-source button {
     min-height: 1.85rem;
     padding: .2rem .6rem;
     border: 1px solid transparent;
-    border-radius: .35rem;
+    border-radius: var(--ui-radius-sm);
     color: var(--ui-text2);
     background: transparent;
     font: inherit;
@@ -61,18 +61,15 @@
     gap: .55rem;
     min-height: 2.35rem;
     padding: .35rem .6rem;
-    border: 1px solid var(--ui-border);
-    border-radius: .45rem;
-    background: var(--ui-surface2);
     color: var(--ui-text2);
 }
-.member-search:focus-within { border-color: var(--ui-primary); box-shadow: 0 0 0 2px var(--ui-focus); }
+.member-selected { border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); background: var(--ui-surface2); }
 .member-search input { width: 100%; min-width: 0; outline: 0; border: 0; background: transparent; color: var(--ui-text); font: inherit; font-size: .83rem; }
 .member-selected span, .member-results button span { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .member-selected strong, .member-results strong { color: var(--ui-text); font-size: .82rem; }
 .member-selected small, .member-results small, .donor-meta { color: var(--ui-text2); font-size: .74rem; }
 .donor-meta { margin: .35rem 0 0; }
-.member-results { list-style: none; margin: .35rem 0 0; padding: 0; border: 1px solid var(--ui-border); border-radius: .45rem; }
+.member-results { list-style: none; margin: .35rem 0 0; padding: 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-sm); }
 .member-results li + li { border-top: 1px solid var(--ui-divider); }
 .member-results button {
     display: flex;
@@ -82,7 +79,7 @@
     width: 100%;
     padding: .36rem .6rem;
     border: 0;
-    border-radius: .3rem;
+    border-radius: var(--ui-radius-sm);
     background: transparent;
     color: var(--ui-text2);
     font: inherit;
@@ -91,7 +88,7 @@
 }
 .member-results button:hover, .member-results button:focus-visible { background: var(--ui-primary-light); }
 
-.donor-disclosures { border: 1px solid var(--ui-border); border-radius: .55rem; background: var(--ui-surface); }
+.donor-disclosures { border: 1px solid var(--ui-border); border-radius: var(--ui-control-radius); background: var(--ui-surface); }
 .donor-disclosures details + details { border-top: 1px solid var(--ui-divider); }
 .donor-disclosures summary {
     display: flex;

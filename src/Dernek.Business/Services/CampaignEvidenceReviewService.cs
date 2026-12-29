@@ -11,14 +11,9 @@ public sealed record CampaignEvidenceDecision(Guid Revision,Guid ReviewEvidenceI
 
 public sealed class CampaignEvidenceReviewService(DernekDbContext db,ITenantContext tenant,ICurrentUserContext user)
 {
-    private async Task<(Guid Tenant,Guid Actor)> Scope(CancellationToken ct)
-    {
-        var id=tenant.TenantId??throw new UnauthorizedAccessException();
-        var actor=user.UserId??throw new UnauthorizedAccessException();
-        await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Finance,ct);
-        if(!await db.Tenants.AnyAsync(x=>x.Id==id&&x.Status==TenantStatus.Active,ct))throw new UnauthorizedAccessException();
-        return(id,actor);
-    }
+    private Task<(Guid Tenant, Guid Actor)> Scope(CancellationToken ct) =>
+        PermissionPolicy.FinanceScopeAsync(db, tenant, user, ct);
+
     public async Task<List<CampaignEvidenceReview>> ListAsync(CancellationToken ct=default)
     {
         var(id,_)=await Scope(ct);

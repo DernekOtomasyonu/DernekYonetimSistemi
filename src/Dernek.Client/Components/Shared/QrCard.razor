@@ -1,27 +1,37 @@
-@using QRCoder
-<div class="qr-card">
-    <div class="qr-card-heading"><UiIcon Name="badge" /><span>DİJİTAL ÜYE KARTI</span></div>
+@using System.Text
+
+<section class="qr-card" aria-label="Dijital üye kartı">
+    <header class="qr-card-heading"><UiIcon Name="badge" /><h2>Dijital Üye Kartı</h2></header>
     <div class="qr-card-body">
         <div class="qr-card-identity">
             <div class="qr-card-name">@Member.FullName</div>
             <span>@Member.Code · @DisplayNames.Of(Member.MemberType)</span>
             <span>@Member.Branch</span>
-            <div class="mt"><StatusBadge Text="@DisplayNames.Of(Member.DuesStatus)" /></div>
+            <div><StatusBadge Text="@DisplayNames.Of(Member.DuesStatus)" /></div>
         </div>
-        <div class="qr-card-code"><img src="@CodeImage" alt="Üye referans karekodu" /><small>Üye referansı</small></div>
+        @if (_codeImage is not null)
+        {
+            <figure class="qr-card-code">
+                <img src="@_codeImage" alt="Üye referans karekodu" width="192" height="192" />
+                <figcaption>Üye referansı</figcaption>
+            </figure>
+        }
     </div>
-    <div class="qr-card-foot">Dernek Otomasyonu <span>Üye kimliği</span></div>
-</div>
+</section>
 
 @code {
-    [Parameter] public Member Member { get; set; } = new();
-    private string CodeImage = "";
+    [Parameter, EditorRequired] public Member Member { get; set; } = default!;
+
+    private Guid _renderedMemberId;
+    private string? _codeImage;
+
     protected override void OnParametersSet()
     {
+        if (_renderedMemberId == Member.Id) return;
+        _renderedMemberId = Member.Id;
+
         // QR yalnız rastgele üye referansı içerir; kimlik doğrulama veya yetki belgesi değildir.
-        using var generator = new QRCodeGenerator();
-        using var data = generator.CreateQrCode($"member:{Member.Id:N}", QRCodeGenerator.ECCLevel.M);
-        using var qr = new PngByteQRCode(data);
-        CodeImage = $"data:image/png;base64,{Convert.ToBase64String(qr.GetGraphic(6))}";
+        var svg = Member.Id == Guid.Empty ? null : StyledQrCode.Render($"member:{Member.Id:N}");
+        _codeImage = svg is null ? null : $"data:image/svg+xml;base64,{Convert.ToBase64String(Encoding.UTF8.GetBytes(svg))}";
     }
 }

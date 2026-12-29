@@ -7,12 +7,23 @@
 </PageHeader>
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
-<UiGrid TItem="CollectionAuthority" Schema="@AuthoritySchema" Items="@_authorities" Title="Tahsilat Yetkileri" Icon="badge">
-    <RowTemplate Context="a"><td>@a.CollectorName</td><td>@a.BoardDecisionNumber</td><td>@UiFormat.Date(a.StartDateUtc)</td><td>@UiFormat.Date(a.EndDateUtc)</td><td>@(a.RevokedAtUtc.HasValue ? "Sona erdirildi" : a.EndDateUtc < DateTime.UtcNow.Date ? "Süresi doldu" : a.StartDateUtc > DateTime.UtcNow.Date ? "Henüz başlamadı" : "Geçerli")</td><td>@if (!a.RevokedAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="() => RevokeAsync(a.Id)">Sona Erdir</UiButton> }</td></RowTemplate>
-</UiGrid>
-<UiGrid TItem="ExternalReceipt" Schema="@ReceiptSchema" Items="@_receipts" Title="Harici Resmî Belge Kayıtları" Icon="receipt_long">
-    <RowTemplate Context="r"><td>@r.OfficialNumber</td><td>@r.DonorName</td><td>@UiFormat.Date(r.IssueDateUtc)</td><td>@UiFormat.Money(r.Total, r.Currency)</td><td><UiButton Variant="Text" Small="true" OnClick="() => ShowLinesAsync(r)">Kalemler</UiButton></td></RowTemplate>
-</UiGrid>
+<UiWorkspaceTabs Label="Resmî alındı belgeleri" Tabs="@Tabs" @bind-Value="_tab" />
+<div hidden="@(_tab != "authority")">
+    <UiGrid TItem="CollectionAuthority" Schema="@AuthoritySchema" Items="@_authorities" Title="Tahsilat Yetkileri" Icon="badge">
+        <RowTemplate Context="a"><td>@a.CollectorName</td><td>@a.BoardDecisionNumber</td><td>@UiFormat.Date(a.StartDateUtc)</td><td>@UiFormat.Date(a.EndDateUtc)</td><td>@(a.RevokedAtUtc.HasValue ? "Sona erdirildi" : a.EndDateUtc < DateTime.UtcNow.Date ? "Süresi doldu" : a.StartDateUtc > DateTime.UtcNow.Date ? "Henüz başlamadı" : "Geçerli")</td><td>@if (!a.RevokedAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="() => RevokeAsync(a.Id)">Sona Erdir</UiButton> }</td></RowTemplate>
+    </UiGrid>
+</div>
+<div hidden="@(_tab != "receipts")">
+    <UiGrid TItem="ExternalReceipt" Schema="@ReceiptSchema" Items="@_receipts" Title="Harici Resmî Belge Kayıtları" Icon="receipt_long">
+        <RowTemplate Context="r">
+            <td>@r.OfficialNumber</td><td>@r.DonorName</td><td>@UiFormat.Date(r.IssueDateUtc)</td><td>@UiFormat.Money(r.Total, r.Currency)</td>
+            <td>
+                <UiButton Variant="Text" Small="true" Icon="visibility" OnClick="() => _previewId = r.EvidenceDocumentId">Belgeyi Gör</UiButton>
+                <UiButton Variant="Text" Small="true" Icon="print" OnClick="() => ShowLinesAsync(r)">Yazdırılabilir Özet</UiButton>
+            </td>
+        </RowTemplate>
+    </UiGrid>
+</div>
 <RecordFormDialog Visible="@_authorityOpen" Title="Tahsilat Yetkisi Kaydı" Icon="badge" SaveLabel="Yetkiyi Kaydet" OnClose="() => _authorityOpen = false" OnSave="SaveAuthorityAsync" Error="@_error">
     <RecordFormSection Title="Yönetim kurulu kararı" Icon="account_balance">
         <UiSelect Label="Tahsilat yetkilisi" Items="@CollectorItems" @bind-Value="_collector" Required="true" />
@@ -38,10 +49,32 @@
         <small>Seçilen kalem: @_selected.Count</small>
     </RecordFormSection>
 </RecordFormDialog>
-<UiDialog Visible="@(_shown is not null)" Title="Belge Gelir Kalemleri" Icon="receipt_long" OnClose="() => _shown = null">
-    @if (_shown is { } receipt) { <h3>@receipt.OfficialNumber</h3>@foreach (var line in _lines) { <div class="listrow"><span class="grow">@line.RevenueDescription</span><b>@UiFormat.Money(line.Amount, receipt.Currency)</b></div> } }
-</UiDialog>
+@if (_shown is { } receipt)
+{
+    <UiPrintDialog Kind="PrintDocumentKind.Receipt" Title="Harici Belge Özeti" Reference="@receipt.OfficialNumber"
+                   Note="Arşivdeki resmî belgenin uygulama içi özeti." OnClose="() => _shown = null">
+        <dl class="ui-print-fields mb">
+            <div><dt>Bağışçı</dt><dd>@receipt.DonorName</dd></div>
+            <div><dt>Düzenleme tarihi</dt><dd>@UiFormat.Date(receipt.IssueDateUtc)</dd></div>
+            <div><dt>Toplam</dt><dd>@UiFormat.Money(receipt.Total, receipt.Currency)</dd></div>
+        </dl>
+        <table class="ui-print-table">
+            <thead><tr><th scope="col">Gelir kalemi</th><th scope="col">Tutar</th></tr></thead>
+            <tbody>@foreach (var line in _lines) { <tr><td>@line.RevenueDescription</td><td>@UiFormat.Money(line.Amount, receipt.Currency)</td></tr> }</tbody>
+        </table>
+    </UiPrintDialog>
+}
+@if (_previewId.HasValue)
+{
+    <EvidencePreviewDialog DocumentId="@_previewId" OnClose="() => _previewId = null" />
+}
 @code {
+    private string _tab = "authority";
+    private static readonly UiWorkspaceTabs.Tab[] Tabs =
+    [
+        new("authority", "Tahsilat Yetkileri", "badge"),
+        new("receipts", "Harici Belge Kayıtları", "receipt_long"),
+    ];
     private List<CollectionAuthority> _authorities = [];
     private List<ExternalReceipt> _receipts = [];
     private List<ComplianceService.Collector> _collectors = [];
@@ -49,6 +82,7 @@
     private List<CashflowEntry> _cashflows = [];
     private List<ExternalReceiptLine> _lines = [];
     private ExternalReceipt? _shown;
+    private Guid? _previewId;
     private HashSet<Guid> _selected = [];
     private bool _authorityOpen, _receiptOpen;
     private string _error = "", _message = "", _collector = "", _decision = "", _start = DateTime.Today.ToString("yyyy-MM-dd"), _end = DateTime.Today.AddYears(1).ToString("yyyy-MM-dd"), _evidence = "", _number = "", _issue = DateTime.Today.ToString("yyyy-MM-dd"), _authority = "";

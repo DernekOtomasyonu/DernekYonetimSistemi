@@ -15,6 +15,8 @@ public sealed class DonationFormService(DbContextOptions<DernekDbContext> option
 
     private static string Normalize(string? iban) => string.Concat((iban ?? "").Where(c => !char.IsWhiteSpace(c))).ToUpperInvariant();
 
+    public static bool IsValidIban(string? value) => ValidIban(Normalize(value));
+
     private static bool ValidIban(string iban)
     {
         if (iban.Length is < 15 or > 34 || !iban.Take(2).All(char.IsAsciiLetterUpper) ||
@@ -60,7 +62,7 @@ public sealed class DonationFormService(DbContextOptions<DernekDbContext> option
         await Authorize(db, ct);
         var id = TenantId;
         var bank = await db.FinanceAccounts.SingleAsync(a => a.TenantId == id && a.Id == account && a.Active && a.Kind == FinanceAccountKind.Bank && (!publish || a.Bank != null && a.Bank.Active), ct);
-        if (publish && !ValidIban(Normalize(bank.AccountIdentifier))) throw new InvalidOperationException("Geçerli bir IBAN girin.");
+        if (publish && !IsValidIban(bank.AccountIdentifier)) throw new InvalidOperationException("Geçerli bir IBAN girin.");
         bank.AcceptsDonations = publish;
         AuditHelper.Append(db, tenant, user, publish ? "Bağış hesabı yayımlandı" : "Bağış hesabı yayından kaldırıldı", "Ayarlar");
         await db.SaveChangesAsync(ct);

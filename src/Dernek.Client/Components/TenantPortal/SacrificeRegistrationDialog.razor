@@ -3,65 +3,34 @@
 @inject TenantContextInitializer TenantInit
 
 <div class="sacrifice-editor-scope">
-    <RecordFormDialog Visible="@(Visible && !_addingDonor)" Class="sacrifice-editor" Title="Yeni Kurban Kaydı"
-                      SaveLabel="Kurbanı Kaydet" Error="@_error" Loading="@_loading" Saving="@_saving"
+    <RecordFormDialog Visible="@(Visible && !_addingDonor && !_choosingDonor)" Class="sacrifice-editor" Title="Yeni Kurban Bağışı"
+                      SaveLabel="Bağışı Kaydet" Error="@_error" Loading="@_loading" Saving="@_saving"
                       OnClose="OnClose" OnSave="SaveAsync">
         <section class="entry-section" aria-labelledby="sacrifice-donor-heading">
-            <div class="entry-heading">
-                <h2 id="sacrifice-donor-heading">Bağışçı</h2>
-                @if (SelectedDonor is null)
+            <div class="entry-heading"><h2 id="sacrifice-donor-heading">Bağışçı</h2></div>
+            <div class="donor-field" tabindex="-1" @ref="_donorField">
+                @if (_donor is { } donor)
                 {
-                    <UiButton Variant="Text" Small="true" Icon="person_add" Disabled="@_saving" OnClick="() => _addingDonor = true">Yeni bağışçı ekle</UiButton>
+                    <div class="selected-donor">
+                        <UiIcon Name="person" />
+                        <span class="donor-label"><strong>@donor.Name</strong><small>@donor.Type · @donor.Code</small></span>
+                        <UiButton Variant="Text" Small="true" Icon="search" Disabled="@_saving" OnClick="OpenDonorPicker">Değiştir</UiButton>
+                    </div>
+                    <details class="contact-field">
+                        <summary>Bağışçının iletişim telefonu (isteğe bağlı)</summary>
+                        <UiTextField Label="Bağışçı telefonu" Type="tel" @bind-Value="_phone" Disabled="@_saving" />
+                    </details>
+                }
+                else
+                {
+                    <p class="entry-hint">Bağışı yapan kişi veya kurumu seçin.</p>
+                    <UiButton Variant="Outlined" Icon="search" Disabled="@_saving" OnClick="OpenDonorPicker">Bağışçı Seç</UiButton>
                 }
             </div>
-            <p class="entry-hint">Kurban kaydı seçtiğiniz bağışçının siciline bağlanır.</p>
-            @if (SelectedDonor is { } donor)
-            {
-                <div class="selected-donor">
-                    <UiIcon Name="person" />
-                    <span class="donor-label"><strong>@donor.Name</strong><small>@donor.Type · @donor.Code</small></span>
-                    <UiButton Variant="Text" Small="true" Disabled="@_saving" OnClick="ClearDonor">Değiştir</UiButton>
-                </div>
-                <details class="contact-field">
-                    <summary>Kayıt için iletişim telefonu (isteğe bağlı)</summary>
-                    <UiTextField Label="Telefon" Type="tel" @bind-Value="_phone" Disabled="@_saving" />
-                </details>
-            }
-            else
-            {
-                <div class="donor-search">
-                    <UiIcon Name="search" />
-                    <input type="search" aria-label="Bağışçı ara" placeholder="Ad, kurum veya sicil no" autocomplete="off"
-                           disabled="@_saving" @bind="_donorQuery" @bind:event="oninput" @onkeydown="DonorKeyDown" />
-                </div>
-                @if (!string.IsNullOrWhiteSpace(_donorQuery))
-                {
-                    var matches = MatchingDonors.Take(6).ToList();
-                    @if (matches.Count == 0)
-                    {
-                        <p role="status" class="donor-feedback">Bağışçı bulunamadı.</p>
-                    }
-                    else
-                    {
-                        <ul class="donor-results" aria-label="Bağışçı sonuçları">
-                            @foreach (var match in matches.Take(5))
-                            {
-                                <li>
-                                    <button type="button" disabled="@_saving" @onclick="() => ChooseDonor(match)">
-                                        <span class="donor-label"><strong>@match.Name</strong><small>@match.Type · @match.Code</small></span>
-                                        <UiIcon Name="chevron_right" />
-                                    </button>
-                                </li>
-                            }
-                        </ul>
-                        @if (matches.Count > 5) { <p class="donor-feedback">Daha fazla sonuç var. Adı veya sicil numarasını yazmaya devam edin.</p> }
-                    }
-                }
-            }
         </section>
 
         <section class="entry-section" aria-labelledby="sacrifice-details-heading">
-            <div class="entry-heading"><h2 id="sacrifice-details-heading">Kurban bilgileri</h2></div>
+            <div class="entry-heading"><h2 id="sacrifice-details-heading">Bağış ve kesim bilgileri</h2></div>
             @if (GroupContext is { } context)
             {
                 <p class="entry-hint">@DisplayNames.Of(context.Period) · @DisplayNames.Of(context.QurbaniType) · @context.Country / @context.Region</p>
@@ -69,25 +38,26 @@
             else
             {
             <div class="entry-grid">
-                <UiSelect Label="Dönem" Items="EnumSelect.Of<QurbaniPeriod>()" @bind-Value="_period" Disabled="@_saving" />
-                <UiSelect Label="Kurban türü" Items="EnumSelect.Of<QurbaniType>()" @bind-Value="_type" Disabled="@_saving" />
+                <UiSelect Label="Bağış dönemi" Items="EnumSelect.Of<QurbaniPeriod>()" @bind-Value="_period" Disabled="@_saving" />
+                <UiSelect Label="Kurban bağışı kategorisi" Items="EnumSelect.Of<QurbaniType>()" @bind-Value="_type" Disabled="@_saving" />
                 <div class="entry-address">
-                    <p class="entry-hint">Kesim yeri · Ülke ve şehir</p>
+                    <p class="entry-hint">Hayvanın kesim yeri</p>
                     <AddressPicker Depth="1" @bind-Country="_country" @bind-City="_region" Disabled="@_saving" />
                 </div>
             </div>
+            <p class="entry-hint">Büyükbaş veya küçükbaş seçimi, hisseler gruplandırılırken yapılır.</p>
             }
         </section>
 
         <section class="entry-section" aria-labelledby="sacrifice-payment-heading">
-            <div class="entry-heading"><h2 id="sacrifice-payment-heading">Hisse ve ödeme</h2></div>
+            <div class="entry-heading"><h2 id="sacrifice-payment-heading">Bağış tutarı ve hisse</h2></div>
             <div class="entry-grid payment-grid">
                 <div class="ui-field">
-                    <label for="@_shareInputId">Hisse adedi</label>
+                    <label for="@_shareInputId">Bağışlanan hisse adedi</label>
                     <input id="@_shareInputId" type="text" inputmode="numeric" required disabled="@_saving" @bind="_shares" @bind:event="oninput" />
                 </div>
                 <div class="ui-field">
-                    <label for="@_amountInputId">Toplam tutar (₺)</label>
+                    <label for="@_amountInputId">Bağış tutarı (₺)</label>
                     <input id="@_amountInputId" type="text" inputmode="decimal" placeholder="0,00" required disabled="@_saving"
                            @bind="_amount" @bind:event="oninput" />
                 </div>
@@ -102,9 +72,13 @@
         </section>
     </RecordFormDialog>
 </div>
+@if (_choosingDonor)
+{
+    <DonorSelectionDialog OnClose="CloseDonorPicker" OnSelected="SelectDonorAsync" OnAdd="OpenDonorRegistration" />
+}
 @if (_addingDonor)
 {
-    <DonorRegistrationDialog StartWithExternal="true" OnClose="() => _addingDonor = false" OnDonorSaved="SelectNewDonorAsync" />
+    <DonorRegistrationDialog StartWithExternal="true" OnClose="CloseDonorRegistration" OnDonorSaved="SelectDonorAsync" />
 }
 
 @code {
@@ -114,46 +88,36 @@
     [Parameter] public EventCallback<Guid> OnRecordSaved { get; set; }
     [Parameter] public QurbaniRecord? GroupContext { get; set; }
     [Parameter] public Guid? InitialDonorId { get; set; }
-    private bool _loading = true, _saving, _addingDonor;
-    private string _error = "", _donorId = "", _donorQuery = "", _phone = "", _country = "", _region = "", _shares = "1", _amount = "";
+    private bool _loading = true, _saving, _addingDonor, _choosingDonor, _restoreDonorFocus;
+    private DonationDonor? _donor;
+    private ElementReference _donorField;
+    private string _error = "", _phone = "", _country = "", _region = "", _shares = "1", _amount = "";
     private string _period = nameof(QurbaniPeriod.EidAlAdha), _type = nameof(QurbaniType.Obligatory), _channel = nameof(DonationChannel.BankTransfer);
-    private List<Donor> _donors = [];
     private readonly string _shareInputId = $"qurbani-share-{Guid.NewGuid():N}";
     private readonly string _amountInputId = $"qurbani-amount-{Guid.NewGuid():N}";
-    private Donor? SelectedDonor => _donors.FirstOrDefault(d => d.Id.ToString() == _donorId);
-    private string? TryPerShareHint
-    {
-        get
-        {
-            if (!int.TryParse(_shares, out var shares) || shares <= 1) return null;
-            if (!decimal.TryParse(_amount, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var amount)
-                && !decimal.TryParse(_amount, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.GetCultureInfo("tr-TR"), out amount))
-                return null;
-            return amount > 0 ? $"Hisse başı tutar: {UiFormat.MoneyTry(decimal.Round(amount / shares, 2))}" : null;
-        }
-    }
-    private IEnumerable<Donor> MatchingDonors => _donors.Where(d => !Donor.IsLegacyPlaceholder(d.Name) &&
-        (ErpLogic.ContainsTr(d.Name, _donorQuery.Trim()) || ErpLogic.ContainsTr(d.Code, _donorQuery.Trim())))
-        .OrderByDescending(d => d.Code.Equals(_donorQuery.Trim(), StringComparison.OrdinalIgnoreCase)).ThenBy(d => d.Name);
+    private readonly Guid _commandId = Guid.NewGuid();
+    private string? TryPerShareHint =>
+        int.TryParse(_shares, out var count) && count > 1 && RecordFormValues.TryMoney(_amount, out var amount)
+            ? $"Hisse dağılımı · {UiFormat.ShareAmounts(amount, count)}" : null;
 
-    private void ChooseDonor(Donor donor)
+    private void OpenDonorPicker() => _choosingDonor = true;
+
+    private void CloseDonorPicker()
     {
-        _donorId = donor.Id.ToString();
-        _phone = donor.ContactPhone ?? "";
-        _donorQuery = "";
-        _error = "";
+        _choosingDonor = false;
+        _restoreDonorFocus = true;
     }
 
-    private void ClearDonor()
+    private void OpenDonorRegistration()
     {
-        _donorId = _donorQuery = _phone = "";
+        _choosingDonor = false;
+        _addingDonor = true;
     }
 
-    private void DonorKeyDown(KeyboardEventArgs args)
+    private void CloseDonorRegistration()
     {
-        if (_saving || args.Key != "Enter" || string.IsNullOrWhiteSpace(_donorQuery)) return;
-        var matches = MatchingDonors.Take(2).ToList();
-        if (matches.Count == 1) ChooseDonor(matches[0]);
+        _addingDonor = false;
+        _choosingDonor = true;
     }
 
     protected override async Task OnInitializedAsync()
@@ -161,7 +125,6 @@
         try
         {
             await TenantInit.ApplyAsync();
-            _donors = await MemberService.ListDonorsAsync();
             if (GroupContext is { } context)
             {
                 _period = context.Period.ToString();
@@ -169,23 +132,45 @@
                 _country = context.Country;
                 _region = context.Region;
             }
-            if (InitialDonorId.HasValue && _donors.FirstOrDefault(d => d.Id == InitialDonorId) is { } donor)
-                ChooseDonor(donor);
+
+            if (InitialDonorId is { } donorId && await MemberService.FindDonationDonorAsync(donorId) is { } donor)
+                UseDonor(donor);
         }
         catch (Exception ex) { _error = ex.Message; }
         finally { _loading = false; }
     }
-    private async Task SelectNewDonorAsync(Guid donorId)
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!_restoreDonorFocus || _loading || _donorField.Context is null) return;
+        _restoreDonorFocus = false;
+        await _donorField.FocusAsync(preventScroll: true);
+    }
+
+    private async Task SelectDonorAsync(Guid donorId)
+    {
+        _choosingDonor = false;
         _addingDonor = false;
+        _loading = true;
         _error = "";
         try
         {
-            _donors = await MemberService.ListDonorsAsync();
-            if (_donors.FirstOrDefault(d => d.Id == donorId) is { } donor) ChooseDonor(donor);
-            else _error = "Bağışçı kaydedildi. Seçim listesinde görmek için formu yeniden açın.";
+            var donor = await MemberService.FindDonationDonorAsync(donorId);
+            if (donor is null) _error = "Bağışçı sicilde bulunamadı. Lütfen yeniden seçin.";
+            else UseDonor(donor);
         }
-        catch { _error = "Bağışçı kaydedildi. Bağışçı listesi yeniden yüklenemedi."; }
+        catch { _error = "Seçilen bağışçı yüklenemedi. Tekrar deneyin."; }
+        finally
+        {
+            _loading = false;
+            _restoreDonorFocus = true;
+        }
+    }
+
+    private void UseDonor(DonationDonor donor)
+    {
+        _donor = donor;
+        _phone = donor.ContactPhone ?? "";
     }
 
     private async Task SaveAsync()
@@ -194,11 +179,11 @@
         _saving = true; _error = "";
         try
         {
-            if (!Guid.TryParse(_donorId, out var id) || !_donors.Any(d => d.Id == id)) throw new InvalidOperationException("Bağışçı sicilinden bir kayıt seçiniz.");
+            if (_donor is not { } donor) throw new InvalidOperationException("Bağışçı sicilinden bir kayıt seçiniz.");
             if (string.IsNullOrWhiteSpace(_country) || string.IsNullOrWhiteSpace(_region)) throw new InvalidOperationException("Ülke ve bölge zorunludur.");
             await TenantInit.ApplyAsync();
             var recordId = await AidService.AddQurbaniAsync(new NewQurbaniDto("", _phone, EnumSelect.Parse<QurbaniPeriod>(_period), EnumSelect.Parse<QurbaniType>(_type),
-                _country, _region, RecordFormValues.PositiveInt(_shares, "Hisse adedi"), RecordFormValues.Money(_amount, "Kurban tutarı"), id, EnumSelect.Parse<DonationChannel>(_channel)));
+                _country, _region, RecordFormValues.PositiveInt(_shares, "Bağışlanan hisse adedi"), RecordFormValues.Money(_amount, "Bağış tutarı"), donor.Id, EnumSelect.Parse<DonationChannel>(_channel), _commandId));
             await OnRecordSaved.InvokeAsync(recordId);
             await OnSaved.InvokeAsync();
         }

@@ -1,0 +1,144 @@
+.sustainable-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+    gap: 1rem;
+    margin-block-end: 1.5rem;
+}
+
+.sustainable-card {
+    display: grid;
+    grid-template-rows: auto auto auto 1fr auto;
+    min-width: 0;
+    margin: 0;
+    background: var(--ui-surface2);
+}
+
+.sustainable-card-header {
+    display: flex;
+    align-items: start;
+    gap: .75rem;
+    padding: 1rem 1rem .65rem;
+}
+
+.sustainable-card-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--ui-control-radius);
+    background: var(--ui-surface);
+    color: var(--ui-menu-ink);
+}
+
+.sustainable-card-icon ::deep .material-symbols-outlined { font-size: 1.25rem; }
+
+.sustainable-card-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sustainable-card-title > span {
+    display: block;
+    color: var(--ui-text2);
+    font-size: .75rem;
+    line-height: 1.4;
+}
+
+.sustainable-card-title h2 {
+    margin: .15rem 0 0;
+    color: var(--ui-text);
+    font-size: 1rem;
+    font-weight: 650;
+    line-height: 1.4;
+    text-wrap: pretty;
+}
+
+.sustainable-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    align-content: start;
+    gap: .4rem .75rem;
+    padding: 0 1rem .8rem;
+    color: var(--ui-text2);
+    font-size: .78rem;
+}
+
+.sustainable-location {
+    display: inline-flex;
+    align-items: start;
+    gap: .3rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sustainable-location ::deep .material-symbols-outlined { font-size: 1rem; }
+.sustainable-card-meta ::deep .ui-chip { max-inline-size: 100%; white-space: normal; }
+
+.sustainable-metrics {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    margin: 0 1rem;
+    padding: .75rem 0;
+    border: 1px solid var(--ui-divider);
+    border-radius: var(--ui-control-radius);
+    background: var(--ui-surface);
+}
+
+.sustainable-metrics > div { padding-inline: .75rem; min-width: 0; }
+.sustainable-metrics > div + div { border-inline-start: 1px solid var(--ui-divider); }
+.sustainable-metrics dt { color: var(--ui-text2); font-size: .75rem; }
+.sustainable-metrics dd {
+    margin: .2rem 0 0;
+    font-size: 1.05rem;
+    font-weight: 650;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.sustainable-progress { padding: .8rem 1rem 1rem; }
+.sustainable-progress-label {
+    display: flex;
+    justify-content: space-between;
+    gap: .5rem;
+    margin-block-end: .35rem;
+    color: var(--ui-text2);
+    font-size: .78rem;
+}
+.sustainable-progress-label strong {
+    color: var(--ui-text);
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+}
+.sustainable-progress ::deep .ui-progress { height: .375rem; background: var(--ui-divider); }
+
+.sustainable-card-footer { padding: 0 .5rem .5rem; }
+
+.sustainable-card-link {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: .5rem;
+    min-height: 2.65rem;
+    padding: .4rem .5rem;
+    border-block-start: 1px solid var(--ui-divider);
+    border-radius: var(--ui-radius-sm);
+    color: var(--ui-menu-ink);
+    font-size: .8125rem;
+    font-weight: 600;
+}
+
+.sustainable-card-link ::deep .material-symbols-outlined { font-size: 1.125rem; }
+.sustainable-card-link:focus-visible { outline: 2px solid var(--ui-input-outline); outline-offset: -2px; }
+.sustainable-card-link:active { background: var(--ui-surface-pressed); }
+
+@media (hover: hover) {
+    .sustainable-card-link:hover { background: var(--ui-card-hover); color: var(--ui-text); }
+}
+
+@supports (grid-template-rows: subgrid) {
+    .sustainable-card { grid-row: span 5; grid-template-rows: subgrid; row-gap: 0; }
+}

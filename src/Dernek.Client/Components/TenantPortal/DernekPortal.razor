@@ -31,7 +31,7 @@
     }
     else
     {
-    <CascadingValue @key="(Slug, SettingsPage, SacrificePage, _savedTick)" Value="@Actions">
+    <CascadingValue @key="(Slug, SettingsPage, SustainableView, SustainableProgramId, _savedTick)" Value="@Actions">
         @switch (Slug)
         {
             case "overview":
@@ -58,7 +58,7 @@
             case "in-kind-aid":
                 <InventorySection /> break;
             case "sustainable-aid":
-                <SustainableSection /> break;
+                <SustainableSection Mode="@SustainableView" ProgramId="@SustainableProgramId" /> break;
             case "campaigns-funding":
                 <CampaignsSection /> break;
             case "settings":
@@ -91,7 +91,6 @@
                 <AccountingOperationsSection @key="Slug" Slug="@Slug" /> break;
             case "accounting":
             case "crm":
-            case "integrations":
             case "productivity":
                 <EnterpriseSection Slug="@Slug" /> break;
             default:
@@ -117,6 +116,8 @@
     [Parameter] public string Slug { get; set; } = "overview";
     [Parameter] public string SettingsPage { get; set; } = "";
     [Parameter] public string SacrificePage { get; set; } = "";
+    [Parameter] public SustainableSection.ViewMode SustainableView { get; set; }
+    [Parameter] public Guid? SustainableProgramId { get; set; }
 
     public sealed record PortalActions(Func<string, Task> OpenQuickAction, CurrencyCode Currency, Func<CurrencyCode, Task> SetCurrency);
 
@@ -128,6 +129,7 @@
     private CurrencyCode _currency = CurrencyCode.TRY;
     private int _savedTick;
     private string _quickMessage = "";
+    private string? _openedModule;
 
     private PortalActions Actions => new(OpenQuickAction, _currency, SetCurrencyAsync);
     private string WorkspaceTitle => TenantContext.TenantName ?? "Dernek Paneli";
@@ -157,11 +159,11 @@
     private static List<PortalShell.PortalNavItem> BuildNav()
     {
         var list = new List<PortalShell.PortalNavItem>();
-        void Add(string id, string label, string? group = null)
+        void Add(string id, string label, string? group = null, string? subgroup = null)
         {
             var module = ModuleCatalog.ById(id);
             var href = id == "overview" ? AppRoutes.AssociationHome : AppRoutes.AssociationModulePath(id);
-            list.Add(new PortalShell.PortalNavItem(href, label, module.Icon, group));
+            list.Add(new PortalShell.PortalNavItem(href, label, module.Icon, group, Subgroup: subgroup));
         }
         Add("overview", "Genel Bakış");
         Add("members-dues", "Üyeler ve Aidatlar");
@@ -169,35 +171,44 @@
         Add("dues-cashflow", "Finans");
         Add("projects-events", "Projeler ve Etkinlikler");
         Add("productivity", "Takvim ve Görevler");
+        Add("social-aid", "Sosyal Yardımlar", "Yardım ve Kampanyalar");
+        Add("cash-aid", "Nakdi Yardımlar", "Yardım ve Kampanyalar");
+        Add("in-kind-aid", "Ayni Yardımlar", "Yardım ve Kampanyalar");
+        Add("sustainable-aid", "Sürdürülebilir Yardımlar", "Yardım ve Kampanyalar");
+        Add("sacrifice-management", "Kurban Bağışları", "Yardım ve Kampanyalar");
+        Add("campaigns-funding", "Kampanyalar", "Yardım ve Kampanyalar");
         Add("membership-lifecycle", "Üyelik Başvuruları", "Dernek Yönetimi");
         Add("members-donors", "Bağışçılar", "Dernek Yönetimi");
         Add("branches", "Şubeler", "Dernek Yönetimi");
         Add("human-resources", "Dernek Ekibi", "Dernek Yönetimi");
         Add("governance", "Kurumsal Yönetim", "Dernek Yönetimi");
-        Add("social-aid", "Sosyal Yardımlar", "Yardım ve Kampanyalar");
-        Add("cash-aid", "Nakdi Yardımlar", "Yardım ve Kampanyalar");
-        Add("in-kind-aid", "Ayni Yardımlar", "Yardım ve Kampanyalar");
-        Add("sustainable-aid", "Sürdürülebilir Yardımlar", "Yardım ve Kampanyalar");
-        Add("sacrifice-management", "Kurban", "Yardım ve Kampanyalar");
-        Add("campaigns-funding", "Kampanyalar", "Yardım ve Kampanyalar");
-        Add("accounting", "Muhasebe", "Diğer Araçlar");
-        Add("accounting-periods", "Hesap Planı ve Dönemler", "Diğer Araçlar");
-        Add("bank-reconciliation", "Banka Mutabakatı", "Diğer Araçlar");
-        Add("crm", "İş Ortakları (CRM)", "Diğer Araçlar");
-        Add("telegram-videos", "Telegram Videoları", "Diğer Araçlar");
-        Add("integrations", "Entegrasyonlar", "Diğer Araçlar");
-        Add("official-registers", "Defter ve Tasdik Arşivi", "Diğer Araçlar");
-        Add("official-receipts", "Alındı Belgeleri", "Diğer Araçlar");
-        Add("document-archive", "Belge Arşivi", "Diğer Araçlar");
-        Add("compliance", "Mevzuat ve Resmî Kayıtlar", "Diğer Araçlar");
-        Add("regulatory-forms", "Beyanname ve Bildirim", "Diğer Araçlar");
-        Add("internal-audit", "İç Denetim", "Diğer Araçlar");
-        Add("privacy", "KVKK Yönetimi", "Diğer Araçlar");
-        Add("privacy-requests", "İlgili Kişi Başvuruları", "Diğer Araçlar");
-        Add("privacy-retention", "Saklama ve İmha", "Diğer Araçlar");
-        Add("access-management", "Yetki ve Denetim", "Diğer Araçlar");
+        const string tools = "Diğer Araçlar";
+        Add("accounting", "Muhasebe", tools, "Muhasebe ve Banka");
+        Add("accounting-periods", "Hesap Planı ve Dönemler", tools, "Muhasebe ve Banka");
+        Add("bank-reconciliation", "Banka Mutabakatı", tools, "Muhasebe ve Banka");
+        Add("official-registers", "Defter ve Tasdik Arşivi", tools, "Belgeler ve Mevzuat");
+        Add("official-receipts", "Alındı Belgeleri", tools, "Belgeler ve Mevzuat");
+        Add("document-archive", "Belge Arşivi", tools, "Belgeler ve Mevzuat");
+        Add("compliance", "Mevzuat ve Resmî Kayıtlar", tools, "Belgeler ve Mevzuat");
+        Add("regulatory-forms", "Beyanname ve Bildirim", tools, "Belgeler ve Mevzuat");
+        Add("internal-audit", "İç Denetim", tools, "KVKK ve Denetim");
+        Add("privacy", "KVKK Yönetimi", tools, "KVKK ve Denetim");
+        Add("privacy-requests", "İlgili Kişi Başvuruları", tools, "KVKK ve Denetim");
+        Add("privacy-retention", "Saklama ve İmha", tools, "KVKK ve Denetim");
+        Add("access-management", "Yetki ve Denetim", tools, "KVKK ve Denetim");
+        Add("crm", "İş Ortakları (CRM)", tools, "İş Ortakları ve İletişim");
+        Add("telegram-videos", "Telegram Videoları", tools, "İş Ortakları ve İletişim");
         Add("settings", "Ayarlar");
         return list;
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (_openedModule == Slug) return;
+
+        _openedModule = Slug;
+        _quickOpen = false;
+        _quickMessage = "";
     }
 
     protected override async Task OnInitializedAsync()

@@ -1,7 +1,7 @@
 <div class="ui-field ui-select-field">
     @if (!string.IsNullOrEmpty(Label)) { <label for="@InputId">@Label</label> }
     <div class="ui-select-control">
-        <select id="@InputId" aria-label="@Label" name="@Name" @bind:get="Value" @bind:set="OnChange" disabled="@Disabled" required="@Required">
+        <select id="@InputId" aria-label="@(AriaLabel ?? Label)" name="@Name" @bind:get="Value" @bind:set="OnChange" disabled="@Disabled" required="@Required">
             @foreach (var item in Items)
             {
                 <option value="@item.Value">@item.Text</option>
@@ -14,6 +14,7 @@
 
 @code {
     [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string? AriaLabel { get; set; }
     [Parameter] public string Value { get; set; } = "";
     [Parameter] public EventCallback<string> ValueChanged { get; set; }
     [Parameter] public IEnumerable<SelectItem> Items { get; set; } = [];

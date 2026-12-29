@@ -8,15 +8,9 @@ namespace Dernek.Business.Services;
 
 public sealed class MemberImageService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user)
 {
-    private async Task<Guid> AuthorizeAsync(Guid memberId, CancellationToken ct)
-    {
-        var id = tenant.TenantId ?? throw new UnauthorizedAccessException();
-        var actor = user.UserId ?? throw new UnauthorizedAccessException();
-        if (!await db.Users.AnyAsync(x => x.Id == actor && x.TenantId == id && x.MemberId == memberId && x.Role == UserRole.Member && x.IsActive, ct)
-            || !await db.Members.AnyAsync(x => x.Id == memberId && x.TenantId == id && x.MembershipStatus == MembershipStatus.Active, ct))
-            throw new UnauthorizedAccessException();
-        return id;
-    }
+    private Task<Guid> AuthorizeAsync(Guid memberId, CancellationToken ct) =>
+        PermissionPolicy.MemberOwnerAsync(db, tenant, user, memberId, ct);
+
     public async Task<List<MemberImageKind>> ListAsync(Guid memberId, CancellationToken ct = default)
     {
         var id = await AuthorizeAsync(memberId, ct);

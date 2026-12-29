@@ -1,0 +1,79 @@
+.telegram-settings,
+.telegram-settings-form {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.telegram-settings-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+    min-width: 0;
+}
+
+.telegram-settings-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem;
+}
+
+.telegram-settings-inline,
+.telegram-settings-switch,
+.telegram-settings-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem .75rem;
+}
+
+.telegram-settings-inline,
+.telegram-settings-switch {
+    justify-content: space-between;
+}
+
+.telegram-settings-switch {
+    padding-block: .65rem;
+    border-block: 1px solid var(--ui-border);
+}
+
+.telegram-settings-status {
+    margin: 0 0 .75rem;
+    font-size: .875rem;
+}
+
+.telegram-settings-status > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+    gap: .5rem;
+    padding-block: .65rem;
+    border-bottom: 1px solid var(--ui-border);
+}
+
+.telegram-settings-status dt {
+    color: var(--ui-text2);
+}
+
+.telegram-settings-status dd {
+    margin: 0;
+    text-align: end;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.telegram-settings-layout ::deep .settings-row {
+    margin-top: .75rem;
+}
+
+@media (max-width: 68rem) {
+    .telegram-settings-layout {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 35rem) {
+    .telegram-settings-pair {
+        grid-template-columns: 1fr;
+    }
+}

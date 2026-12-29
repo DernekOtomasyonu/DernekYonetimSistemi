@@ -6,5 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
-  <ItemGroup><EmbeddedResource Include="Resources/country-names.json" LogicalName="Addresses.CountryNames" /></ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resources/country-names.json" LogicalName="Addresses.CountryNames" />
+    <EmbeddedResource Include="Resources/country-time-zones.tsv" LogicalName="Addresses.CountryTimeZones" />
+  </ItemGroup>
 </Project>

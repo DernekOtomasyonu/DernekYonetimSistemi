@@ -1,0 +1,62 @@
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@if (_failed || !Supports(Mime))
+{
+    <div class="ui-empty" role="status">@(_failed ? "Belge önizlemesi yüklenemedi." : "Bu dosya türü önizlenemiyor.")</div>
+}
+else if (_url is null)
+{
+    <div class="ui-empty" role="status">Önizleme yükleniyor…</div>
+}
+else
+{
+    <div class="document-preview">
+        @if (Mime == "application/pdf")
+        {
+            <iframe src="@_url" title="@Title"></iframe>
+        }
+        else
+        {
+            <img src="@_url" alt="@Title" @onerror="() => _failed = true" />
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public byte[] Content { get; set; } = [];
+    [Parameter, EditorRequired] public string Mime { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    private string? _url;
+    private bool _failed, _disposed;
+    public static bool Supports(string mime) => mime is "application/pdf" or "image/jpeg" or "image/png";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !Supports(Mime)) return;
+        try
+        {
+            using var stream = new DotNetStreamReference(new MemoryStream(Content, writable: false));
+            var url = await JS.InvokeAsync<string>("dernekUi.createDocumentUrl", Mime, stream);
+            if (_disposed)
+            {
+                await JS.InvokeVoidAsync("dernekUi.revokeDocumentUrl", url);
+                return;
+            }
+            _url = url;
+        }
+        catch (JSDisconnectedException) { return; }
+        catch (JSException) { _failed = true; }
+        StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_url is null) return;
+        try { await JS.InvokeVoidAsync("dernekUi.revokeDocumentUrl", _url); }
+        catch (JSDisconnectedException) { }
+    }
+}

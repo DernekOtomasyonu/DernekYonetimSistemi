@@ -18,15 +18,9 @@ public sealed record CampaignOperationRow(Guid Id, Guid CampaignId, string Title
 
 public sealed class CampaignOperationService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user)
 {
-    private async Task<(Guid Tenant, Guid Actor)> ScopeAsync(CancellationToken ct)
-    {
-        var id = tenant.TenantId ?? throw new UnauthorizedAccessException();
-        var actor = user.UserId ?? throw new UnauthorizedAccessException();
-        await PermissionPolicy.EnsureAsync(db, id, actor, PermissionArea.Finance, ct);
-        if (!await db.Tenants.AnyAsync(x => x.Id == id && x.Status == TenantStatus.Active, ct))
-            throw new UnauthorizedAccessException();
-        return (id, actor);
-    }
+    private Task<(Guid Tenant, Guid Actor)> ScopeAsync(CancellationToken ct) =>
+        PermissionPolicy.FinanceScopeAsync(db, tenant, user, ct);
+
 
     public async Task<List<CampaignOperationRow>> ListAsync(CancellationToken ct = default)
     {
@@ -164,18 +158,37 @@ public sealed class CampaignOperationService(DernekDbContext db, ITenantContext 
 
     public async Task CloseAsync(Guid recordId, CampaignOperationReview review, CancellationToken ct = default)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         var (id, _) = await ScopeAsync(ct);
         var row = await FindAsync(id, recordId, review.Revision, ct);
         if (row.Status != CampaignOperationStatus.Active || string.IsNullOrWhiteSpace(review.Reason) || review.Reason.Length > 500 ||
             !await db.EvidenceDocuments.AnyAsync(x => x.TenantId == id && x.Id == review.EvidenceId, ct) ||
             await db.Donations.AnyAsync(x => x.TenantId == id && x.CampaignId == row.CampaignId && x.Status == DonationStatus.PendingReconciliation, ct))
             throw new InvalidOperationException("Kapanış gerekçesi, belge ve tamamlanmış mutabakat gereklidir.");
-        if(await db.CampaignOrders.AnyAsync(x=>x.TenantId==id&&x.OperationId==recordId&&(x.Status==CampaignOrderStatus.Open||x.FundingIssue!=null||(row.AidKind==CampaignAidKind.Qurbani&&x.Status==CampaignOrderStatus.Settled)),ct)||
-           await db.CampaignOrderRefunds.AnyAsync(x=>x.TenantId==id&&x.Payment.Order.OperationId==recordId&&x.Status==OrderRefundStatus.Pending,ct))
-            throw new InvalidOperationException("Açık sipariş veya bekleyen iade kapanmadan kampanya kapatılamaz.");
+        var orders = db.CampaignOrders.Where(x => x.TenantId == id && x.OperationId == recordId);
+        if (await orders.AnyAsync(x => x.Status == CampaignOrderStatus.Open || x.FundingIssue != null, ct) ||
+            await db.CampaignOrderRefunds.AnyAsync(x => x.TenantId == id && x.Payment.Order.OperationId == recordId &&
+                x.Status == OrderRefundStatus.Pending, ct))
+            throw new InvalidOperationException("Açık sipariş, kapasite sorunu veya bekleyen iade kapanmadan kampanya kapatılamaz.");
+        if (row.AidKind == CampaignAidKind.Qurbani)
+        {
+            var completed = ShareLifecycle.Placements(db, id).Where(p => p.OperationId == recordId &&
+                db.Set<OperationFieldTask>().Any(t => t.TenantId == id && t.OperationId == recordId && t.PlanId == p.PlanId &&
+                    t.AnimalId == p.AnimalId && t.State == FieldTaskState.Approved));
+            var lines = db.CampaignOrderLines.Where(l => l.TenantId == id && l.OperationId == recordId);
+            if (await orders.AnyAsync(o => o.Status == CampaignOrderStatus.Settled &&
+                    !lines.Any(l => l.OrderId == o.Id), ct) ||
+                await lines.AnyAsync(l => l.Order.Status == CampaignOrderStatus.Settled && (l.Quantity <= 0 ||
+                    l.Quantity != db.CampaignShares.Count(s => s.TenantId == id && s.OrderId == l.OrderId && s.OrderLineId == l.Id &&
+                        completed.Any(p => p.ShareId == s.Id))), ct) ||
+                await db.Set<OperationFieldTask>().AnyAsync(t => t.TenantId == id && t.OperationId == recordId &&
+                    t.State != FieldTaskState.Approved && t.State != FieldTaskState.Cancelled, ct))
+                throw new InvalidOperationException("Tüm ödenmiş hisselerin saha dağıtımı ve görev onayları tamamlanmalıdır.");
+        }
         row.Status = CampaignOperationStatus.Closed; row.CloseReason = review.Reason.Trim();
         row.Campaign.ClosedAtUtc = DateTime.UtcNow; row.Campaign.CloseoutEvidenceId = review.EvidenceId;
         await SaveAsync(row, "kapatıldı", OperationEventKind.CampaignClosed, ct);
+        await tx.CommitAsync(ct);
     }
 
     private async Task PersistAsync(CancellationToken ct)

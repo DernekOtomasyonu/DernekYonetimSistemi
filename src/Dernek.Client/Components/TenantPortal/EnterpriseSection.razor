@@ -19,21 +19,26 @@
         <KpiCard Title="Dönem Alacak Toplamı" Icon="account_balance" Value="@UiFormat.MoneyTry(VerifiedLedger.Sum(x => x.CreditTry))" />
         <KpiCard Title="Denge Farkı" Icon="balance" Value="@UiFormat.MoneyTry(VerifiedLedger.Sum(x => x.DebitTry - x.CreditTry))" />
     </div>
-    <UiGrid TItem="TrialBalanceRow" Schema="@TrialSchema" Title="Dahili Dönem Mizanı" Icon="calculate" Items="@TrialBalance">
-        <RowTemplate Context="t"><td>@t.Account</td><td>@t.Name</td><td class="num">@UiFormat.MoneyTry(t.Debit)</td><td class="num">@UiFormat.MoneyTry(t.Credit)</td><td class="num">@UiFormat.MoneyTry(Math.Max(0, t.Debit - t.Credit))</td><td class="num">@UiFormat.MoneyTry(Math.Max(0, t.Credit - t.Debit))</td></RowTemplate>
-    </UiGrid>
-    <small>Bu rapor ödeme kanıtı ile oluşturulan dahili fişleri içerir; resmî hesap planına göre mali müşavir kontrolü gerektirir.</small>
-    <UiGrid TItem="LedgerEntry" Schema="GridSchemas.Ledger" Title="Dahili Muhasebe Fişleri" Icon="calculate" Items="@PeriodLedger" EmptyTitle="Kayıt yok">
-        <RowTemplate Context="l">
-            <td><b>@l.VoucherNo</b></td>
-            <td>@UiFormat.Date(l.Date)</td>
-            <td>@l.AccountCode · @l.AccountName</td>
-            <td>@DisplayNames.Of(l.FundType)</td>
-            <td class="num">@UiFormat.MoneyTry(l.DebitTry)</td>
-            <td class="num">@UiFormat.MoneyTry(l.CreditTry)</td>
-            <td><StatusBadge Text="@(l.CashflowEntryId.HasValue ? "Dahili fiş" : "Fiş bağlantısı yok")" /></td>
-        </RowTemplate>
-    </UiGrid>
+    <UiWorkspaceTabs Label="Muhasebe" Tabs="@Tabs" @bind-Value="_tab" />
+    <div hidden="@(_tab != "balance")">
+        <UiGrid TItem="TrialBalanceRow" Schema="@TrialSchema" Title="Dahili Dönem Mizanı" Icon="calculate" Items="@TrialBalance">
+            <RowTemplate Context="t"><td>@t.Account</td><td>@t.Name</td><td class="num">@UiFormat.MoneyTry(t.Debit)</td><td class="num">@UiFormat.MoneyTry(t.Credit)</td><td class="num">@UiFormat.MoneyTry(Math.Max(0, t.Debit - t.Credit))</td><td class="num">@UiFormat.MoneyTry(Math.Max(0, t.Credit - t.Debit))</td></RowTemplate>
+        </UiGrid>
+    </div>
+    <div hidden="@(_tab != "ledger")">
+        <UiGrid TItem="LedgerEntry" Schema="GridSchemas.Ledger" Title="Dahili Muhasebe Fişleri" Icon="calculate" Items="@PeriodLedger" EmptyTitle="Kayıt yok">
+            <RowTemplate Context="l">
+                <td><b>@l.VoucherNo</b></td>
+                <td>@UiFormat.Date(l.Date)</td>
+                <td>@l.AccountCode · @l.AccountName</td>
+                <td>@DisplayNames.Of(l.FundType)</td>
+                <td class="num">@UiFormat.MoneyTry(l.DebitTry)</td>
+                <td class="num">@UiFormat.MoneyTry(l.CreditTry)</td>
+                <td><StatusBadge Text="@(l.CashflowEntryId.HasValue ? "Dahili fiş" : "Fiş bağlantısı yok")" /></td>
+            </RowTemplate>
+        </UiGrid>
+        <p class="muted small mt">Bu rapor ödeme kanıtı ile oluşturulan dahili fişleri içerir; resmî hesap planına göre mali müşavir kontrolü gerektirir.</p>
+    </div>
 }
 else if (Slug == "crm")
 {
@@ -48,24 +53,6 @@ else if (Slug == "crm")
             <td>@UiFormat.Date(c.NextFollowUp)</td>
         </RowTemplate>
     </UiGrid>
-}
-else if (Slug == "integrations")
-{
-    <UiCard Title="Bağlantılar" Icon="extension" Flush="true">
-        @foreach (var i in _integrations)
-        {
-            <div class="listrow">
-                <span class="avatar"><UiIcon Name="extension" /></span>
-                <div style="flex:1;min-width:12rem">
-                    <div style="font-weight:500">@i.Name</div>
-                    <div class="small muted">@DisplayNames.Of(i.Category) · @i.Description</div>
-                    <div class="small muted">@i.EndpointHint · Servis bağlantısı doğrulanmadı</div>
-                </div>
-                <StatusBadge Text="Entegrasyon kurulmadı" />
-            </div>
-        }
-        @if (_integrations.Count == 0) { <div class="ui-empty">Entegrasyon yok</div> }
-    </UiCard>
 }
 else
 {
@@ -109,6 +96,12 @@ else
     </RecordFormSection>
 </RecordFormDialog>
 @code {
+    private string _tab = "balance";
+    private static readonly UiWorkspaceTabs.Tab[] Tabs =
+    [
+        new("balance", "Dönem Mizanı", "calculate"),
+        new("ledger", "Muhasebe Fişleri", "receipt_long"),
+    ];
     private bool _crmOpen,_crmSaving;
     private string _crmName="",_crmOrg="",_crmStage="",_crmOwner="",_crmAmount="",_crmDate="",_crmError="";
     private void OpenCrm(){_crmName=_crmOrg=_crmOwner=_crmError="";_crmAmount="0";_crmStage=nameof(CrmStage.InitialContact);_crmDate=DateTime.UtcNow.AddDays(7).ToString("yyyy-MM-dd");_crmOpen=true;}
@@ -130,7 +123,6 @@ else
     private IEnumerable<TrialBalanceRow> TrialBalance => VerifiedLedger.GroupBy(x => new { x.AccountCode, x.AccountName }).Select(g => new TrialBalanceRow(g.Key.AccountCode, g.Key.AccountName, g.Sum(x => x.DebitTry), g.Sum(x => x.CreditTry)));
     private static UiGridSchema<TrialBalanceRow> TrialSchema { get; } = new(x => (x.Account, x.Name), [new("Hesap", x => x.Account, x => x.Account),new("Ad", x => x.Name, x => x.Name),new("Borç", x => x.Debit, x => x.Debit, true),new("Alacak", x => x.Credit, x => x.Credit, true),new("Borç bakiye", x => Math.Max(0, x.Debit-x.Credit), x => Math.Max(0, x.Debit-x.Credit), true),new("Alacak bakiye", x => Math.Max(0, x.Credit-x.Debit), x => Math.Max(0, x.Credit-x.Debit), true)]);
     private List<CrmContact> _crm = [];
-    private List<IntegrationItem> _integrations = [];
     private List<ProductivityTask> _tasks = [];
     private bool _taskOpen;
     private DateTime _taskDueDate = DateTime.Today;
@@ -146,15 +138,16 @@ else
         _error = "";
         try
         {
-            _ledger = await Service.ListLedgerAsync();
-            _crm = await Service.ListCrmAsync();
-            _integrations = await Service.ListIntegrationsAsync();
-            _tasks = await Service.ListTasksAsync();
+            switch (Slug)
+            {
+                case "accounting": _ledger = await Service.ListLedgerAsync(); break;
+                case "crm": _crm = await Service.ListCrmAsync(); break;
+                case "productivity": _tasks = await Service.ListTasksAsync(); break;
+            }
         }
         catch (Exception ex) { _error = ex.Message; }
     }
 
-    private async Task ToggleIntegrationAsync(Guid id) { try { await Service.ToggleIntegrationAsync(id); await ReloadAsync(); } catch(InvalidOperationException ex) { _error=ex.Message; } }
     private async Task ToggleTaskAsync(Guid id) { try { await Service.ToggleTaskAsync(id); await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
     private async Task AddTaskAsync()
     {

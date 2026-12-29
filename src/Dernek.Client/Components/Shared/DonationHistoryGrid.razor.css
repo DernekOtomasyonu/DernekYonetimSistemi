@@ -1,0 +1,107 @@
+.donation-history {
+    container: donation-history / inline-size;
+    min-width: 0;
+}
+
+.donation-history ::deep table.ui-grid {
+    min-width: 0;
+    table-layout: fixed;
+}
+
+.donation-history ::deep table.ui-grid :is(th, td) {
+    padding-inline: .6rem;
+}
+
+.donation-history ::deep table.ui-grid td { height: 3.1rem; }
+.donation-history ::deep table.ui-grid--compact td { height: 2.55rem; }
+.donation-history ::deep table.ui-grid .ui-grid-filter-row td { height: 2.4rem; padding-inline: .35rem; }
+.donation-history ::deep table.ui-grid .ui-grid-empty-cell { padding: 0; }
+
+.donation-history ::deep .ui-grid-sort > span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.donation-history ::deep table.ui-grid .ui-grid-index-cell { width: 2.4rem; min-width: 0; }
+.donation-history ::deep table.ui-grid th:nth-child(5) { width: 9rem; }
+.donation-history ::deep table.ui-grid th:nth-child(6) { width: 10rem; }
+.donation-history ::deep table.ui-grid th:nth-child(7) { width: 7rem; }
+.donation-history ::deep table.ui-grid th:nth-child(8) { width: 6.5rem; }
+.donation-history ::deep table.ui-grid th:nth-child(9) { width: 11rem; }
+.donation-history ::deep table.ui-grid th:nth-child(10) { width: 9rem; }
+.donation-history ::deep table.ui-grid th:nth-child(11) { width: 10rem; }
+
+.donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(3),
+.donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(6),
+.donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(10) { display: none; }
+
+.donation-history ::deep table.ui-grid .ui-chip {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+}
+
+.donation-details-button {
+    display: block;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+}
+
+.donation-details-button:hover { text-decoration: underline; }
+.donation-details-button:focus-visible { outline: 2px solid var(--grid-accent); outline-offset: 2px; }
+.donation-history ::deep .ui-grid tbody tr[data-activatable] { cursor: pointer; }
+.donation-amount { font-weight: 600; }
+.donation-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.donation-mobile-campaign,.donation-mobile-date { display: none; }
+
+.donation-detail-header {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .7rem 1rem;
+    padding: 1rem 1.15rem;
+    margin-bottom: 1rem;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius);
+    background: var(--ui-surface2);
+}
+.donation-detail-header > div { min-width: 0; overflow-wrap: anywhere; }
+.donation-detail-header > div:last-child { display: grid; justify-items: end; gap: .25rem; }
+.donation-detail-header h2 { font-size: 1.125rem; margin: .2rem 0 0; }
+.donation-detail-header small { font-size: .75rem; color: var(--ui-text2); }
+.donation-detail-header strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+
+@container donation-history (min-width: 88rem) {
+    .donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(6),
+    .donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(10) { display: table-cell; }
+    .donation-channel-restriction { display: none; }
+}
+
+@container donation-history (max-width: 74rem) {
+    .donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(9) { display: none; }
+}
+
+@container donation-history (max-width: 44rem) {
+    .donation-history ::deep table.ui-grid .ui-grid-index-cell,
+    .donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(5),
+    .donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(11) { display: none; }
+}
+
+@container donation-history (max-width: 32rem) {
+    .donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(4),
+    .donation-history ::deep table.ui-grid tr > :is(th, td):nth-child(8),
+    .donation-donor-type { display: none; }
+    .donation-mobile-campaign,.donation-mobile-date { display: block; }
+}

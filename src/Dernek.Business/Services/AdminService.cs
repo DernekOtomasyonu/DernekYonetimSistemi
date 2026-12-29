@@ -193,7 +193,7 @@ public sealed class AutomationService : IAutomationService
         {
             var critical = await db.InKindInventory.FirstOrDefaultAsync(i => i.Status == InventoryStatus.CriticalStock, ct);
             var title = critical is not null ? $"Kritik stok tedarik emri: {critical.ItemName}" : "Depo stok güvenlik eşiği kontrolü tamamlandı";
-            db.ProductivityTasks.Add(new ProductivityTask { TenantId = _tenant.TenantId.Value, Code = await CodeHelper.NextAsync(db.ProductivityTasks, "VR", 10, ct), Title = title, Workflow = "Satın Alma & Lojistik", Assignee = "Otomasyon Motoru", DueDate = DateTime.UtcNow, Priority = TaskPriority.High, Completed = false });
+            db.ProductivityTasks.Add(new ProductivityTask { TenantId = _tenant.TenantId.Value, Code = CodeHelper.New("VR"), Title = title, Workflow = "Satın Alma & Lojistik", Assignee = "Otomasyon Motoru", DueDate = DateTime.UtcNow, Priority = TaskPriority.High, Completed = false });
         }
         AuditHelper.Append(db, _tenant, _user, $"{rule.Title} manuel çalıştırıldı", "Otomasyon Motoru", "Otomasyon Motoru");
         await db.SaveChangesAsync(ct);

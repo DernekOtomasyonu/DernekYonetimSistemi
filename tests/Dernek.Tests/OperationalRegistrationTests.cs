@@ -18,7 +18,7 @@ public sealed class OperationalRegistrationTests
         var user=new CurrentUserContext();var actor=new AppUser{TenantId=id,Code="U",Role=UserRole.TenantAdmin,Email="admin@test.invalid"};user.Set("Admin",null,actor.Id);
         await using var db=new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseSqlite(connection).Options,tenant);
         var staff = new HrStaff { TenantId = id, FullName = "Görevli", Code = "P1" };
-        await db.Database.EnsureCreatedAsync();db.AddRange(staff,actor,new Branch{TenantId=id,Code="B",Name="Merkez"});await db.SaveChangesAsync();
+        await db.Database.EnsureCreatedAsync();db.AddRange(new Tenant { Id=id, Code="OPS", Slug="ops" },staff,actor,new Branch{TenantId=id,Code="B",Name="Merkez"});await db.SaveChangesAsync();
         var finance=new FinanceService(db,tenant,user);var aid=new AidService(db,tenant,user,finance);var project=new ProjectService(db,tenant,user,finance);var crm=new DigitalEnterpriseService(db,tenant,user);
         var date=DateTime.UtcNow.Date;
         await aid.AddSocialAidAsync(new(AidKind.InKindAid,"Aile","Gıda","Türkiye","İstanbul","1 koli",500,date,staff.Id,"REF-1"));
@@ -29,7 +29,10 @@ public sealed class OperationalRegistrationTests
         await aid.AddSustainableAsync(new("Altyapı",SustainableModel.WaterWellAndInfrastructure,"Türkiye","İstanbul",10,1000));
         await project.AddAsync(new("Proje",ProjectKind.Project,"Merkez","Türkiye","İstanbul","Görevli",10000,20,date,date.AddDays(7),FundingModel.Flexible,null,null));
         await crm.AddCrmAsync(new("Partner","Kurum",CrmStage.InitialContact,"Görevli",1000,date));
-        Assert.Equal(10,(await db.InKindInventory.SingleAsync()).StockQty);Assert.Equal(SustainableStatus.SeekingFunding,(await db.SustainablePrograms.SingleAsync()).Status);
+        Assert.Equal(10,(await db.InKindInventory.SingleAsync()).StockQty);
+        var program = await db.SustainablePrograms.SingleAsync();
+        Assert.Equal(SustainableStatus.SeekingFunding, (await aid.FindSustainableAsync(program.Id))!.Status);
+        Assert.Null(await aid.FindSustainableAsync(Guid.NewGuid()));
         Assert.Equal(ProjectStatus.Planned,(await db.ProjectEvents.SingleAsync()).Status);Assert.Equal("Partner",(await db.CrmContacts.SingleAsync()).ContactName);
         var stock=await db.InKindInventory.AsNoTracking().SingleAsync();
         await Assert.ThrowsAsync<InvalidOperationException>(()=>aid.DispatchStockAsync(stock.Id,11,"Test dağıtım"));

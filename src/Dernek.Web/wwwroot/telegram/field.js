@@ -21,6 +21,12 @@
         if (!response.ok) throw Object.assign(new Error('İstek onaylanmadı.'), { status: response.status });
         return response.status === 204 ? null : response.json();
     }
+    // Hissedar sicili yalnız oturum belleğinde kalır. Sunucunun inceleme kararı çevrimdışıyken de geçerlidir.
+    const requiresReview = task => task.requiresReview === true || task.shares?.some(s => s.eligible === false) === true;
+    const cacheTasks = () => sessionStorage.setItem(key + '.tasks', JSON.stringify(tasks.map(task => {
+        const { shares, ...summary } = task;
+        return { ...summary, shareCount: shares?.length ?? 0, requiresReview: requiresReview(task) };
+    })));
     const commandKey = row => key + '.command.' + row.command.commandId;
     const storeCommand = row => localStorage.setItem(commandKey(row), JSON.stringify(row));
     const removeCommand = row => localStorage.removeItem(commandKey(row));
@@ -87,28 +93,66 @@
         issues.append(mediaIssues);
         showPendingMedia(mediaIssues).catch(() => { mediaIssues.textContent = 'Cihazın medya depolamasına erişilemiyor.'; });
         const queue = pending();
-        for (const item of queue) {
+        const pendingByTask = new Map(queue.map(item => [item.taskId, item]));
+        const taskIds = new Set(tasks.map(task => task.id));
+        const addPendingStatus = (target, item) => {
             const line = document.createElement('p');
+            line.className = 'task-notice';
+            line.setAttribute('role', 'status');
             line.textContent = item.issue || 'Görev kaydı sunucu teyidi bekliyor.';
             if (item.issue) line.append(button('Bekleyen isteği kaldır', () => { removeCommand(item); draw(); }));
-            issues.append(line);
-        }
+            target.append(line);
+        };
+        for (const item of queue) if (!taskIds.has(item.taskId)) addPendingStatus(issues, item);
         const groups = new Map();
         for (const task of tasks) {
             const section = document.createElement('section'), heading = document.createElement('h3'), summary = document.createElement('p');
-            heading.textContent = task.title; summary.textContent = task.animalTag + ' · ' + states[task.state] + ' · ' + new Date(task.dueUtc).toLocaleDateString();
+            heading.textContent = task.title;
+            const count = task.shares?.length ?? task.shareCount ?? 0;
+            summary.textContent = [task.title.includes(task.animalTag) ? null : task.animalTag,
+                count ? count + ' hisse' : null, states[task.state], new Date(task.dueUtc).toLocaleDateString('tr-TR')]
+                .filter(Boolean).join(' · ');
             section.append(heading, summary);
+            const pendingItem = pendingByTask.get(task.id);
+            if (pendingItem) addPendingStatus(section, pendingItem);
             if (task.shares?.length) {
-                const roster = document.createElement('ul');
+                const roster = document.createElement('ol');
+                roster.className = 'task-roster';
+                roster.setAttribute('aria-label', 'Atanmış hisseler');
                 for (const share of task.shares) {
                     const row = document.createElement('li');
-                    row.textContent = 'Hisse ' + share.position + ' · ' + share.donor;
+                    const number = document.createElement('span');
+                    number.textContent = String(share.position);
+                    number.setAttribute('aria-label', 'Hisse ' + share.position);
+                    const donor = document.createElement('span');
+                    donor.textContent = share.donor;
+                    const code = document.createElement('code');
+                    code.textContent = share.shareCode ? share.shareCode.slice(-8).toUpperCase() : '';
+                    code.title = 'Hisse kodu';
+                    row.append(number, donor, code);
+                    if (share.eligible === false) {
+                        const alert = document.createElement('small');
+                        alert.textContent = 'Merkez incelemesi gerekiyor';
+                        row.append(alert);
+                    }
                     roster.append(row);
                 }
                 section.append(roster);
+            } else if (count > 0) {
+                const offline = document.createElement('p');
+                offline.textContent = 'Hissedarlar bağlantı kurulunca gösterilecek.';
+                section.append(offline);
             }
-            const action = actions[task.state];
-            if (action && !queue.some(x => x.taskId === task.id)) {
+            const blocked = requiresReview(task);
+            if (blocked) {
+                const notice = document.createElement('p');
+                notice.setAttribute('role', 'status');
+                notice.className = 'task-notice';
+                notice.textContent = 'Görev merkez incelemesi bekliyor. Güncel durumu almak için görevleri yenileyin.';
+                section.append(notice);
+            }
+            const action = blocked ? null : actions[task.state];
+            if (action && !pendingItem) {
                 const consent = document.createElement('input'); consent.type = 'checkbox';
                 if (task.allowsLocation && navigator.geolocation) {
                     const label = document.createElement('label');
@@ -129,22 +173,30 @@
                     } catch { message('Kayıt hazırlanamadı. Depolama ve konum iznini kontrol edin.'); control.disabled = false; }
                 }));
             }
-            const media = fileInputs.get(task.id) || document.createElement('input');
-            media.dataset.taskId = task.id;
-            media.type = 'file'; media.multiple = true; media.accept = 'image/jpeg,image/png,video/mp4,video/webm';
-            media.setAttribute('aria-label', task.title + ' · Fotoğraf veya video seç');
-            section.append(media, button('Görev medyasını yükle', async event => {
-                const control = event.currentTarget, files = Array.from(media.files);
-                if (!files.length) { message('Önce bir dosya seçin.'); return; }
-                control.disabled = true;
-                try {
-                    if (files.some(file => !file.size || file.size > 50 * 1024 * 1024)) throw new Error('Her dosya en fazla 50 MB olabilir.');
-                    await withMediaStore('readwrite', store => { for (const file of files) store.add({ owner: key, id: crypto.randomUUID(), taskId: task.id, file }); });
-                    media.value = ''; message(files.length + ' dosya bu cihazda gönderim bekliyor.'); await sync();
-                }
-                catch (e) { message(e.message || 'Yükleme tamamlanamadı.'); }
-                finally { control.disabled = false; }
-            }));
+            if (!blocked) {
+                const media = fileInputs.get(task.id) || document.createElement('input');
+                media.dataset.taskId = task.id;
+                media.type = 'file'; media.multiple = true; media.accept = 'image/jpeg,image/png,video/mp4,video/webm';
+                media.setAttribute('aria-label', task.title + ' · Fotoğraf veya video seç');
+                const upload = document.createElement('details');
+                upload.className = 'task-upload';
+                upload.open = Boolean(media.files?.length);
+                const label = document.createElement('summary');
+                label.textContent = 'Fotoğraf veya video ekle';
+                upload.append(label, media, button('Görev medyasını yükle', async event => {
+                    const control = event.currentTarget, files = Array.from(media.files);
+                    if (!files.length) { message('Önce bir dosya seçin.'); return; }
+                    control.disabled = true;
+                    try {
+                        if (files.some(file => !file.size || file.size > 50 * 1024 * 1024)) throw new Error('Her dosya en fazla 50 MB olabilir.');
+                        await withMediaStore('readwrite', store => { for (const file of files) store.add({ owner: key, id: crypto.randomUUID(), taskId: task.id, file }); });
+                        media.value = ''; message(files.length + ' dosya bu cihazda gönderim bekliyor.'); await sync();
+                    }
+                    catch (e) { message(e.message || 'Yükleme tamamlanamadı.'); }
+                    finally { control.disabled = false; }
+                }));
+                section.append(upload);
+            }
             if (!task.group) { root.append(section); continue; }
             let group = groups.get(task.group.id);
             if (!group) {
@@ -180,7 +232,7 @@
                 }
                 throw e;
             }
-            sessionStorage.setItem(key + '.tasks', JSON.stringify(tasks.map(({shares, ...task}) => task)));
+            cacheTasks();
             for (const item of pending().filter(x => !x.issue)) {
                 try { await request('/tasks/' + item.taskId + '/commands', item.command); }
                 catch (e) {
@@ -193,19 +245,22 @@
             }
             const ids = await withMediaStore('readonly', store => store.index('owner').getAllKeys(key));
             let incomplete = false;
+            const byTask = new Map(tasks.map(task => [task.id, task]));
             for (const id of ids) {
                 const media = await withMediaStore('readonly', store => store.get(id));
                 if (!media || media.owner !== key) continue;
-                if (!tasks.some(task => task.id === media.taskId)) {
+                const ownerTask = byTask.get(media.taskId);
+                if (!ownerTask) {
                     await withMediaStore('readwrite', store => store.delete(media.id));
                     continue;
                 }
+                if (requiresReview(ownerTask)) { incomplete = true; continue; }
                 try { await uploadMedia(media.taskId, media.file, media.id); }
                 catch (e) { if (e.status === 401) throw e; incomplete = true; continue; }
                 await withMediaStore('readwrite', store => store.delete(media.id));
             }
             tasks = await request('/tasks');
-            sessionStorage.setItem(key + '.tasks', JSON.stringify(tasks.map(({shares, ...task}) => task)));
+            cacheTasks();
             message(incomplete ? 'Görevler güncellendi. Bazı medya dosyaları gönderim bekliyor.' :
                 tasks.length ? 'Görevler sunucudan güncellendi.' : 'Atanmış görev yok.');
         } catch (e) {
@@ -243,7 +298,9 @@
             for (const row of JSON.parse(previous)) storeCommand(row);
             localStorage.removeItem(key + '.queue');
         }
-        tasks = JSON.parse(sessionStorage.getItem(key + '.tasks') || '[]'); draw();
+        tasks = JSON.parse(sessionStorage.getItem(key + '.tasks') || '[]')
+            .filter(task => typeof task.requiresReview === 'boolean');
+        draw();
         get('load-tasks').addEventListener('click', sync);
         get('resolve-label').addEventListener('click', () => scan(get('field-scan').value));
         if (app.isVersionAtLeast?.('6.4')) {

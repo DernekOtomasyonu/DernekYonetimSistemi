@@ -6,6 +6,7 @@ using Dernek.Client.Services;
 using Dernek.Common.Enums;
 using Dernek.Common.Logic;
 using Dernek.Domain.Entities;
+using Microsoft.AspNetCore.Components;
 using MemberRecord = Dernek.Domain.Entities.Member;
 
 namespace Dernek.Client.Components.Shared;
@@ -14,6 +15,8 @@ namespace Dernek.Client.Components.Shared;
 public sealed record UiGridColumn<T>(string Label, Func<T, object?>? SortKey, Func<T, object?>? ExportValue, bool Numeric = false, bool Action = false);
 
 public sealed record UiGridSchema<T>(Func<T, object> RowKey, IReadOnlyList<UiGridColumn<T>> Columns);
+
+public sealed record UiGridRowAction(string Label, string Icon, EventCallback Execute, bool Primary = false);
 
 /// <summary>Her tablo yalnızca gösterdiği alanları sıralama ve dışa aktarma için tanımlar.</summary>
 public static class GridSchemas
@@ -58,10 +61,19 @@ public static class GridSchemas
         Col<Donation>("Kanal", x => Label(x.Channel)), Col<Donation>("Kısıt", x => Label(x.Restriction)),
         Num<Donation>("Tutar", x => Try(x.Amount, x.Currency), x => Money(x.Amount, x.Currency)),
         Col<Donation>("Tarih", x => x.Date, x => Date(x.Date)), Col<Donation>("İşlem referansı", x => x.ReceiptNo, x => x.OfficialReceiptNumber is null ? x.ReceiptNo : $"{x.ReceiptNo} · Harici belge: {x.OfficialReceiptNumber}"), Col<Donation>("Kaydeden", x => x.RecordedByName ?? "Bilinmiyor"), Col<Donation>("Durum", x => Label(x.Status)));
-    public static UiGridSchema<Donation> MemberDonations { get; } = Entity(
-        Col<Donation>("Kampanya", x => x.Campaign), Col<Donation>("Kanal", x => Label(x.Channel)),
-        Num<Donation>("Tutar", x => Try(x.Amount, x.Currency), x => Money(x.Amount, x.Currency)),
-        Col<Donation>("Tarih", x => x.Date, x => Date(x.Date)), Col<Donation>("İşlem referansı", x => x.ReceiptNo, x => x.OfficialReceiptNumber is null ? x.ReceiptNo : $"{x.ReceiptNo} · Harici belge: {x.OfficialReceiptNumber}"), Col<Donation>("Durum", x => Label(x.Status)));
+    public static UiGridSchema<MemberDonationView> MemberDonations { get; } = new(x => x.Id,
+    [
+        Col<MemberDonationView>("Kampanya", x => x.Campaign), Col<MemberDonationView>("Kanal", x => Label(x.Channel)),
+        Num<MemberDonationView>("Tutar", x => Try(x.Amount, x.Currency), x => Money(x.Amount, x.Currency)),
+        Num<MemberDonationView>("İade", x => Try(x.Refunded, x.Currency),
+            x => $"{(x.Refunded > 0 ? Money(x.Refunded, x.Currency) : "—")}{(x.RefundPending ? " · İade bekleniyor" : "")}"),
+        Num<MemberDonationView>("Net (TL)", x => x.NetTry, x => x.NetTry is decimal amount ? Money(amount, CurrencyCode.TRY) :
+            x.Status == DonationStatus.Approved ? "İnceleme gerekli" : "—"),
+        Col<MemberDonationView>("Tarih", x => x.Date, x => Date(x.Date)),
+        Col<MemberDonationView>("İşlem referansı", x => x.ReceiptNo, x => x.OfficialReceiptNumber is null ?
+            x.ReceiptNo : $"{x.ReceiptNo} · Harici belge {x.OfficialReceiptNumber}"),
+        Col<MemberDonationView>("Durum", x => Label(x.Status))
+    ]);
     public static UiGridSchema<QurbaniRecord> Sacrifices { get; } = Entity(
         Col<QurbaniRecord>("Bağışçı", x => x.DonorName, x => $"{x.DonorName} · {x.CertificateNo}"),
         Col<QurbaniRecord>("Dönem / Tür", x => Label(x.Period), x => $"{Label(x.Period)} · {Label(x.QurbaniType)}"),

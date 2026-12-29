@@ -1,0 +1,52 @@
+@using Microsoft.JSInterop
+@inject DocumentPrintService PrintService
+@inject IJSRuntime JS
+
+<UiDialog Visible="true" Title="@DialogTitle" Icon="print" Wide="true" OnClose="OnClose" ShowDefaultFooter="false">
+    <ChildContent>
+        @if (_profile is not null)
+        {
+            <div class="ui-print-source" @ref="_source">
+                <UiPrintPage Profile="@_profile" Title="@Title" Reference="@Reference" Note="@Note">
+                    @ChildContent
+                </UiPrintPage>
+            </div>
+        }
+        @if (_error.Length > 0) { <p class="record-form-error" role="alert">@_error</p> }
+        else if (_profile is null) { <div class="ui-empty" role="status">Önizleme yükleniyor…</div> }
+    </ChildContent>
+    <Footer>
+        <UiButton Variant="Text" OnClick="OnClose">Kapat</UiButton>
+        <UiButton Variant="Primary" Icon="print" OnClick="PrintAsync" Disabled="@(_profile is null || _printing)">Yazdır</UiButton>
+    </Footer>
+</UiDialog>
+
+@code {
+    [Parameter] public PrintDocumentKind Kind { get; set; }
+    [Parameter] public string DialogTitle { get; set; } = "Yazdırma Önizlemesi";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string Reference { get; set; } = "";
+    [Parameter] public string Note { get; set; } = "";
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private ElementReference _source;
+    private PrintProfile? _profile;
+    private string _error = "";
+    private bool _printing;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _profile = await PrintService.ReadAsync(Kind); }
+        catch (Exception) { _error = "Dernek çıktı bilgileri yüklenemedi."; }
+    }
+
+    private async Task PrintAsync()
+    {
+        if (_printing || _profile is null) return;
+        _printing = true;
+        _error = "";
+        try { await JS.InvokeVoidAsync("dernekUi.printPage", _source, Title); }
+        catch (JSException) { _error = "Yazdırma önizlemesi açılamadı."; }
+        finally { _printing = false; }
+    }
+}

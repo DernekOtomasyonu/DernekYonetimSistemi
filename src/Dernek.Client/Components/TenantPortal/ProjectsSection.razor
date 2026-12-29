@@ -25,7 +25,7 @@
                     <span><UiIcon Name="date_range" /> @p.DateRange</span>
                 </div>
                 <div class="project-budget">
-                    <div class="project-budget-label"><span>Fonlanan tutar</span><strong>%@Math.Clamp(p.ProgressPct, 0, 100)</strong></div>
+                    <div class="project-budget-label">Fonlanan tutar</div>
                     <div class="project-budget-amounts"><strong>@UiFormat.MoneyTry(p.SpentTry)</strong><span>/ @UiFormat.MoneyTry(p.BudgetTry)</span></div>
                     <div class="project-budget-track" role="progressbar" aria-label="Fonlanan tutar" aria-valuenow="@Math.Clamp(p.ProgressPct, 0, 100)" aria-valuemin="0" aria-valuemax="100"><div style="width:@Math.Clamp(p.ProgressPct, 0, 100)%"></div></div>
                 </div>
@@ -38,8 +38,12 @@
                 }
             </div>
             <footer class="project-card-footer">
-                <span class="project-participants"><UiIcon Name="groups" /><span>Katılım <strong>@p.Participants / @p.Capacity</strong></span></span>
+                <span class="project-participants"><UiIcon Name="groups" /><span>Kayıtlı katılım <strong>@p.Participants / @p.Capacity</strong></span></span>
                 <div class="project-card-actions">
+                    @if (p.Status != ProjectStatus.Completed)
+                    {
+                        <UiButton Small="true" Variant="Tonal" Icon="volunteer_activism" OnClick="() => _contribute = p">Bağış</UiButton>
+                    }
                     <UiButton Variant="Text" Small="true" Icon="visibility" OnClick="() => OpenHistory(p)">Katılım ve bağış raporu</UiButton>
                 </div>
             </footer>
@@ -48,6 +52,11 @@
 </div>
 @if (_projects.Count == 0) { <UiCard><div class="ui-empty">Proje bulunamadı</div></UiCard> }
 
+
+@if (_contribute is { } project)
+{
+    <DonationRegistrationDialog @key="project.Id" Project="project" OnClose="() => _contribute = null" OnSaved="DonationSaved" />
+}
 
 <UiDialog Visible="@(_history is not null)" Title="@($"Katılım ve Bağış Raporu: {_history?.Title}")" Wide="true" Icon="event" OnClose="() => _history = null">
     @if (_history is { } item)
@@ -60,17 +69,9 @@
             <div class="ui-field"><label>Ülke / Bölge</label><strong>@(item.Country ?? "Belirtilmemiş") / @(item.Region ?? "Belirtilmemiş")</strong></div>
             <div class="ui-field"><label>Şube / Sorumlu</label><strong>@item.Branch / @item.Lead</strong></div>
             <div class="ui-field"><label>Tarih</label><strong>@item.DateRange</strong></div>
-            <div class="ui-field"><label>Katılım</label><strong>@item.Participants / @item.Capacity</strong></div>
+            <div class="ui-field"><label>Kayıtlı katılım / kapasite</label><strong>@item.Participants / @item.Capacity</strong></div>
             <div class="ui-field"><label>Hedef bütçe</label><strong>@UiFormat.MoneyTry(item.BudgetTry)</strong></div>
         </RecordFormSection>
-        <UiGrid TItem="AttendanceRow" Schema="@AttendanceSchema" Title="Katılan üyeler" Icon="groups" Items="@_attendees" EmptyTitle="İsimli katılım kaydı yok">
-            <RowTemplate Context="row">
-                <td>@row.Name</td><td>@UiFormat.Date(row.JoinedUtc)</td>
-                <td>@row.Confirmed</td>
-                <td>@row.Pending</td>
-            </RowTemplate>
-        </UiGrid>
-        @if (item.Participants > _attendees.Count) { <p class="muted small">Önceki kayıtlardan @(item.Participants - _attendees.Count) katılımın kişi bilgisi bulunmuyor.</p> }
         <div class="kpi-grid">
             <KpiCard Title="Onaylanan tahsilat (TL)" Icon="payments" Value="@UiFormat.MoneyTry(confirmed.Sum(d => d.ConfirmedAmountTry ?? (d.Currency == CurrencyCode.TRY ? d.Amount : 0)))" Subtitle="@($"{confirmed.Count} onaylı işlem")" />
             <KpiCard Title="Mutabakat bekleyen" Icon="pending_actions" Value="@pending.Count.ToString()" Subtitle="@CurrencyTotals(pending)" />
@@ -78,12 +79,26 @@
         </div>
         @if (confirmed.Any(d => d.Currency != CurrencyCode.TRY && !d.ConfirmedAmountTry.HasValue))
         { <p class="muted small">Teyitli TL karşılığı bulunmayan döviz işlemleri TL toplamına dahil edilmedi.</p> }
-        <UiGrid TItem="ProjectDonorSummary" Schema="@DonorSchema" Title="Bağışçı Bazında Toplamlar" Icon="groups" Items="@Summarize(donations)" EmptyTitle="Bağışçı kaydı yok">
-            <RowTemplate Context="donor">
-                <td>@donor.Name</td><td>@donor.Type</td><td>@donor.Count</td><td>@donor.Confirmed</td><td>@donor.Pending</td>
-            </RowTemplate>
-        </UiGrid>
-        <DonationHistoryGrid Title="Bağış Hareketleri" Items="@donations" />
+        <UiWorkspaceTabs Label="Katılım ve bağış raporu" Tabs="@ReportTabs" @bind-Value="_reportTab" />
+        <div hidden="@(_reportTab != "attendance")">
+            <UiGrid TItem="AttendanceRow" Schema="@AttendanceSchema" Title="Katılan üyeler" Icon="groups" Items="@_attendees" EmptyTitle="Katılım kaydı yok" EmptyText="Etkinliğe kaydolan üyeler burada görünür.">
+                <RowTemplate Context="row">
+                    <td>@row.Name</td><td>@UiFormat.Date(row.JoinedUtc)</td>
+                    <td>@row.Confirmed</td>
+                    <td>@row.Pending</td>
+                </RowTemplate>
+            </UiGrid>
+        </div>
+        <div hidden="@(_reportTab != "donors")">
+            <UiGrid TItem="ProjectDonorSummary" Schema="@DonorSchema" Title="Bağışçı Bazında Toplamlar" Icon="groups" Items="@Summarize(donations)" EmptyTitle="Bağışçı kaydı yok">
+                <RowTemplate Context="donor">
+                    <td>@donor.Name</td><td>@donor.Type</td><td>@donor.Count</td><td>@donor.Confirmed</td><td>@donor.Pending</td>
+                </RowTemplate>
+            </UiGrid>
+        </div>
+        <div hidden="@(_reportTab != "transactions")">
+            <DonationHistoryGrid Title="Bağış Hareketleri" Items="@donations" />
+        </div>
     }
 </UiDialog>
 
@@ -107,6 +122,13 @@
 </RecordFormDialog>
 
 @code {
+    private string _reportTab = "attendance";
+    private static readonly UiWorkspaceTabs.Tab[] ReportTabs =
+    [
+        new("attendance", "Katılım", "groups"),
+        new("donors", "Bağışçı Toplamları", "people"),
+        new("transactions", "Bağış Hareketleri", "receipt_long"),
+    ];
     private bool _newOpen, _newSaving;
     private string _newError="";
     private string _title="",_kind="",_branch="",_country="",_region="",_lead="",_budget="",_capacity="",_start="",_end="",_funding="",_package="",_packageAmount="";
@@ -124,7 +146,12 @@
     }
 
     private List<ProjectEvent> _projects = [];
-    private ProjectEvent? _history;
+    private ProjectEvent? _history, _contribute;
+    private void DonationSaved()
+    {
+        _contribute = null;
+        _message = "Proje bağışı kaydedildi. Ödeme teyidi bekleniyor.";
+    }
     private List<Donation> _donations = [];
     private sealed record AttendanceRow(Guid MemberId, string Name, DateTime JoinedUtc, string Confirmed, string Pending);
     private List<AttendanceRow> _attendees = [];
@@ -141,6 +168,7 @@
                 CurrencyTotals(byMember[a.MemberId].Where(d => d.Status == DonationStatus.Approved)),
                 CurrencyTotals(byMember[a.MemberId].Where(d => d.Status == DonationStatus.PendingReconciliation)))).ToList();
             _history = report.Project; _donations = report.Donations;
+            _reportTab = "attendance";
         } catch (Exception) { _error = "Rapor yüklenemedi. Yetkinizi kontrol edip yeniden deneyin."; }
     }
     private sealed record ProjectDonorSummary(Guid Key, string Name, string Type, int Count, string Confirmed, string Pending);

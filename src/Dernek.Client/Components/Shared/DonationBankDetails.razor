@@ -1,13 +1,50 @@
-@if (Info?.Banks.Any(b => b.Currency.ToString() == Currency) == true)
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
+
+@if (Info?.Banks.Any(bank => bank.Currency.ToString() == Currency) == true)
 {
-    @foreach (var b in Info.Banks.Where(b => b.Currency.ToString() == Currency))
-    {
-        <div class="donation-bank"><UiIcon Name="account_balance" /><div><strong>@b.Bank · @b.Currency</strong><small>Alıcı · @Info.Name</small>
-        <code>@string.Join(" ", b.Iban.Chunk(4).Select(c => new string(c)))</code></div></div>
-    }
+    <div class="bank-transfer-list">
+        @foreach (var bank in Info.Banks.Where(bank => bank.Currency.ToString() == Currency))
+        {
+            <div class="bank-transfer-account" @key="bank.Id">
+                <div class="bank-transfer-heading"><strong>@bank.Bank</strong><span>@bank.Currency</span></div>
+                <dl>
+                    <div><dt>Hesap sahibi</dt><dd>@Info.Name</dd></div>
+                    <div><dt>IBAN</dt><dd><code>@string.Join(" ", bank.Iban.Chunk(4).Select(chunk => new string(chunk)))</code></dd></div>
+                </dl>
+                <div class="bank-transfer-actions">
+                    <UiButton Variant="Outlined" Small="true" Icon="content_copy" Disabled="@(!RendererInfo.IsInteractive)"
+                              AriaLabel="@($"{bank.Bank} IBAN numarasını kopyala")" OnClick="() => CopyAsync(bank)">IBAN’ı Kopyala</UiButton>
+                    @if (_selectedBank == bank.Id) { <small role="status">@_copyStatus</small> }
+                </div>
+            </div>
+        }
+    </div>
 }
-else { <p class="muted small">Dernek @Currency için henüz bir bağış hesabı yayımlamadı.</p> }
+else
+{
+    <div class="bank-transfer-empty">
+        <UiIcon Name="account_balance" />
+        <strong>Bu para biriminde bağış hesabı yok</strong>
+        <p>Dernek @Currency için henüz bir bağış hesabı yayımlamadı.</p>
+    </div>
+}
+
 @code {
     [Parameter] public DonationFormInfo? Info { get; set; }
     [Parameter] public string Currency { get; set; } = "TRY";
+
+    private Guid? _selectedBank;
+    private string _copyStatus = "";
+
+    private async Task CopyAsync(ReceivingBank bank)
+    {
+        _selectedBank = bank.Id;
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", bank.Iban);
+            _copyStatus = "IBAN kopyalandı.";
+        }
+        catch (JSException) { _copyStatus = "IBAN’ı seçerek kopyalayın."; }
+    }
 }

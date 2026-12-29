@@ -52,7 +52,7 @@ public sealed class QurbaniManagementTests
             Shares = 2, AmountTry = 10000, SlaughterDate = DateTime.UtcNow, QurbaniType = QurbaniType.Obligatory,
             Period = QurbaniPeriod.EidAlAdha, SlaughterStatus = SlaughterStatus.SlaughterCompleted
         };
-        db.AddRange(actor, q1, q2);
+        db.AddRange(new Tenant { Id = tenantId, Code = "T-Q", Slug = "kurban" }, actor, q1, q2);
         await db.SaveChangesAsync();
 
         var aid = new AidService(db, tenant, user, new FinanceService(db, tenant, user));
@@ -88,18 +88,27 @@ public sealed class QurbaniManagementTests
     }
 
     [Fact]
-    public async Task QurbaniSection_ChoosesSpeciesForPendingShareAndExpandsSavedGroup()
+    public async Task QurbaniSection_ChoosesSpeciesAndUpdatesSavedGroup()
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         var tenant = new Tenant { Code = "T-Q", Name = "Kurban Test Derneği", Slug = "kurban-test" };
         var actor = new AppUser { TenantId = tenant.Id, Role = UserRole.TenantAdmin, Code = "ADMIN", Email = "admin@test.invalid" };
+        var donor = new Donor { TenantId = tenant.Id, Code = "DONOR-TEST", Name = "Sicil test bağışçısı" };
         var qPending = new QurbaniRecord
         {
             TenantId = tenant.Id, Code = "Q-P1", CertificateNo = "KRB-2026-201",
             DonorName = "Marmara Lojistik Vakfı", Country = "Türkiye", Region = "İstanbul",
             Shares = 5, AmountTry = 45000, SlaughterDate = DateTime.UtcNow,
             Period = QurbaniPeriod.EidAlAdha, QurbaniType = QurbaniType.Obligatory
+        };
+
+        var replacement = new QurbaniRecord
+        {
+            TenantId = tenant.Id, Code = "Q-P2", CertificateNo = "KRB-2026-202",
+            DonorName = "İkinci Bağışçı", Country = qPending.Country, Region = qPending.Region,
+            Shares = 2, AmountTry = 18000, SlaughterDate = qPending.SlaughterDate,
+            Period = qPending.Period, QurbaniType = qPending.QurbaniType
         };
 
         var services = new ServiceCollection();
@@ -116,7 +125,7 @@ public sealed class QurbaniManagementTests
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
         await db.Database.EnsureCreatedAsync();
-        db.AddRange(tenant, actor, qPending);
+        db.AddRange(tenant, actor, donor, qPending, replacement);
         await db.SaveChangesAsync();
 
         await using var renderer = new UiTestRenderer(scope.ServiceProvider);
@@ -127,13 +136,26 @@ public sealed class QurbaniManagementTests
             Assert.True(renderer.ContainsText(recordsRoot, "Marmara Lojistik Vakfı"), $"Rendered text did not contain donor. Actual: {rendered}");
             Assert.True(renderer.ContainsText(recordsRoot, "Grup bekliyor"));
             Assert.False(renderer.ContainsText(recordsRoot, "Medyayı Gönder"));
+            await renderer.ClickButtonAsync(recordsRoot, qPending.DonorName);
+            Assert.True(renderer.ContainsText(recordsRoot, $"Kurban Bağışı · Bağışçı: {qPending.DonorName}"));
+            await renderer.ClickButtonAsync(recordsRoot, "Kapat");
+            await renderer.ClickButtonAsync(recordsRoot, "Kurban Bağışı Ekle");
+            Assert.True(renderer.ContainsText(recordsRoot, "Yeni Kurban Bağışı"));
+            Assert.True(renderer.ContainsText(recordsRoot, "Hayvanın kesim yeri"));
+            Assert.True(renderer.ContainsText(recordsRoot, "Bağışı Kaydet"));
+            await renderer.ClickButtonAsync(recordsRoot, "Bağışçı Seç");
+            Assert.True(renderer.ContainsText(recordsRoot, donor.Name));
+            await renderer.ClickButtonAsync(recordsRoot, donor.Name);
+            await renderer.ClickButtonAsync(recordsRoot, "Bağışçıyı Seç");
+            Assert.True(renderer.ContainsText(recordsRoot, donor.Name));
+            await renderer.ClickButtonAsync(recordsRoot, "Vazgeç");
 
             var groupsRoot = await renderer.RenderAsync<QurbaniSection>(new Dictionary<string, object?> { ["Section"] = "groups" });
-            Assert.True(renderer.ContainsText(groupsRoot, "Bekleyen Hisseler"));
+            Assert.True(renderer.ContainsText(groupsRoot, "Dışa Aktar"));
+            await renderer.ClickButtonAsync(groupsRoot, "Bekleyen hisseler");
             Assert.True(renderer.ContainsText(groupsRoot, "Marmara Lojistik Vakfı"));
-            Assert.True(renderer.HasButtonWithAriaPressed(groupsRoot, "Ağaç", "true"));
 
-            await renderer.ClickButtonAsync(groupsRoot, "Grup Oluştur");
+            await renderer.ClickButtonAsync(groupsRoot, $"{qPending.DonorName} için grup oluştur", "aria-label");
             Assert.True(renderer.ContainsText(groupsRoot, "Yeni Hisse Grubu"));
             Assert.True(renderer.ContainsText(groupsRoot, "Tür seçin"));
             Assert.False(renderer.RadioIsChecked(groupsRoot, CampaignSpeciesKind.LargeLivestock));
@@ -148,18 +170,35 @@ public sealed class QurbaniManagementTests
             await renderer.ClickButtonAsync(groupsRoot, "Marmara Lojistik Vakfı hissesini azalt", "aria-label");
             await renderer.ChooseSpeciesAsync(groupsRoot, CampaignSpeciesKind.SmallLivestock);
             Assert.True(renderer.RadioIsChecked(groupsRoot, CampaignSpeciesKind.SmallLivestock));
-            Assert.True(renderer.ContainsText(groupsRoot, "1 / 1 hisse · Tamamlandı"));
+            Assert.True(renderer.ContainsText(groupsRoot, "1 / 1 hisse · Grup dolu"));
             await renderer.ClickButtonAsync(groupsRoot, "Grubu Kaydet");
 
-            var savedGroup = await db.Set<QurbaniShareGroup>().Include(g => g.Members).SingleAsync();
+            var savedGroup = await db.Set<QurbaniShareGroup>().AsNoTracking().Include(g => g.Members).SingleAsync();
             Assert.Equal(CampaignSpeciesKind.SmallLivestock, savedGroup.Species);
             Assert.Single(savedGroup.Members);
-            Assert.False(renderer.HasTreeChild(groupsRoot));
+            await renderer.ClickButtonAsync(groupsRoot, "Gruplar");
+            await renderer.ClickButtonAsync(groupsRoot, "Dışa Aktar");
+            Assert.True(renderer.ContainsText(groupsRoot, "Excel"));
+            Assert.True(renderer.ContainsText(groupsRoot, "PDF"));
+            Assert.True(renderer.ContainsText(groupsRoot, "CSV"));
+            await renderer.ClickButtonAsync(groupsRoot, "Vazgeç");
+            await renderer.ClickButtonAsync(groupsRoot, "Ayrıntı paneli");
+            Assert.True(renderer.ContainsText(groupsRoot, savedGroup.Name));
+            Assert.True(renderer.ContainsText(groupsRoot, "Hissedarlar"));
 
-            await renderer.ClickButtonAsync(groupsRoot, $"{savedGroup.Name} hissedarlarını göster", "aria-label");
-            Assert.True(renderer.HasTreeChild(groupsRoot));
-            await renderer.ClickButtonAsync(groupsRoot, $"{savedGroup.Name} hissedarlarını gizle", "aria-label");
-            Assert.False(renderer.HasTreeChild(groupsRoot));
+            await renderer.ClickButtonAsync(groupsRoot, qPending.DonorName);
+            Assert.True(renderer.ContainsText(groupsRoot, "Grubu Düzenle"));
+            Assert.True(renderer.ContainsText(groupsRoot, "1 / 1 hisse · Grup dolu"));
+            await renderer.ClickButtonAsync(groupsRoot, $"{qPending.DonorName} gruptan çıkar", "aria-label");
+            Assert.True(renderer.ContainsText(groupsRoot, "0 / 1 hisse · 1 boş"));
+            await renderer.ClickButtonAsync(groupsRoot, $"{replacement.DonorName} için 1 hisse ekle", "aria-label");
+            Assert.True(renderer.ContainsText(groupsRoot, "1 / 1 hisse · Grup dolu"));
+            await renderer.ClickButtonAsync(groupsRoot, "Grubu Kaydet");
+
+            var updated = await db.Set<QurbaniShareGroup>().AsNoTracking().Include(g => g.Members).SingleAsync();
+            Assert.Equal(savedGroup.Id, updated.Id);
+            Assert.Equal(replacement.Id, Assert.Single(updated.Members).QurbaniRecordId);
+            Assert.False(await db.Set<QurbaniShareGroupMember>().AnyAsync(m => m.QurbaniRecordId == qPending.Id));
         });
     }
 
@@ -229,12 +268,6 @@ public sealed class QurbaniManagementTests
                         yield return (tree[i], tree.Skip(i + 1).Take(tree[i].ElementSubtreeLength - 1).ToArray());
         }
 
-        public bool HasButtonWithAriaPressed(int root, string text, string expected) =>
-            Elements(root).Any(e => e.Element.ElementName == "button" &&
-                e.Body.Any(f => MatchesText(f, text)) &&
-                e.Body.TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute)
-                    .Any(f => f.AttributeName == "aria-pressed" && Equals(f.AttributeValue, expected)));
-
         public Task ClickButtonAsync(int root, string text, string? attribute = null)
         {
             var button = Elements(root).Single(e => e.Element.ElementName == "button" &&
@@ -252,9 +285,6 @@ public sealed class QurbaniManagementTests
             var change = SpeciesRadio(root, species).Single(f => f.AttributeName == "onchange");
             return DispatchEventAsync(change.AttributeEventHandlerId, null, new ChangeEventArgs { Value = species.ToString() });
         }
-
-        public bool HasTreeChild(int root) => Elements(root).Any(e => e.Element.ElementName == "tr" &&
-            Attributes(e.Body).Any(f => f.AttributeName == "class" && Equals(f.AttributeValue, "qg-tree-child")));
 
         private IEnumerable<RenderTreeFrame> SpeciesRadio(int root, CampaignSpeciesKind species) => Attributes(
             Elements(root).Single(e => e.Element.ElementName == "input" &&

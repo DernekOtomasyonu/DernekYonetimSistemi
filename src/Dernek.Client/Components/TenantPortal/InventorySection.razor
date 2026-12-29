@@ -4,20 +4,23 @@
 <PageHeader Eyebrow="Kurban, Bağış & Yardım" Title="Ayni Yardımlar" Subtitle="Depo, lot/SKT takibi, gıda kolisi ve lojistik stok sevkiyatı." ><Actions><UiButton Variant="Primary" Icon="add" OnClick="OpenNew">Yeni Stok Girişi</UiButton></Actions></PageHeader>
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
-<UiGrid TItem="InKindInventory" Schema="GridSchemas.Inventory" Title="Depo Stoku" Icon="inventory_2" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Malzeme veya depo ara..." EmptyTitle="Stok yok">
-    <RowTemplate Context="i">
-        <td><b>@i.ItemName</b><br /><span class="muted small">@i.Unit</span></td>
-        <td>@i.Warehouse</td>
-        <td>@DisplayNames.Of(i.Category)</td>
-        <td class="num">@i.StockQty.ToString("N0")</td>
-        <td class="num">@i.ReservedQty</td>
-        <td><span class="muted">@i.LotCode</span><br /><span class="small muted">@UiFormat.Date(i.ExpiryDate)</span></td>
-        <td><StatusBadge Text="@DisplayNames.Of(i.Status)" /></td>
-        <td style="text-align:right"><UiButton Variant="Tonal" Small="true" Icon="local_shipping" Disabled="@(i.StockQty <= i.ReservedQty || _dispatchSaving)" OnClick="() => SelectItem(i)">Sevk Et</UiButton></td>
-    </RowTemplate>
-</UiGrid>
+<UiWorkspaceTabs Label="Depo yönetimi" Tabs="@Tabs" @bind-Value="_tab" />
+<div hidden="@(_tab != "stock")">
+    <UiGrid TItem="InKindInventory" Schema="GridSchemas.Inventory" Title="Depo Stoku" Icon="inventory_2" Items="@Filtered" ShowSearch="true" @bind-SearchText="_query" SearchPlaceholder="Malzeme veya depo ara..." EmptyTitle="Stok yok">
+        <RowTemplate Context="i">
+            <td><b>@i.ItemName</b><br /><span class="muted small">@i.Unit</span></td>
+            <td>@i.Warehouse</td>
+            <td>@DisplayNames.Of(i.Category)</td>
+            <td class="num">@i.StockQty.ToString("N0")</td>
+            <td class="num">@i.ReservedQty</td>
+            <td><span class="muted">@i.LotCode</span><br /><span class="small muted">@UiFormat.Date(i.ExpiryDate)</span></td>
+            <td><StatusBadge Text="@DisplayNames.Of(i.Status)" /></td>
+            <td style="text-align:right"><UiButton Variant="Tonal" Small="true" Icon="local_shipping" Disabled="@(i.StockQty <= i.ReservedQty || _dispatchSaving)" OnClick="() => SelectItem(i)">Sevk Et</UiButton></td>
+        </RowTemplate>
+    </UiGrid>
+</div>
 
-<div class="mt">
+<div hidden="@(_tab != "movements")">
     <UiGrid TItem="InventoryMovement" Schema="GridSchemas.InventoryMovements" Title="Depo Stok Hareketleri" Icon="swap_horiz" Items="@FilteredMovements" ShowSearch="true" @bind-SearchText="_movementQuery" SearchPlaceholder="Malzeme, depo, lot veya hedef ara..." EmptyTitle="Henüz stok hareketi yok">
         <RowTemplate Context="m">
             <td>@m.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
@@ -57,6 +60,12 @@
 </RecordFormDialog>
 
 @code {
+    private string _tab = "stock";
+    private static readonly UiWorkspaceTabs.Tab[] Tabs =
+    [
+        new("stock", "Depo Stoku", "inventory_2"),
+        new("movements", "Stok Hareketleri", "swap_horiz"),
+    ];
     private bool _newOpen, _newSaving;
     private string _newError="";
     private string _itemName="",_warehouse="",_category="",_stock="",_unit="",_lot="",_expiry="";

@@ -3,12 +3,17 @@
 @inject TenantContextInitializer TenantInit
 <PageHeader Title="Yetki Profilleri ve Denetim" Subtitle="Yönetici hesapları için işlem kapsamları ve kullanıcı bazında denetim geçmişi."><Actions><UiButton Variant="Primary" Icon="person_add" OnClick="OpenNew">Yeni Yetkili</UiButton></Actions></PageHeader>
 <UiAlert Text="@_error" IsError="true" /><UiAlert Text="@_message" />
-<UiGrid TItem="AccessManagementService.AccessRow" Schema="@ProfileSchema" Items="@_rows" Title="Yönetici Yetkileri" Icon="admin_panel_settings">
-    <RowTemplate Context="r"><td>@r.Name</td><td>@(r.Customized?"Özel profil":"Mevcut yönetici")</td><td>@ScopeSummary(r)</td><td><UiButton Small="true" Variant="Text" OnClick="()=>Open(r)">Yetkileri Düzenle</UiButton></td></RowTemplate>
-</UiGrid>
-<UiGrid TItem="AuditLogEntry" Schema="@AuditSchema" Items="@_logs" Title="Denetim Geçmişi (Son 2.000)" Icon="history" ShowSearch="true" @bind-SearchText="_search">
-    <RowTemplate Context="l"><td>@l.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td><td>@l.Actor</td><td>@l.ModuleLabel</td><td>@l.Action</td></RowTemplate>
-</UiGrid>
+<UiWorkspaceTabs Label="Erişim yönetimi" Tabs="@Tabs" @bind-Value="_tab" />
+<div hidden="@(_tab != "profiles")">
+    <UiGrid TItem="AccessManagementService.AccessRow" Schema="@ProfileSchema" Items="@_rows" Title="Yönetici Yetkileri" Icon="admin_panel_settings">
+        <RowTemplate Context="r"><td>@r.Name</td><td>@(r.Customized?"Özel profil":"Mevcut yönetici")</td><td>@ScopeSummary(r)</td><td><UiButton Small="true" Variant="Text" OnClick="()=>Open(r)">Yetkileri Düzenle</UiButton></td></RowTemplate>
+    </UiGrid>
+</div>
+<div hidden="@(_tab != "audit")">
+    <UiGrid TItem="AuditLogEntry" Schema="@AuditSchema" Items="@_logs" Title="Denetim Geçmişi (Son 2.000)" Icon="history" ShowSearch="true" @bind-SearchText="_search">
+        <RowTemplate Context="l"><td>@l.CreatedAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td><td>@l.Actor</td><td>@l.ModuleLabel</td><td>@l.Action</td></RowTemplate>
+    </UiGrid>
+</div>
 <RecordFormDialog Visible="@(_selected!=null||_new)" Title="@(_new?"Yeni Yönetici Hesabı":"Yetki Profili")" Icon="admin_panel_settings" SaveLabel="Yetkileri Kaydet" Error="@_error" OnClose="Close" OnSave="SaveAsync">
     <RecordFormSection Title="@(_selected?.Name??"")" Icon="badge" Description="İşlem kapsamları servislerde kontrol edilir. Belge gerektiren işlemler için ayrıca arşiv yetkisi gereklidir.">
         @if(_new){<UiTextField Label="Ad soyad" @bind-Value="_name" Required="true"/><UiTextField Label="E-posta" Type="email" @bind-Value="_email" Required="true"/><UiTextField Label="Başlangıç parolası" Type="password" @bind-Value="_password" Required="true"/>}
@@ -18,6 +23,12 @@
     </RecordFormSection>
 </RecordFormDialog>
 @code{
+    private string _tab = "profiles";
+    private static readonly UiWorkspaceTabs.Tab[] Tabs =
+    [
+        new("profiles", "Yönetici Yetkileri", "admin_panel_settings"),
+        new("audit", "Denetim Geçmişi", "history"),
+    ];
     private string _region = "";
     private List<OperationRegion> _regions = [];
     private IEnumerable<UiSelect.SelectItem> RegionOptions => new[] { new UiSelect.SelectItem("", "Bölge yönetim yetkisi yok") }

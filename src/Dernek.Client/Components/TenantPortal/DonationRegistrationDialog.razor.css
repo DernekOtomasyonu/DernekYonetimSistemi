@@ -1,0 +1,70 @@
+.member-donation { container-type: inline-size; }
+
+.member-donation-layout {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: clamp(.8rem, 2vw, 1.4rem);
+}
+
+.member-donation-entry,
+.member-donation-payment {
+    display: grid;
+    gap: .85rem;
+    min-width: 0;
+    padding: clamp(.9rem, 2vw, 1.25rem);
+    border: 1px solid var(--ui-divider);
+    border-radius: var(--ui-card-radius);
+}
+
+.member-donation-entry { background: var(--ui-surface); }
+.member-donation-payment { background: var(--ui-surface2); }
+.member-donation-layout h2 { margin: 0; font-size: 1.05rem; font-weight: 650; letter-spacing: -.02em; }
+
+.member-donation-target,
+.member-donation-donor,
+.member-donation-payment-heading {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    min-width: 0;
+}
+
+.member-donation-target {
+    padding: .65rem .7rem;
+    border-radius: var(--ui-control-radius);
+    background: var(--ui-surface2);
+}
+.member-donation-target > div { display: grid; gap: .15rem; overflow-wrap: anywhere; }
+.member-donation-target small,
+.member-donation-donor span { font-size: .75rem; color: var(--ui-text2); }
+.member-donation-target strong { font-size: .9rem; font-weight: 650; }
+.member-donation-target ::deep .material-symbols-outlined,
+.member-donation-payment-heading ::deep .material-symbols-outlined { color: var(--ui-primary); }
+
+.member-donation-amount {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: .55rem;
+}
+.member-donation-amount ::deep .ui-field,
+.member-donation-entry ::deep .ui-field,
+.member-donation-entry ::deep .amount-presets { margin: 0; }
+.member-donation-currency {
+    margin-bottom: .55rem;
+    padding: .3rem .5rem;
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface2);
+    color: var(--ui-text2);
+    font-size: .8rem;
+}
+
+.member-donation-donor { padding-top: .65rem; border-top: 1px solid var(--ui-divider); flex-wrap: wrap; }
+.member-donation-donor strong { font-size: .82rem; overflow-wrap: anywhere; }
+.member-donation-donor ::deep .material-symbols-outlined { font-size: 1rem; color: var(--ui-text2); }
+.member-donation-note { margin: 0; color: var(--ui-text2); font-size: .8rem; }
+
+@container (max-width: 38rem) {
+    .member-donation-layout { grid-template-columns: 1fr; }
+}

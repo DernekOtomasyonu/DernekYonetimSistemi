@@ -1,49 +1,55 @@
 @inject DonationFormService Forms
 @inject NavigationManager Navigation
-<UiSettingsGroup Title="Bağış formu ve banka hesapları" Footer="Yayıma açtığınız hesaplar üye portalında ve paylaşılabilir bağış formunda görünür.">
-<div class="record-form-section">
-    <UiAlert Text="@_error" IsError="true" />
-    @if (_info != null)
-    {
-        @foreach (var b in _info.Banks)
+
+<UiAlert Text="@_error" IsError="true" />
+<UiSettingsGroup Title="Form Bağlantısı ve Önizleme">
+    <div class="settings-form-content">
+        @if (_info is { } form)
         {
-            <div class="listrow"><span class="grow"><strong>@b.Bank · @b.Currency</strong><br /><small>@b.Iban</small></span>
-                <UiSwitch Value="b.Published" Label="Yayımla" Disabled="_busy" ValueChanged="v => Publish(b.Id, v)" /></div>
+            @if (form.Banks.Any(bank => bank.Published))
+            {
+                var link = FormLink(form.Slug);
+                <div class="ui-field"><label for="donation-link">Derneğe özel bağış bağlantısı</label><input id="donation-link" readonly value="@link" /></div>
+                <div class="ui-field"><label for="donation-embed">Sitenize eklemek için HTML kodu</label><input id="donation-embed" readonly value="@Embed(link)" /></div>
+                <a class="ui-btn ui-btn--outlined" href="@link" target="_blank" rel="noopener"><UiIcon Name="visibility" /> Formu Önizle</a>
+            }
+            else
+            {
+                <p>Paylaşılabilir formu açmak için bir banka hesabını bağışa açın.</p>
+            }
         }
-        @if (_info.Banks.Length == 0) { <p>Bağış kabul etmek için geçerli IBAN içeren bir banka hesabı ekleyin.</p> }
-        <UiButton Variant="Outlined" Icon="account_balance" Href="@AppRoutes.AssociationModulePath("dues-cashflow")">Finans hesapları</UiButton>
-        @if (_info.Banks.Any(b => b.Published))
-        {
-            <div class="ui-field"><label for="donation-link">Paylaşılabilir form bağlantısı</label><input id="donation-link" readonly value="@Link" /></div>
-            <div class="ui-field"><label for="donation-embed">Sitenize eklemek için HTML kodu</label><input id="donation-embed" readonly value="@Embed" /></div>
-            <a href="@Link" target="_blank" rel="noopener">Formu önizle</a>
-        }
-        @if (_recent.Count > 0)
-        {
-            <h3>Son havale referansları</h3>
-            @foreach (var r in _recent) { <div class="listrow"><span class="grow">@r.Code · @UiFormat.Date(r.CreatedAtUtc)</span><strong>@UiFormat.Money(r.Amount,r.Currency)</strong></div> }
-        }
-    }
-</div>
+        else if (_error.Length == 0) { <p role="status">Bağış formu yükleniyor…</p> }
+    </div>
+    <UiSettingsRow Title="Bağış Banka Hesapları" Icon="account_balance" Href="@AppRoutes.AssociationSettingPath("bank-accounts")" />
 </UiSettingsGroup>
+
+@if (_recent.Count > 0)
+{
+    <UiSettingsGroup Title="Son Havale Referansları">
+        @foreach (var reference in _recent)
+        {
+            <UiSettingsRow Title="@reference.Code" Description="@UiFormat.Date(reference.CreatedAtUtc)" Icon="receipt_long">
+                <Trailing>@UiFormat.Money(reference.Amount, reference.Currency)</Trailing>
+            </UiSettingsRow>
+        }
+    </UiSettingsGroup>
+}
+
 @code {
     private DonationFormInfo? _info;
     private List<TransferReference> _recent = [];
     private string _error = "";
-    private bool _busy;
-    private string Link => Navigation.ToAbsoluteUri("donate/" + Uri.EscapeDataString(_info!.Slug)).AbsoluteUri;
-    private string Embed => $"<iframe src=\"{System.Net.WebUtility.HtmlEncode(Link)}\" title=\"Bağış formu\" loading=\"lazy\" style=\"width:100%;height:680px;border:0\"></iframe>";
+    private string FormLink(string slug) => Navigation.ToAbsoluteUri(AppRoutes.PublicDonationPath(slug).TrimStart('/')).AbsoluteUri;
+    private static string Embed(string link) => $"<iframe src=\"{System.Net.WebUtility.HtmlEncode(link)}\" title=\"Bağış formu\" loading=\"lazy\" style=\"width:100%;height:680px;border:0\"></iframe>";
+
     protected override async Task OnInitializedAsync()
     {
-        try { _info = await Forms.ReadAsync(manage:true); _recent = await Forms.RecentAsync(); }
-        catch { _error = "Bağış formu ayarları yüklenemedi."; }
-    }
-    private async Task Publish(Guid id,bool publish)
-    {
-        if (_busy) return;
-        _busy = true; _error = "";
-        try { await Forms.PublishAsync(id,publish); _info = await Forms.ReadAsync(manage:true); }
-        catch { _error = "Hesabın yayın durumu güncellenemedi."; }
-        finally { _busy = false; }
+        try
+        {
+            _info = await Forms.ReadAsync(manage: true);
+            _recent = await Forms.RecentAsync();
+            if (_info is null) _error = "Bağış formu ayarları bu dernek için kullanılamıyor.";
+        }
+        catch (Exception) { _error = "Bağış formu ayarları yüklenemedi."; }
     }
 }

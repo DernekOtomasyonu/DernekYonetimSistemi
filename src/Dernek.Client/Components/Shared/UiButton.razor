@@ -1,16 +1,20 @@
 @* Tek buton bileşeni: tum portallarda ayni. Variant: Primary|Outlined|Text|Tonal|Danger *@
 @if (!string.IsNullOrEmpty(Href))
 {
-    <a href="@Href" class="ui-btn @VariantClass @Class" @onclick="OnClick" style="@Style">@if (!string.IsNullOrEmpty(Icon)) { <UiIcon Name="@Icon" /> } @ChildContent</a>
+    <a href="@(Disabled ? null : Href)" class="ui-btn @VariantClass @Class" role="@(Disabled ? "link" : null)"
+       aria-disabled="@(Disabled ? "true" : null)" aria-label="@AriaLabel" @onclick="@(Disabled ? default : OnClick)" style="@Style">
+        @if (!string.IsNullOrEmpty(Icon)) { <UiIcon Name="@Icon" /> } @ChildContent
+    </a>
 }
 else
 {
-    <button type="@Type" class="ui-btn @VariantClass @Class" @onclick="OnClick" disabled="@IsDisabled" style="@Style">@if (!string.IsNullOrEmpty(Icon)) { <UiIcon Name="@Icon" /> } @ChildContent</button>
+    <button type="@Type" class="ui-btn @VariantClass @Class" aria-label="@AriaLabel" @onclick="OnClick" disabled="@IsDisabled" style="@Style">@if (!string.IsNullOrEmpty(Icon)) { <UiIcon Name="@Icon" /> } @ChildContent</button>
 }
 
 @code {
     [Parameter] public string Variant { get; set; } = "Text";
     [Parameter] public string Icon { get; set; } = "";
+    [Parameter] public string? AriaLabel { get; set; }
     [Parameter] public string Href { get; set; } = "";
     [Parameter] public string Type { get; set; } = "button";
     [Parameter] public bool Disabled { get; set; }

@@ -3,87 +3,133 @@
 
 <UiAlert Text="@_message" />
 <UiAlert Text="@_error" IsError="true" />
+<UiWorkspaceTabs Label="Dernek bilgileri bölümleri" Tabs="@Tabs" Value="@_tab" ValueChanged="ChangeTab" />
+
 @if (_profile is null)
 {
     <div class="settings-group"><div class="settings-row"><span class="muted">@(_loading ? "Bilgiler yükleniyor…" : "Dernek bilgileri alınamadı.")</span></div></div>
 }
 else
 {
-    @if (SocialProfiles)
+    @if (_tab == "contact")
     {
-        <UiSettingsGroup Title="Web Sitesi" Footer="Bağlantılar tam web adresi ya da alan adı olarak girilebilir. Boş bıraktığınız alanlar kaldırılır.">
+        <UiSettingsGroup Title="İletişim Bilgileri">
             <div class="settings-form-content">
-                <UiTextField Label="Web sitesi adresi" Type="url" Placeholder="https://example.org" @bind-Value="_profile.Social.WebsiteUrl" Disabled="@_saving" />
+                <UiTextField Label="E-posta" Type="email" @bind-Value="_profile.Details.ContactEmail" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="Telefon" Type="tel" @bind-Value="_profile.Details.ContactPhone" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="Web sitesi adresi" Type="url" Placeholder="https://example.org" @bind-Value="_profile.Social.WebsiteUrl" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="WhatsApp Numarası" Type="tel" Placeholder="+90 5xx xxx xx xx" @bind-Value="_profile.Social.WhatsAppNumber" Disabled="@(_saving || _loading)" />
             </div>
         </UiSettingsGroup>
-        <UiSettingsGroup Title="Sosyal Medya" Footer="Derneğinizin resmi sosyal medya profil adreslerini giriniz.">
+        <UiSettingsGroup Title="Sosyal Medya">
             <div class="settings-form-content">
-                <UiTextField Label="Instagram" Placeholder="https://instagram.com/..." @bind-Value="_profile.Social.InstagramUrl" Disabled="@_saving" />
-                <UiTextField Label="Facebook" Placeholder="https://facebook.com/..." @bind-Value="_profile.Social.FacebookUrl" Disabled="@_saving" />
-                <UiTextField Label="X (Twitter)" Placeholder="https://x.com/..." @bind-Value="_profile.Social.XUrl" Disabled="@_saving" />
-                <UiTextField Label="LinkedIn" Placeholder="https://linkedin.com/company/..." @bind-Value="_profile.Social.LinkedInUrl" Disabled="@_saving" />
-                <UiTextField Label="YouTube" Placeholder="https://youtube.com/..." @bind-Value="_profile.Social.YouTubeUrl" Disabled="@_saving" />
-                <UiTextField Label="TikTok" Placeholder="https://tiktok.com/..." @bind-Value="_profile.Social.TikTokUrl" Disabled="@_saving" />
-                <UiTextField Label="ResearchCave" Placeholder="https://..." @bind-Value="_profile.Social.ResearchCaveUrl" Disabled="@_saving" />
-                <UiTextField Label="WhatsApp Numarası" Type="tel" Placeholder="+90 5xx xxx xx xx" @bind-Value="_profile.Social.WhatsAppNumber" Disabled="@_saving" />
+                <UiTextField Label="Instagram" Placeholder="https://instagram.com/..." @bind-Value="_profile.Social.InstagramUrl" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="Facebook" Placeholder="https://facebook.com/..." @bind-Value="_profile.Social.FacebookUrl" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="X (Twitter)" Placeholder="https://x.com/..." @bind-Value="_profile.Social.XUrl" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="LinkedIn" Placeholder="https://linkedin.com/company/..." @bind-Value="_profile.Social.LinkedInUrl" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="YouTube" Placeholder="https://youtube.com/..." @bind-Value="_profile.Social.YouTubeUrl" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="TikTok" Placeholder="https://tiktok.com/..." @bind-Value="_profile.Social.TikTokUrl" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="ResearchCave" Placeholder="https://..." @bind-Value="_profile.Social.ResearchCaveUrl" Disabled="@(_saving || _loading)" />
             </div>
+        </UiSettingsGroup>
+    }
+    else if (_tab == "institution")
+    {
+        <UiSettingsGroup Title="Kurumsal Bilgiler">
+            <div class="settings-form-content">
+                <UiTextField Label="Dernek Adı" Required="true" @bind-Value="_profile.Details.Name" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="Resmî Unvan" Required="true" @bind-Value="_profile.Details.LegalTitle" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="Dernek Başkanı" @bind-Value="_profile.Details.President" Disabled="@(_saving || _loading)" />
+                <div class="form-row">
+                    <UiTextField Label="DERBİS Kodu" @bind-Value="_profile.Details.DerbisCode" Disabled="@(_saving || _loading)" />
+                    <UiTextField Label="Vergi Numarası" @bind-Value="_profile.Details.TaxId" Disabled="@(_saving || _loading)" />
+                </div>
+                <UiRichTextEditor Label="Dernek Açıklaması" Placeholder="Derneğinizin amacı, tarihi ve faaliyetlerini yazın…" @bind-Value="_profile.Details.Description" Disabled="@(_saving || _loading)" />
+            </div>
+            <UiSettingsRow Title="Çalışma Alanı Kodu" Icon="tag" Tone="blue"><Trailing>@_profile.Slug</Trailing></UiSettingsRow>
         </UiSettingsGroup>
     }
     else
     {
-        <UiSettingsGroup Title="Kurumsal Bilgiler">
+        <UiSettingsGroup Title="Adres Bilgileri">
             <div class="settings-form-content">
-                <UiTextField Label="Dernek Adı" Required="true" @bind-Value="_profile.Details.Name" Disabled="@_saving" />
-                <UiTextField Label="Resmi Unvan" Required="true" @bind-Value="_profile.Details.LegalTitle" Disabled="@_saving" />
-                <UiTextField Label="Dernek Başkanı" @bind-Value="_profile.Details.President" Disabled="@_saving" />
-                <div class="form-row">
-                    <UiTextField Label="DERBİS Kodu" @bind-Value="_profile.Details.DerbisCode" Disabled="@_saving" />
-                    <UiTextField Label="Vergi Numarası" @bind-Value="_profile.Details.TaxId" Disabled="@_saving" />
-                </div>
-                <UiRichTextEditor Label="Dernek Açıklaması" Placeholder="Derneğinizin amacı, tarihi ve faaliyetlerini yazın…" @bind-Value="_profile.Details.Description" Disabled="@_saving" />
+                <AddressPicker Depth="5" @bind-Country="_profile.Details.Country" @bind-City="_profile.Details.City" @bind-District="_profile.Details.District" @bind-Address="_profile.Details.Address" Disabled="@(_saving || _loading)" />
+                <UiTextField Label="Posta Kodu" @bind-Value="_profile.Details.PostalCode" Disabled="@(_saving || _loading)" />
             </div>
-            <UiSettingsRow Title="Çalışma Alanı Kodu" Icon="tag" Tone="blue"><Trailing>@_profile.Slug</Trailing></UiSettingsRow>
-        </UiSettingsGroup>
-        <UiSettingsGroup Title="İletişim ve Adres">
-            <div class="settings-form-content">
-                <UiTextField Label="E-posta" Type="email" @bind-Value="_profile.Details.ContactEmail" Disabled="@_saving" />
-                <UiTextField Label="Telefon" Type="tel" @bind-Value="_profile.Details.ContactPhone" Disabled="@_saving" />
-                <div class="form-row">
-                    <AddressPicker Depth="5" @bind-Country="_profile.Details.Country" @bind-City="_profile.Details.City" @bind-District="_profile.Details.District" @bind-Address="_profile.Details.Address" Disabled="@_saving" />
-                    <UiTextField Label="Posta Kodu" @bind-Value="_profile.Details.PostalCode" Disabled="@_saving" />
-                </div>
-            </div>
-        </UiSettingsGroup>
-        <UiSettingsGroup Title="Dijital Profiller">
-            <UiSettingsRow Title="Web & Sosyal Medya Profilleri" Description="Web sitesi, sosyal ağlar ve WhatsApp" Icon="share" Tone="teal" Href="@AppRoutes.AssociationSettingPath("social-profiles")" />
         </UiSettingsGroup>
     }
     <div class="settings-savebar">
-        <UiButton Variant="Outlined" OnClick="ReloadAsync" Disabled="@_saving">Vazgeç</UiButton>
-        <UiButton Variant="Primary" Icon="save" OnClick="SaveAsync" Disabled="@_saving">@(_saving ? "Kaydediliyor…" : "Değişiklikleri Kaydet")</UiButton>
+        <UiButton Variant="Outlined" OnClick='() => ReloadAsync(_tab == "contact")' Disabled="@(_saving || _loading)">Vazgeç</UiButton>
+        <UiButton Variant="Primary" Icon="save" OnClick="SaveAsync" Disabled="@(_saving || _loading)">@(_saving ? "Kaydediliyor…" : "Değişiklikleri Kaydet")</UiButton>
     </div>
 }
 
 @code {
     [Parameter] public bool SocialProfiles { get; set; }
+    private bool? _initialSocialProfiles;
+    private string _tab = "institution";
+    private IReadOnlyList<UiWorkspaceTabs.Tab> Tabs =>
+    [
+        new("institution", "Kurum Bilgileri", "account_balance", _saving || _loading),
+        new("address", "Adres", "location_on", _saving || _loading),
+        new("contact", "İletişim ve Sosyal Medya", "contact_mail", _saving || _loading)
+    ];
+
     private OrganizationProfileDto? _profile;
     private bool _loading, _saving;
     private string _message = "", _error = "";
 
     protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
 
-    private async Task ReloadAsync()
+    protected override void OnParametersSet()
+    {
+        if (_initialSocialProfiles == SocialProfiles) return;
+        _initialSocialProfiles = SocialProfiles;
+        _tab = SocialProfiles ? "contact" : "institution";
+    }
+
+    private void ChangeTab(string tab)
+    {
+        if (_tab == tab) return;
+        _tab = tab;
+        _message = _error = "";
+    }
+
+    private async Task RefreshProfileAsync(bool? contact)
+    {
+        var latest = await ProfileService.GetAsync();
+        if (contact == true && _profile is not null)
+        {
+            var draft = _profile.Details;
+            draft.ContactEmail = latest.Details.ContactEmail;
+            draft.ContactPhone = latest.Details.ContactPhone;
+            _profile = latest with { Details = draft };
+        }
+        else if (contact == false && _profile is not null)
+        {
+            latest.Details.ContactEmail = _profile.Details.ContactEmail;
+            latest.Details.ContactPhone = _profile.Details.ContactPhone;
+            _profile = latest with { Social = _profile.Social };
+        }
+        else
+        {
+            _profile = latest;
+        }
+    }
+
+    private async Task ReloadAsync(bool? contact = null)
     {
         _loading = true;
         _message = ""; _error = "";
-        try { _profile = await ProfileService.GetAsync(); }
+        try { await RefreshProfileAsync(contact); }
         catch (Exception) { _error = "Dernek bilgileri alınamadı. Bir dernek seçtiğinizden emin olun."; }
         finally { _loading = false; }
     }
 
     private async Task SaveAsync()
     {
-        if (_profile is null || _saving) return;
+        if (_profile is null || _saving || _loading) return;
+        var contact = _tab == "contact";
         _saving = true; _error = ""; _message = "";
         try
         {
@@ -91,9 +137,9 @@ else
             var current = await TenantInit.ApplyAsync();
             if (current?.TenantId is null || current.Role is not (AppRoles.TenantAdmin or AppRoles.PlatformAdmin))
                 throw new InvalidOperationException("Dernek bilgilerini güncelleme yetkiniz yok.");
-            if (SocialProfiles) await ProfileService.SaveSocialAsync(_profile.Social);
-            else await ProfileService.SaveDetailsAsync(_profile.Details);
-            _profile = await ProfileService.GetAsync();
+            if (contact) await ProfileService.SaveContactAsync(_profile.Details.ContactEmail, _profile.Details.ContactPhone, _profile.Social);
+            else await ProfileService.SaveInstitutionAsync(_profile.Details);
+            await RefreshProfileAsync(contact);
             _message = "Değişiklikler kaydedildi.";
         }
         catch (InvalidOperationException ex) { _error = ex.Message; }

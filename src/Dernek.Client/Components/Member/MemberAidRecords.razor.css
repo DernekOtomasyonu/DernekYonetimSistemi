@@ -1,0 +1,10 @@
+.member-aid-records { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.aid-summary, .aid-totals { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem 1.5rem; }
+.aid-summary { justify-content: space-between; }
+.aid-summary strong { font-size: 1.1rem; }
+.aid-totals { margin: .75rem 0; }
+.aid-totals dt, .aid-reference, .aid-unit span { font-size: .85rem; color: var(--ui-text2); }
+.aid-totals dd { margin: .2rem 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.aid-reference { margin: .4rem 0; }
+.aid-unit { display: grid; gap: .3rem; padding-block: .75rem; border-bottom: 1px solid var(--ui-border); }
+details summary { padding-block: .55rem; }

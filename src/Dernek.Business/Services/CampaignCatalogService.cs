@@ -23,14 +23,9 @@ public sealed record CampaignCatalogData(List<CampaignSeason> Seasons,List<Campa
 
 public sealed class CampaignCatalogService(DernekDbContext db,ITenantContext tenant,ICurrentUserContext user)
 {
-    private async Task<(Guid Tenant,Guid Actor)> ScopeAsync(CancellationToken ct)
-    {
-        var id=tenant.TenantId??throw new UnauthorizedAccessException();
-        var actor=user.UserId??throw new UnauthorizedAccessException();
-        await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Finance,ct);
-        if(!await db.Tenants.AnyAsync(x=>x.Id==id&&x.Status==TenantStatus.Active,ct))throw new UnauthorizedAccessException();
-        return(id,actor);
-    }
+    private Task<(Guid Tenant, Guid Actor)> ScopeAsync(CancellationToken ct) =>
+        PermissionPolicy.FinanceScopeAsync(db, tenant, user, ct);
+
     private static void Dates(DateTime start,DateTime end)
     { if(start.Kind!=DateTimeKind.Utc||end.Kind!=DateTimeKind.Utc||start>=end)throw new InvalidOperationException("Geçerli UTC başlangıç ve bitiş tarihi giriniz."); }
     private static string Name(string value)=>!string.IsNullOrWhiteSpace(value)&&value.Trim().Length<=200?value.Trim():throw new InvalidOperationException("Ad zorunludur (en fazla 200 karakter).");

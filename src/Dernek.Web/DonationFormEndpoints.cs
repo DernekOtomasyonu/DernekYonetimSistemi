@@ -1,6 +1,10 @@
+using System.Text.Encodings.Web;
 using Dernek.Business.Services;
+using Dernek.Client.Services;
+using Dernek.Common.Constants;
 using Dernek.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
+using QRCoder;
 
 namespace Dernek.Web;
 
@@ -10,11 +14,18 @@ internal static class DonationFormEndpoints
 
     internal static void MapDonationForms(this WebApplication app)
     {
-        app.MapGet("/donate/{slug}", async (string slug, DonationFormService forms, IWebHostEnvironment env, HttpContext http, CancellationToken ct) =>
+        app.MapGet(AppRoutes.PublicDonation, async (string slug, DonationFormService forms, IWebHostEnvironment env, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            return await forms.ReadAsync(slug, ct: ct) == null ? Results.NotFound("Bağış formu yayında değil.") :
-                Results.File(Path.Combine(env.WebRootPath, "donation-form.html"), "text/html; charset=utf-8");
+            var form = await forms.ReadAsync(slug, ct: ct);
+            if (form is null) return Results.NotFound("Bağış formu yayında değil.");
+
+            var template = await File.ReadAllTextAsync(Path.Combine(env.WebRootPath, "donation-form.html"), ct);
+            var apiPath = http.Request.PathBase.ToUriComponent() + "/api/v1/donation-forms/" + Uri.EscapeDataString(form.Slug);
+            var html = template
+                .Replace("{{DONATION_FORM_API}}", HtmlEncoder.Default.Encode(apiPath), StringComparison.Ordinal)
+                .Replace("{{ORGANIZATION_NAME}}", HtmlEncoder.Default.Encode(form.Name), StringComparison.Ordinal);
+            return Results.Content(html, "text/html; charset=utf-8");
         });
         var api = app.MapGroup("/api/v1/donation-forms/{slug}").RequireRateLimiting("donor-access");
         api.MapGet("", async (string slug, DonationFormService forms, HttpContext http, CancellationToken ct) =>
@@ -22,6 +33,20 @@ internal static class DonationFormEndpoints
             http.Response.Headers.CacheControl = "no-store";
             var form = await forms.ReadAsync(slug, ct: ct);
             return form == null ? Results.NotFound() : Results.Ok(new { form.Name, form.Presets, Banks = form.Banks.Select(b => new { b.Id, b.Bank, b.Iban, Currency = b.Currency.ToString() }) });
+        });
+        api.MapGet("/accounts/{accountId:guid}/iban-qr", async (string slug, Guid accountId, string? format, DonationFormService forms, HttpContext http, CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            var form = await forms.ReadAsync(slug, ct: ct);
+            var bank = form?.Banks.SingleOrDefault(item => item.Id == accountId);
+            if (bank is null) return Results.NotFound();
+
+            if (format == "svg") return Results.Text(StyledQrCode.Render(bank.Iban), "image/svg+xml");
+
+            using var generator = new QRCodeGenerator();
+            using var data = generator.CreateQrCode(bank.Iban, QRCodeGenerator.ECCLevel.M);
+            using var qr = new PngByteQRCode(data);
+            return Results.File(qr.GetGraphic(8), "image/png");
         });
         api.MapPost("/references", async (string slug, TransferRequest request, DonationFormService forms, DernekDbContext db, CancellationToken ct) =>
         {

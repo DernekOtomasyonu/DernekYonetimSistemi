@@ -18,7 +18,9 @@ public interface IOrganizationProfileService
     Task SaveDonationPresetsAsync(string? version, decimal[] amounts, CancellationToken ct = default);
     Task<OrganizationProfileDto> GetAsync(CancellationToken ct = default);
     Task SaveDetailsAsync(OrganizationDetailsDto details, CancellationToken ct = default);
+    Task SaveInstitutionAsync(OrganizationDetailsDto details, CancellationToken ct = default);
     Task SaveSocialAsync(OrganizationSocialProfilesDto social, CancellationToken ct = default);
+    Task SaveContactAsync(string email, string phone, OrganizationSocialProfilesDto social, CancellationToken ct = default);
 }
 
 public sealed class OrganizationProfileService(DernekDbContext db, ITenantContext tenantContext, ICurrentUserContext user) : IOrganizationProfileService
@@ -68,7 +70,13 @@ public sealed class OrganizationProfileService(DernekDbContext db, ITenantContex
         });
     }
 
-    public async Task SaveDetailsAsync(OrganizationDetailsDto details, CancellationToken ct = default)
+    public Task SaveDetailsAsync(OrganizationDetailsDto details, CancellationToken ct = default) =>
+        SaveDetailsAsync(details, (Email(details.ContactEmail), Text(details.ContactPhone, "Telefon", 40)), ct);
+
+    public Task SaveInstitutionAsync(OrganizationDetailsDto details, CancellationToken ct = default) =>
+        SaveDetailsAsync(details, null, ct);
+
+    private async Task SaveDetailsAsync(OrganizationDetailsDto details, (string Email, string Phone)? contact, CancellationToken ct)
     {
         var id = TenantId;
         // Validate every field before modifying the tracked entity.
@@ -82,10 +90,6 @@ public sealed class OrganizationProfileService(DernekDbContext db, ITenantContex
         var country = Text(details.Country, "Ülke", 64);
         var address = Text(details.Address, "Adres", 512);
         var postalCode = Text(details.PostalCode, "Posta kodu", 16);
-        var email = Text(details.ContactEmail, "E-posta", 256);
-        if (email.Length > 0 && (!MailAddress.TryCreate(email, out var addressValue) || addressValue.Address != email))
-            throw new InvalidOperationException("Geçerli bir e-posta adresi giriniz.");
-        var phone = Text(details.ContactPhone, "Telefon", 40);
         var description = ArticleContent.Normalize(details.Description, "Açıklama");
         var tenant = await FindAsync(id, ct);
         tenant.Name = name;
@@ -98,15 +102,24 @@ public sealed class OrganizationProfileService(DernekDbContext db, ITenantContex
         tenant.Country = country;
         tenant.Address = address;
         tenant.PostalCode = postalCode;
-        tenant.ContactEmail = email;
-        tenant.ContactPhone = phone;
+        if (contact is { } communication)
+        {
+            tenant.ContactEmail = communication.Email;
+            tenant.ContactPhone = communication.Phone;
+        }
         tenant.Description = description;
         AuditHelper.Append(db, tenantContext, user, "Dernek bilgileri güncellendi", "Ayarlar");
         await db.SaveChangesAsync(ct);
         tenantContext.Set(id, tenant.Slug, tenant.Name, tenantContext.IsPlatformAdmin);
     }
 
-    public async Task SaveSocialAsync(OrganizationSocialProfilesDto social, CancellationToken ct = default)
+    public Task SaveSocialAsync(OrganizationSocialProfilesDto social, CancellationToken ct = default) =>
+        SaveContactAsync(social, null, ct);
+
+    public Task SaveContactAsync(string email, string phone, OrganizationSocialProfilesDto social, CancellationToken ct = default) =>
+        SaveContactAsync(social, (Email(email), Text(phone, "Telefon", 40)), ct);
+
+    private async Task SaveContactAsync(OrganizationSocialProfilesDto social, (string Email, string Phone)? contact, CancellationToken ct)
     {
         var id = TenantId;
         var website = Url(social.WebsiteUrl, "Web sitesi");
@@ -130,12 +143,28 @@ public sealed class OrganizationProfileService(DernekDbContext db, ITenantContex
         tenant.TikTokUrl = tiktok;
         tenant.ResearchCaveUrl = researchCave;
         tenant.WhatsAppNumber = whatsapp;
-        AuditHelper.Append(db, tenantContext, user, "Web sitesi ve sosyal medya bilgileri güncellendi", "Ayarlar");
+        if (contact is { } details)
+        {
+            tenant.ContactEmail = details.Email;
+            tenant.ContactPhone = details.Phone;
+        }
+        var action = contact.HasValue
+            ? "İletişim, web sitesi ve sosyal medya bilgileri güncellendi"
+            : "Web sitesi ve sosyal medya bilgileri güncellendi";
+        AuditHelper.Append(db, tenantContext, user, action, "Ayarlar");
         await db.SaveChangesAsync(ct);
     }
 
     private async Task<Tenant> FindAsync(Guid id, CancellationToken ct) =>
         await db.Tenants.SingleOrDefaultAsync(t => t.Id == id, ct) ?? throw new InvalidOperationException("Dernek bulunamadı.");
+
+    private static string Email(string raw)
+    {
+        var email = Text(raw, "E-posta", 256);
+        if (email.Length > 0 && (!MailAddress.TryCreate(email, out var address) || address.Address != email))
+            throw new InvalidOperationException("Geçerli bir e-posta adresi giriniz.");
+        return email;
+    }
 
     private static string Text(string? raw, string label, int max, bool required = false)
     {

@@ -12,7 +12,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.0" />
+    <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.4" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <EmbeddedResource Include="Assets/Fonts/NotoSans-Regular.ttf" LogicalName="NotoSans-Regular.ttf" />
   </ItemGroup>
 
   <ItemGroup>

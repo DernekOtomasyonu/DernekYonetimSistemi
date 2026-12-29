@@ -1,0 +1,35 @@
+<section class="ui-print-page" data-accent="@Profile.Template.Accent">
+    <header class="ui-print-header">
+        <div>
+            <strong class="ui-print-organization">@Profile.Organization.Name</strong>
+            @if (Profile.Template.ShowContact)
+            {
+                @if (!string.IsNullOrWhiteSpace(Profile.Organization.Address)) { <p>@Profile.Organization.Address</p> }
+                @if (!string.IsNullOrWhiteSpace(Contact)) { <p>@Contact</p> }
+                @if (!string.IsNullOrWhiteSpace(Profile.Organization.Registration)) { <p>DERBİS · @Profile.Organization.Registration</p> }
+            }
+        </div>
+        <div>
+            <h2>@(string.IsNullOrWhiteSpace(Profile.Template.Title) ? Title : Profile.Template.Title)</h2>
+            @if (!string.IsNullOrWhiteSpace(Reference)) { <p>@Reference</p> }
+        </div>
+    </header>
+    @ChildContent
+    @if (!string.IsNullOrWhiteSpace(Note) || !string.IsNullOrWhiteSpace(Profile.Template.Footer))
+    {
+        <footer class="ui-print-footer">
+            @if (!string.IsNullOrWhiteSpace(Note)) { <p>@Note</p> }
+            @if (!string.IsNullOrWhiteSpace(Profile.Template.Footer)) { <p>@Profile.Template.Footer</p> }
+        </footer>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public PrintProfile Profile { get; set; } = default!;
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string Reference { get; set; } = "";
+    [Parameter] public string Note { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private string Contact => string.Join(" · ", new[] { Profile.Organization.Phone, Profile.Organization.Email }
+        .Where(value => !string.IsNullOrWhiteSpace(value)));
+}

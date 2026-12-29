@@ -4,12 +4,17 @@ namespace Dernek.Client.Components.Shared;
 
 public static class RecordFormValues
 {
-    public static decimal Money(string value, string label, bool allowZero = false)
+    public static bool TryMoney(string value, out decimal result, bool allowZero = false)
     {
         const NumberStyles styles = NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign;
-        if ((!decimal.TryParse(value, styles, CultureInfo.InvariantCulture, out var result)
-             && !decimal.TryParse(value, styles, CultureInfo.GetCultureInfo("tr-TR"), out result))
-            || result > 9999999999999999m || result < 0 || (!allowZero && result == 0) || decimal.Round(result, 2) != result)
+        return (decimal.TryParse(value, styles, CultureInfo.InvariantCulture, out result)
+                || decimal.TryParse(value, styles, CultureInfo.GetCultureInfo("tr-TR"), out result))
+            && result <= 9999999999999999m && (allowZero ? result >= 0 : result > 0) && decimal.Round(result, 2) == result;
+    }
+
+    public static decimal Money(string value, string label, bool allowZero = false)
+    {
+        if (!TryMoney(value, out var result, allowZero))
             throw new InvalidOperationException($"{label} için geçerli bir tutar giriniz.");
         return result;
     }

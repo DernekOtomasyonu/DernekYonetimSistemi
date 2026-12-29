@@ -1,0 +1,172 @@
+@using Dernek.Data.Tenancy
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.JSInterop
+@implements IDisposable
+@inject IJSRuntime JS
+@inject IServiceScopeFactory ScopeFactory
+@inject ITenantContext Tenant
+@inject ICurrentUserContext CurrentUser
+
+<div class="donor-directory-scope" @onkeydown="HandleKey" @ref="_dialogScope">
+    <UiDialog Visible="true" Title="Bağışçı Seç" Icon="people" Wide="true" Class="donor-directory-dialog"
+              ShowDefaultFooter="false" OnClose="OnClose">
+        <ChildContent>
+            <div class="donor-directory-tools">
+                <label class="ui-grid-search">
+                    <UiIcon Name="search" />
+                    <input type="search" aria-label="Bağışçı adı veya sicil numarası" placeholder="Ad, kurum veya sicil numarası"
+                           maxlength="200" autocomplete="off" value="@_search" @oninput="SearchAsync" @ref="_searchInput" />
+                </label>
+                <UiSelect AriaLabel="Bağışçı türü" Items="@TypeOptions" Value="@_type" ValueChanged="ChangeTypeAsync" />
+            </div>
+            @if (_error is not null)
+            {
+                <UiAlert Text="@_error" IsError="true" />
+                <UiButton Small="true" Icon="refresh" OnClick="() => LoadAsync()">Tekrar Dene</UiButton>
+            }
+            <UiGrid TItem="DonorSummaryRow" Schema="@Schema" Items="@_rows" Title="Bağışçı Sicili"
+                    Class="qurbani-grid ui-grid-operational donor-directory-grid" InlineCommands="true" EnableCommands="false"
+                    ShowRowNumbers="false" DefaultColumnFilters="false" RowActivated="Select" RowIsCurrent="@(row => _selected?.Id == row.Id)"
+                    EmptyTitle="@(_loading ? "Bağışçılar yükleniyor…" : "Bağışçı bulunamadı")"
+                    EmptyText="@(_loading || _error is not null ? "" : "Aramayı veya bağışçı türü filtresini değiştirin.")">
+                <RowTemplate Context="row">
+                    <td>
+                        <button type="button" class="directory-row-label" aria-pressed="@(_selected?.Id == row.Id ? "true" : "false")"
+                                @onclick="() => Select(row)" @onclick:stopPropagation>
+                            <strong>@row.Name</strong>
+                            <small class="directory-mobile-code">@row.Code · @row.Type</small>
+                        </button>
+                    </td>
+                    <td class="directory-code">@row.Code</td>
+                    <td>@row.Type</td>
+                    <td>@(row.MemberLinked ? "Üye sicili" : "Üye dışı")</td>
+                </RowTemplate>
+                <PagingContent>
+                    <span class="ui-grid-range" aria-live="polite">
+                        @(_loading ? "Yükleniyor…" : _rows.Count == 0 ? "0 kayıt" : $"{_page * PageSize + 1:N0}–{_page * PageSize + _rows.Count:N0} kayıt")
+                    </span>
+                    <div class="ui-grid-pager" aria-label="Bağışçı sicili sayfalama">
+                        <button type="button" class="ui-grid-page-btn" aria-label="Önceki sayfa" disabled="@(_loading || _page == 0)"
+                                @onclick="() => MovePageAsync(-1)"><UiIcon Name="chevron_left" /></button>
+                        <span class="ui-grid-page-number">@(_page + 1). sayfa</span>
+                        <button type="button" class="ui-grid-page-btn" aria-label="Sonraki sayfa" disabled="@(_loading || !_hasNext)"
+                                @onclick="() => MovePageAsync(1)"><UiIcon Name="chevron_right" /></button>
+                    </div>
+                </PagingContent>
+            </UiGrid>
+        </ChildContent>
+        <Footer>
+            @if (OnAdd.HasDelegate)
+            {
+                <UiButton Variant="Text" Icon="person_add" Class="directory-add" OnClick="OnAdd">Yeni bağışçı ekle</UiButton>
+            }
+            <UiButton OnClick="OnClose">Vazgeç</UiButton>
+            <UiButton Variant="Primary" Icon="check" Disabled="@(_selected is null || _loading)" OnClick="ConfirmAsync">Bağışçıyı Seç</UiButton>
+        </Footer>
+    </UiDialog>
+</div>
+
+@code {
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnAdd { get; set; }
+    [Parameter] public EventCallback<Guid> OnSelected { get; set; }
+
+    private const int PageSize = 25;
+    private static readonly UiGridSchema<DonorSummaryRow> Schema = new(row => row.Id,
+        [new("Bağışçı", null, null), new("Sicil numarası", null, null), new("Tür", null, null), new("Bağlantı", null, null)]);
+    private static readonly UiSelect.SelectItem[] TypeOptions =
+        [new("", "Tüm türler"), new(DonorProfileRules.Individual, "Bireysel"),
+         new(DonorProfileRules.Organization, "Kurumsal"), new(DonorProfileRules.InternationalFund, "Uluslararası Fon")];
+
+    private ElementReference _searchInput, _dialogScope;
+    private IReadOnlyList<DonorSummaryRow> _rows = [];
+    private DonorSummaryRow? _selected;
+    private CancellationTokenSource? _request;
+    private string _search = "", _type = "";
+    private string? _error;
+    private int _page;
+    private bool _loading, _hasNext;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || _searchInput.Context is null) return;
+        try
+        {
+            await JS.InvokeVoidAsync("dernekUi.trapTabKey", _dialogScope);
+            await _searchInput.FocusAsync(preventScroll: true);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    private Task SearchAsync(ChangeEventArgs args)
+    {
+        _search = args.Value?.ToString() ?? "";
+        _page = 0;
+        return LoadAsync(debounce: true);
+    }
+
+    private Task ChangeTypeAsync(string type)
+    {
+        _type = type;
+        _page = 0;
+        return LoadAsync();
+    }
+
+    private Task MovePageAsync(int direction)
+    {
+        if (_loading || (direction < 0 && _page == 0) || (direction > 0 && !_hasNext)) return Task.CompletedTask;
+        _page += direction;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync(bool debounce = false)
+    {
+        var request = new CancellationTokenSource();
+        _request?.Cancel();
+        _request = request;
+        var search = _search;
+        var type = _type;
+        var offset = _page * PageSize;
+        _selected = null;
+        _rows = [];
+        _loading = true;
+        _hasNext = false;
+        _error = null;
+        try
+        {
+            if (debounce) await Task.Delay(220, request.Token);
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<ITenantContext>().Set(Tenant.TenantId, Tenant.TenantSlug, Tenant.TenantName, Tenant.IsPlatformAdmin);
+            scope.ServiceProvider.GetRequiredService<ICurrentUserContext>().Set(CurrentUser.UserName, CurrentUser.Email, CurrentUser.UserId);
+            var members = scope.ServiceProvider.GetRequiredService<IMemberService>();
+            var results = await members.SearchDonorsAsync(search, type, offset, PageSize + 1, request.Token);
+            if (request.IsCancellationRequested) return;
+            _hasNext = results.Count > PageSize;
+            _rows = results.Take(PageSize).ToList();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch
+        {
+            if (!request.IsCancellationRequested) _error = "Bağışçı sicili yüklenemedi.";
+        }
+        finally
+        {
+            if (ReferenceEquals(_request, request))
+            {
+                _request = null;
+                _loading = false;
+            }
+            request.Dispose();
+        }
+    }
+
+    private void Select(DonorSummaryRow row) => _selected = row;
+
+    private Task ConfirmAsync() => _selected is { } row && !_loading ? OnSelected.InvokeAsync(row.Id) : Task.CompletedTask;
+
+    private Task HandleKey(KeyboardEventArgs args) => args.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    public void Dispose() => _request?.Cancel();
+}

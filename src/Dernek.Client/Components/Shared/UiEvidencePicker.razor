@@ -1,10 +1,14 @@
 <div class="ui-evidence-picker">
-    <div class="evidence-picker-row @(_uploadOpen ? "is-expanded" : "")">
+    <div class="evidence-picker-row">
         <UiSelect Label="@Label" Items="@Options" Value="@Value" ValueChanged="ValueChanged" Required="@Required" Disabled="@Disabled" HelperText="@HelperText" Name="@Name" />
-        @if (!_uploadOpen)
-        {
-            <UiButton Variant="Outlined" Small="true" Icon="upload_file" Disabled="@Disabled" OnClick="() => _uploadOpen = true">@L("Yeni Belge Yükle", "Upload new document")</UiButton>
-        }
+        <div class="evidence-picker-actions">
+            <UiButton Variant="Outlined" Small="true" Icon="visibility" Disabled="@(SelectedId is null)"
+                      OnClick="() => _previewId = SelectedId">@L("Önizle", "Preview")</UiButton>
+            @if (!_uploadOpen)
+            {
+                <UiButton Variant="Outlined" Small="true" Icon="upload_file" Disabled="@Disabled" OnClick="() => _uploadOpen = true">@L("Yeni Belge Yükle", "Upload new document")</UiButton>
+            }
+        </div>
     </div>
     @if (_uploadOpen)
     {
@@ -14,6 +18,10 @@
         </div>
     }
 </div>
+@if (_previewId.HasValue)
+{
+    <EvidencePreviewDialog DocumentId="@_previewId" English="@English" OnClose="() => _previewId = null" />
+}
 
 @code {
     [Parameter] public string Label { get; set; } = "";
@@ -26,6 +34,8 @@
     [Parameter] public string HelperText { get; set; } = "";
     [Parameter] public string? Name { get; set; }
     private bool _uploadOpen;
+    private Guid? _previewId;
+    private Guid? SelectedId => Guid.TryParse(Value, out var id) && id != Guid.Empty ? id : null;
     private readonly List<UiSelect.SelectItem> _uploaded = [];
     private IEnumerable<UiSelect.SelectItem> Options => Items.Concat(_uploaded).DistinctBy(x => x.Value);
     private string L(string tr, string en) => English ? en : tr;

@@ -18,13 +18,10 @@ public sealed class DonorRelationshipService(DernekDbContext db, ITenantContext 
 {
     internal async Task<(Guid Tenant, Guid Actor, Donor Donor)> ScopeAsync(Guid donorId, CancellationToken ct)
     {
-        var id=tenant.TenantId??throw new UnauthorizedAccessException();
-        var actor=user.UserId??throw new UnauthorizedAccessException();
-        await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Membership,ct);
+        var (id, actor) = await PermissionPolicy.ScopeAsync(db, tenant, user, PermissionArea.Membership, ct);
         await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Privacy,ct);
         await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.AccessManagement,ct);
         await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Archive,ct);
-        if(!await db.Tenants.AnyAsync(x=>x.Id==id&&x.Status==TenantStatus.Active,ct))throw new UnauthorizedAccessException();
         var donor=await db.Donors.AsNoTracking().SingleOrDefaultAsync(x=>x.TenantId==id&&x.Id==donorId,ct)??throw new KeyNotFoundException();
         if(Donor.IsLegacyPlaceholder(donor.Name))throw new InvalidOperationException("Gerçek bağışçı sicili gereklidir.");
         return(id,actor,donor);
@@ -69,22 +66,35 @@ public sealed class DonorRelationshipService(DernekDbContext db, ITenantContext 
         return row.Id;
     }
 
-    public async Task RevokeAsync(Guid donorId,Guid requestId,Guid revision,CancellationToken ct=default)
+    private async Task<DonorAccessRequest> CurrentRequestAsync(Guid id, Guid donorId, Guid requestId, CancellationToken ct)
     {
-        var(id,actor,_)=await ScopeAsync(donorId,ct);
-        var row=await db.DonorAccessRequests.SingleOrDefaultAsync(x=>x.TenantId==id&&x.DonorId==donorId&&x.Id==requestId,ct)??throw new KeyNotFoundException();
-        if(row.Status==DonorAccessRequestStatus.Revoked)return;
-        if(row.Revision!=revision)throw new InvalidOperationException("Erişim talebi değişmiş.");
-        row.Status=DonorAccessRequestStatus.Revoked;row.RevokedAtUtc=DateTime.UtcNow;row.RevokedBy=actor;row.Revision=Guid.NewGuid();
-        await SaveAsync($"{row.Id} erişim talebi iptal edildi",ct);
+        // Kod başka bir HTTP isteğinde kullanılmış olabilir. Listede görülen sürümü veritabanıyla karşılaştır.
+        var cached = db.DonorAccessRequests.Local.FirstOrDefault(x => x.Id == requestId && x.TenantId == id && x.DonorId == donorId);
+        if (cached != null && db.Entry(cached).State == EntityState.Unchanged)
+            db.Entry(cached).State = EntityState.Detached;
+        return await db.DonorAccessRequests.SingleOrDefaultAsync(x => x.TenantId == id && x.Id == requestId &&
+            x.DonorId == donorId, ct) ?? throw new KeyNotFoundException();
+    }
+
+    public async Task RevokeAsync(Guid donorId, Guid requestId, Guid revision, CancellationToken ct = default)
+    {
+        var (id, actor, _) = await ScopeAsync(donorId, ct);
+        var row = await CurrentRequestAsync(id, donorId, requestId, ct);
+        if (row.Status == DonorAccessRequestStatus.Revoked) return;
+        if (row.Revision != revision) throw new InvalidOperationException("Erişim talebi değişmiş.");
+        row.Status = DonorAccessRequestStatus.Revoked;
+        row.InvitationHash = null;
+        row.SessionHash = null;
+        row.RevokedAtUtc = DateTime.UtcNow;
+        row.RevokedBy = actor;
+        row.Revision = Guid.NewGuid();
+        await SaveAsync($"{row.Id} erişim talebi iptal edildi", ct);
     }
 
     public async Task<string> IssueAccessAsync(Guid donorId, Guid requestId, Guid revision, CancellationToken ct = default)
     {
         var (id, _, donor) = await ScopeAsync(donorId, ct);
-        var row = await db.DonorAccessRequests.SingleOrDefaultAsync(x => x.TenantId == id && x.Id == requestId && x.DonorId == donorId, ct)
-            ?? throw new KeyNotFoundException();
-        await db.Entry(row).ReloadAsync(ct);
+        var row = await CurrentRequestAsync(id, donorId, requestId, ct);
         if (row.Revision != revision || row.ContactRevision != donor.Revision || row.Status != DonorAccessRequestStatus.Prepared)
             throw new InvalidOperationException("Güncel, belgeli iletişim doğrulaması gereklidir.");
         var value = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));

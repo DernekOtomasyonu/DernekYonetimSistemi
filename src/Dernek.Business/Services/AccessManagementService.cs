@@ -9,11 +9,44 @@ namespace Dernek.Business.Services;
 
 internal static class PermissionPolicy
 {
-    public static async Task EnsureConfiguredAsync(DernekDbContext db, Guid? tenantId, Guid? actor, PermissionArea area, CancellationToken ct)
+    internal static IQueryable<Member> MemberAccount(DernekDbContext db, Guid tenant, Guid actor) =>
+        from u in db.Users.AsNoTracking()
+        join m in db.Members.AsNoTracking() on new { u.TenantId, Id = u.MemberId }
+            equals new { TenantId = (Guid?)m.TenantId, Id = (Guid?)m.Id }
+        where u.TenantId == tenant && u.Id == actor && u.IsActive && u.Role == UserRole.Member &&
+              m.TenantId == tenant && m.MembershipStatus == MembershipStatus.Active &&
+              db.Tenants.Any(t => t.Id == tenant && t.Status == TenantStatus.Active)
+        select m;
+
+    internal static async Task<Guid> MemberOwnerAsync(DernekDbContext db, ITenantContext tenant,
+        ICurrentUserContext user, Guid memberId, CancellationToken ct)
     {
-        if (tenantId.HasValue && actor.HasValue && await db.TenantAccessProfiles.AsNoTracking().AnyAsync(x=>x.TenantId==tenantId&&x.UserId==actor,ct))
-            await EnsureAsync(db,tenantId.Value,actor.Value,area,ct);
+        var id = tenant.TenantId ?? throw new UnauthorizedAccessException();
+        var actor = user.UserId ?? throw new UnauthorizedAccessException();
+        if (!await MemberAccount(db, id, actor).AnyAsync(m => m.Id == memberId, ct))
+            throw new UnauthorizedAccessException();
+        return id;
     }
+
+    internal static async Task<(Guid Tenant, Guid Actor)> ScopeAsync(DernekDbContext db, ITenantContext tenant,
+        ICurrentUserContext user, PermissionArea area, CancellationToken ct)
+    {
+        var id = tenant.TenantId ?? throw new UnauthorizedAccessException();
+        var actor = user.UserId ?? throw new UnauthorizedAccessException();
+        await EnsureAsync(db, id, actor, area, ct);
+        if (!await db.Tenants.AnyAsync(t => t.Id == id && t.Status == TenantStatus.Active, ct))
+            throw new UnauthorizedAccessException();
+        return (id, actor);
+    }
+
+    internal static async Task<(Guid Tenant, Guid Actor)> FinanceScopeAsync(DernekDbContext db, ITenantContext tenant,
+        ICurrentUserContext user, CancellationToken ct, bool compliance = false)
+    {
+        var (id, actor) = await ScopeAsync(db, tenant, user, PermissionArea.Finance, ct);
+        if (compliance) await EnsureAsync(db, id, actor, PermissionArea.Compliance, ct);
+        return (id, actor);
+    }
+
     public static async Task EnsureAsync(DernekDbContext db, Guid tenantId, Guid actor, PermissionArea area, CancellationToken ct)
     {
         var login=await db.Users.AsNoTracking().SingleOrDefaultAsync(u=>u.Id==actor&&u.IsActive,ct);

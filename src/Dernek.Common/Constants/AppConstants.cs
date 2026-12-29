@@ -37,6 +37,8 @@ public static class AppRoutes
     public const string MemberSacrificesProjects = "/member/sacrifices-projects";
     public const string MemberPayments = "/member/payments";
     public const string MemberProfile = "/member/profile";
+    public const string PublicDonation = "/{slug}/donate";
+    public static string PublicDonationPath(string slug) => PublicDonation.Replace("{slug}", Uri.EscapeDataString(slug), StringComparison.Ordinal);
     public const string AuthAdminLogin = "/auth/admin-login";
     public const string AuthAssociationLogin = "/auth/association-login";
     public const string AuthMemberLogin = "/auth/member-login";
@@ -44,6 +46,10 @@ public static class AppRoutes
     public const string AssociationSacrifice = "/association/modules/sacrifice-management";
     public static string AssociationSacrificePath(string? section = null) => string.IsNullOrEmpty(section)
         ? AssociationSacrifice : $"{AssociationSacrifice}/{section}";
+    public const string AssociationSustainable = "/association/modules/sustainable-aid";
+    public const string AssociationSustainableNew = AssociationSustainable + "/new";
+    public static string AssociationSustainableProgramPath(Guid id) => $"{AssociationSustainable}/{id}";
+    public static string AssociationSustainableDonationPath(Guid id) => $"{AssociationSustainableProgramPath(id)}/donations/new";
     public const string AssociationSettings = "/association/settings";
     public static string AssociationSettingPath(string section) => $"{AssociationSettings}/{section}";
     public static string AssociationModulePath(string slug) => slug == "settings" ? AssociationSettings : $"/association/modules/{slug}";

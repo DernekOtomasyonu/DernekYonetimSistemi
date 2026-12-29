@@ -1,0 +1,71 @@
+.qr-card {
+    min-width: 0;
+    border: 1px solid var(--ui-divider);
+    border-radius: var(--ui-card-radius, 16px);
+    background: var(--ui-card-surface, var(--ui-surface));
+    color: var(--ui-text);
+    container-type: inline-size;
+}
+
+.qr-card-heading {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    padding: .85rem 1rem;
+    border-bottom: 1px solid var(--ui-divider);
+    color: var(--ui-text2);
+}
+
+.qr-card-heading h2 {
+    margin: 0;
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.qr-card-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 12rem);
+    align-items: center;
+    gap: 1rem;
+    padding: 1rem;
+}
+
+.qr-card-identity {
+    display: grid;
+    min-width: 0;
+    gap: .35rem;
+    color: var(--ui-text2);
+    font-size: .85rem;
+    overflow-wrap: anywhere;
+}
+
+.qr-card-name {
+    color: var(--ui-text);
+    font-size: 1.125rem;
+    font-weight: 650;
+}
+
+.qr-card-code {
+    width: min(100%, 12rem);
+    margin: 0;
+    justify-self: center;
+    color: var(--ui-text2);
+    font-size: .75rem;
+    text-align: center;
+}
+
+.qr-card-code img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    border: 1px solid #e7e7e7;
+    border-radius: 16px;
+    background: #fff;
+}
+
+.qr-card-code figcaption { margin-top: .35rem; }
+
+@container (max-width: 24rem) {
+    .qr-card-body { grid-template-columns: minmax(0, 1fr); }
+}

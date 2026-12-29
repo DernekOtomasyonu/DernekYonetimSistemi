@@ -1,6 +1,9 @@
+using System.Data;
+using System.Data.Common;
+using Dernek.Data.Persistence;
 using Dernek.Data.Tenancy;
-using Dernek.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Dernek.Domain.Entities;
 
 namespace Dernek.Business.Services;
 
@@ -27,7 +30,7 @@ internal static class AuditHelper
     {
         db.AuditLogs.Add(new AuditLogEntry
         {
-            Code = $"AUD-{DateTime.UtcNow:HHmmss}",
+            Code = CodeHelper.New("AUD"),
             TenantId = tenant.TenantId,
             Actor = actor ?? user.UserName,
             ActorUserId = user.UserId,
@@ -38,8 +41,36 @@ internal static class AuditHelper
     }
 }
 
+// Yalnız kimliği ve içeriği tekrar doğrulanan, tüm etkileri veritabanında kalan komutlar içindir.
+internal static class CommandTransaction
+{
+    public static async Task<T> RunAsync<T>(DernekDbContext db, Guid? command, Func<Task<T>> execute, CancellationToken ct)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            try
+            {
+                var id = await execute();
+                await tx.CommitAsync(ct);
+                return id;
+            }
+            catch (Exception ex)
+            {
+                db.ChangeTracker.Clear();
+                // Yarışı kazanan işlemi ancak yeni bir transaction içinde görebiliriz.
+                var retryable = ex is DbUpdateConcurrencyException ||
+                    ex.GetBaseException() is DbException { SqlState: "40001" or "40P01" or "23505" };
+                if (!retryable || command is null || ct.IsCancellationRequested) throw;
+                if (attempt >= 2)
+                    throw new InvalidOperationException("Kayıt aynı anda değişti. Listeyi yenileyip işlem durumunu kontrol edin.", ex);
+            }
+        }
+    }
+}
+
 internal static class CodeHelper
 {
-    public static async Task<string> NextAsync<T>(DbSet<T> set, string prefix, int offset, CancellationToken ct = default) where T : TenantEntity
-        => $"{prefix}-{offset + await set.IgnoreQueryFilters().CountAsync(ct) + 1}";
+    // İşlem kodu resmî makbuz numarası değildir. Kayıt sayımı eşzamanlı yazımlarda aynı kodu üretir.
+    public static string New(string prefix) => $"{prefix}-{Guid.NewGuid():N}".ToUpperInvariant();
 }

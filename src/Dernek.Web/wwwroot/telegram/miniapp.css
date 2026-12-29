@@ -102,3 +102,17 @@ summary{cursor:pointer;padding:8px 0}
 #scan-result button{display:block;margin-top:8px}
 
 .task-group>summary{color:var(--ink);font-size:17px;font-weight:650;padding:3px 0;overflow-wrap:anywhere}
+#field-tasks h3{color:var(--ink);overflow-wrap:anywhere}
+#field-tasks .task-notice,.task-roster small{color:light-dark(#865209,#ffc675);font-weight:600}
+.task-notice button{display:block}
+.task-roster{padding:0;margin:12px 0 0;list-style:none;color:var(--ink)}
+.task-roster li{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:3px 10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.task-roster li:last-child{border-bottom:0}
+.task-roster span:first-child{display:grid;place-items:center;width:24px;height:24px;background:var(--tint);border-radius:50%;font-weight:650;color:var(--link)}
+.task-roster span:nth-child(2){overflow-wrap:anywhere;font-weight:550}
+.task-roster code{color:var(--hint);font-size:12px;font-variant-numeric:tabular-nums}
+.task-roster small{grid-column:2/-1;font-size:12px}
+.task-upload{margin:10px 0 0;overflow-wrap:anywhere}
+.task-upload summary{color:var(--link);font-weight:600;min-height:44px;line-height:28px}
+.task-upload input{display:block;width:100%;font:inherit}
+.task-upload input::file-selector-button{padding:10px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px}

@@ -4,6 +4,7 @@ using Dernek.Common.Constants;
 using Dernek.Data.Tenancy;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dernek.Client.Services;
 
@@ -27,6 +28,21 @@ public sealed class TenantContextInitializer : IDisposable
     {
         _authState = authState; _tenant = tenant; _currentUser = currentUser; _authService = authService; _nav = nav;
         _authState.AuthenticationStateChanged += OnAuthenticationStateChanged;
+    }
+
+    // Uzun süren yüklemeleri Blazor devresinin ortak DbContext ömründen ayır.
+    public AsyncServiceScope OpenOperationScope(IServiceScopeFactory factory)
+    {
+        lock (_stateLock)
+        {
+            if (_tenant.TenantId == null || _currentUser.UserId == null) throw new UnauthorizedAccessException();
+            var scope = factory.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<ITenantContext>()
+                .Set(_tenant.TenantId, _tenant.TenantSlug, _tenant.TenantName, _tenant.IsPlatformAdmin);
+            scope.ServiceProvider.GetRequiredService<ICurrentUserContext>()
+                .Set(_currentUser.UserName, _currentUser.Email, _currentUser.UserId);
+            return scope;
+        }
     }
 
     private void OnAuthenticationStateChanged(Task<AuthenticationState> _)

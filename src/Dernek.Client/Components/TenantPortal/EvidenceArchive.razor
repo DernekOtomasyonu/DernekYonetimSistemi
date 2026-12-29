@@ -13,18 +13,31 @@
         <td><b>@d.Title</b><br /><small>@d.FileName</small></td>
         <td>@d.Code</td><td>@UiFormat.Date(d.CreatedAtUtc)</td><td>@((d.Size / 1024d).ToString("N1")) KB</td>
         <td title="@d.Sha256">@(d.Sha256.Length > 12 ? d.Sha256[..12] + "…" : d.Sha256)</td>
-        <td><UiButton Small="true" Variant="Text" Icon="download" OnClick="() => DownloadAsync(d.Id)">İndir</UiButton></td>
+        <td>
+            <div class="row">
+                @if (UiDocumentPreview.Supports(d.ContentType))
+                {
+                    <UiButton Small="true" Variant="Tonal" Icon="visibility" OnClick="() => _previewId = d.Id">Görüntüle</UiButton>
+                }
+                <UiButton Small="true" Variant="Text" Icon="download" OnClick="() => DownloadAsync(d.Id)">İndir</UiButton>
+            </div>
+        </td>
     </RowTemplate>
 </UiGrid>
 <UiDialog Visible="@_open" Title="Belge Yükle" Icon="upload_file" OnClose="() => _open = false" ShowDefaultFooter="false">
     <div class="evidence-archive-intro"><UiIcon Name="verified_user" /><div><b>Güvenli belge arşivi</b><p class="muted">Yalnızca işleme amacı için gerekli belgeleri yükleyiniz. Belge derneğinizin arşivine kaydedilir.</p></div></div>
     <EvidenceUploadForm OnUploaded="UploadedAsync" OnCancel="() => _open = false" />
 </UiDialog>
+@if (_previewId.HasValue)
+{
+    <EvidencePreviewDialog DocumentId="@_previewId" OnClose="() => _previewId = null" />
+}
 
 @code {
     private List<ComplianceService.EvidenceInfo> _items = [];
     private string _error = "", _message = "", _query = "";
     private bool _open;
+    private Guid? _previewId;
     private static UiGridSchema<ComplianceService.EvidenceInfo> Schema { get; } = new(d => d.Id, [
         new("Belge", d => d.Title, d => d.Title), new("Arşiv referansı", d => d.Code, d => d.Code),
         new("Tarih", d => d.CreatedAtUtc, d => d.CreatedAtUtc), new("Boyut", d => d.Size, d => d.Size),

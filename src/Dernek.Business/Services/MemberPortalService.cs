@@ -6,6 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dernek.Business.Services;
 
+public sealed record MemberDonationView(Guid Id, string Campaign, DonationChannel Channel, decimal Amount,
+    CurrencyCode Currency, DateTime Date, string ReceiptNo, string? OfficialReceiptNumber, DonationStatus Status,
+    decimal Refunded, bool RefundPending, decimal? NetTry);
+
 /// <summary>Üye portalı: yalnizca kendi kayitlari. Islemler ortak servis mantigini yeniden kullanir (DRY).</summary>
 public interface IMemberPortalService
 {
@@ -13,8 +17,8 @@ public interface IMemberPortalService
     Task SaveSocialLinkAsync(Guid memberId, Guid? id, Guid? revision, string platform, string address, CancellationToken ct = default);
     Task RemoveSocialLinkAsync(Guid memberId, Guid id, Guid revision, CancellationToken ct = default);
     Task<Member?> GetMyMemberAsync(Guid memberId, CancellationToken ct = default);
-    Task<List<Donation>> MyDonationsAsync(Guid memberId, CancellationToken ct = default);
-    Task<List<QurbaniRecord>> MyQurbaniAsync(Guid memberId, string donorName, CancellationToken ct = default);
+    Task<List<MemberDonationView>> MyDonationsAsync(Guid memberId, CancellationToken ct = default);
+    Task<List<QurbaniRecord>> MyUnlinkedQurbaniAsync(Guid memberId, CancellationToken ct = default);
 }
 
 public sealed class MemberPortalService : IMemberPortalService
@@ -25,15 +29,8 @@ public sealed class MemberPortalService : IMemberPortalService
     public MemberPortalService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user)
     { _db = db; _tenant = tenant; _user = user; }
 
-    private async Task<Guid> RequireOwnerAsync(Guid memberId, CancellationToken ct)
-    {
-        var tenantId = _tenant.TenantId ?? throw new UnauthorizedAccessException();
-        var actor = _user.UserId ?? throw new UnauthorizedAccessException();
-        if (!await _db.Users.AnyAsync(x => x.Id == actor && x.TenantId == tenantId &&
-            x.MemberId == memberId && x.Role == UserRole.Member && x.IsActive, ct))
-            throw new UnauthorizedAccessException();
-        return tenantId;
-    }
+    private Task<Guid> RequireOwnerAsync(Guid memberId, CancellationToken ct) =>
+        PermissionPolicy.MemberOwnerAsync(_db, _tenant, _user, memberId, ct);
 
     private async Task<IQueryable<MemberSocialLink>> OwnedLinksAsync(Guid memberId, CancellationToken ct)
     {
@@ -103,18 +100,48 @@ public sealed class MemberPortalService : IMemberPortalService
         return await db.Members.AsNoTracking().FirstOrDefaultAsync(m => m.TenantId == tenantId && m.Id == memberId && m.MembershipStatus == MembershipStatus.Active, ct);
     }
 
-    public async Task<List<Donation>> MyDonationsAsync(Guid memberId, CancellationToken ct = default)
+    public async Task<List<MemberDonationView>> MyDonationsAsync(Guid memberId, CancellationToken ct = default)
     {
         var tenantId = await RequireOwnerAsync(memberId, ct);
         var db = _db;
-        return await db.Donations.AsNoTracking().Where(d => d.TenantId == tenantId && d.MemberId == memberId).OrderByDescending(d => d.Date).ToListAsync(ct);
+        var donations = await db.Donations.AsNoTracking().Where(d => d.TenantId == tenantId && d.MemberId == memberId &&
+                (d.DonorId == null || db.Donors.Any(o => o.TenantId == tenantId && o.Id == d.DonorId && o.MemberId == memberId)))
+            .OrderByDescending(d => d.Date).ThenByDescending(d => d.CreatedAtUtc).ThenBy(d => d.Id)
+            .Select(d => new { d.Id, d.Campaign, d.Channel, d.Amount, d.Currency, d.Date, d.ReceiptNo,
+                d.OfficialReceiptNumber, d.Status, d.ConfirmedAmountTry }).ToListAsync(ct);
+        if (donations.Count == 0) return [];
+        var refunds = (await db.CampaignOrderRefunds.AsNoTracking().Where(r => r.TenantId == tenantId &&
+                r.Payment.TenantId == tenantId && r.Payment.Donation.TenantId == tenantId &&
+                r.Payment.Donation.MemberId == memberId && r.Payment.Donation.DonorId == r.Payment.Order.DonorId &&
+                r.CashflowEntry.TenantId == tenantId && r.Status != OrderRefundStatus.Cancelled)
+            .Select(r => new { r.Payment.DonationId, r.Status, r.ReversedOriginalTry, r.CashflowEntry.Amount })
+            .ToListAsync(ct)).ToLookup(r => r.DonationId);
+        return donations.Select(d =>
+        {
+            var confirmed = refunds[d.Id].Where(r => r.Status == OrderRefundStatus.Confirmed).ToArray();
+            var returned = confirmed.Sum(r => r.Amount);
+            // Kur farkı bağıştan düşülmez. Yalnız asıl bağışa ait belgeli TL ters kaydı mahsup edilir.
+            var gross = d.ConfirmedAmountTry ?? (d.Currency == CurrencyCode.TRY ? d.Amount : (decimal?)null);
+            decimal? net = null;
+            if (d.Status == DonationStatus.Approved && gross.HasValue && returned <= d.Amount &&
+                (d.Currency == CurrencyCode.TRY || confirmed.All(r => r.ReversedOriginalTry.HasValue)))
+            {
+                var reversed = confirmed.Sum(r => r.ReversedOriginalTry ?? r.Amount);
+                if (reversed <= gross.Value) net = gross.Value - reversed;
+            }
+            return new MemberDonationView(d.Id, d.Campaign, d.Channel, d.Amount, d.Currency, d.Date, d.ReceiptNo,
+                d.OfficialReceiptNumber, d.Status, returned, refunds[d.Id].Any(r => r.Status == OrderRefundStatus.Pending), net);
+        }).ToList();
     }
 
-    public async Task<List<QurbaniRecord>> MyQurbaniAsync(Guid memberId, string donorName, CancellationToken ct = default)
+    public async Task<List<QurbaniRecord>> MyUnlinkedQurbaniAsync(Guid memberId, CancellationToken ct = default)
     {
         var tenantId = await RequireOwnerAsync(memberId, ct);
         var db = _db;
-        // Aynı adlı üyelerin kayıtları birbirine karışmamalı.
-        return await db.QurbaniRecords.AsNoTracking().Where(q => q.TenantId == tenantId && q.MemberId == memberId).OrderByDescending(q => q.SlaughterDate).ToListAsync(ct);
+        // Yalnız eski, mali kaydı olmayan ve açıkça bu üyeye ait belgeler.
+        var invalidRecords = QurbaniIssue.InvalidIds(db, tenantId);
+        return await db.QurbaniRecords.AsNoTracking().Where(q => q.TenantId == tenantId && q.MemberId == memberId &&
+            !invalidRecords.Contains(q.Id) && !db.Donations.Any(d => d.TenantId == tenantId && d.QurbaniRecordId == q.Id))
+            .OrderByDescending(q => q.SlaughterDate).ToListAsync(ct);
     }
 }

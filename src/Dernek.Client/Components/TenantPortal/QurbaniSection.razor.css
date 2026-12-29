@@ -1,114 +1,222 @@
-.qurbani-tabs {
+.qurbani-module-header {
     display: flex;
-    flex-wrap: wrap;
-    gap: .25rem 1.2rem;
-    border-bottom: 1px solid var(--ui-border);
-}
-
-.qurbani-tab {
-    display: inline-flex;
     align-items: center;
-    gap: .5rem;
-    min-height: 2.75rem;
-    padding: .4rem .35rem;
-    margin-bottom: -1px;
-    border-bottom: 3px solid transparent;
-    color: var(--ui-text2);
-    font-size: .88rem;
-    font-weight: 600;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .55rem 1rem;
+    margin-block-end: .65rem;
 }
 
-.qurbani-tab:hover,
-.qurbani-tab:focus-visible {
-    color: var(--ui-text);
+.qurbani-module-header h1 {
+    margin: 0;
+    font-size: clamp(1.125rem, 2vw, 1.5rem);
+    font-weight: 700;
 }
 
-.qurbani-tab.active {
-    border-color: var(--ui-primary);
-    color: var(--ui-primary);
+@media (max-width: 30rem) {
+    .qurbani-tabs ::deep .ui-workspace-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .qurbani-tabs ::deep .ui-workspace-tabs > a {
+        justify-content: center;
+        white-space: normal;
+        text-align: center;
+        min-width: 0;
+        padding-inline: .2rem;
+        min-height: 2.75rem;
+        line-height: 1.25;
+    }
+    .qurbani-tabs ::deep .material-symbols-outlined { display: none; }
 }
 
-.qurbani-tab ::deep .material-symbols-outlined {
-    font-size: 1.15rem;
+.qurbani-ledger {
+    container: qurbani-records / inline-size;
+    min-width: 0;
+    border: 1px solid var(--ui-border);
+    border-radius: var(--ui-radius-sm);
+    background: var(--ui-surface);
 }
 
-.qurbani-tab-badge {
-    padding: .1rem .4rem;
-    border-radius: .25rem;
-    font-size: .72rem;
-    font-weight: 650;
-    font-variant-numeric: tabular-nums;
+.qurbani-ledger-bar {
+    padding: .45rem .6rem;
+    border-bottom: 1px solid var(--ui-border);
+    border-start-start-radius: inherit;
+    border-start-end-radius: inherit;
     background: var(--ui-surface2);
-    color: var(--ui-text2);
 }
 
-.qurbani-tab-badge.warn {
-    background: color-mix(in srgb, var(--ui-warn) 12%, var(--ui-surface));
-    color: var(--ui-warn);
-}
-
-.qurbani-record-filter ::deep .ui-field {
+.qurbani-ledger-bar dl {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: .35rem 0;
     margin: 0;
 }
-
-.qurbani-record-filter ::deep .ui-field label {
-    font-size: .78rem;
-    white-space: nowrap;
+.qurbani-ledger-bar dl div {
+    display: grid;
+    min-width: 0;
+    gap: .12rem;
+    padding-inline: .75rem;
+    border-inline-end: 1px solid var(--ui-border);
 }
+.qurbani-ledger-bar dl div:first-child { padding-inline-start: .15rem; }
+.qurbani-ledger-bar dl div:last-child { border: 0; }
+.qurbani-ledger-bar dt { color: var(--ui-text2); font-size: .73rem; font-weight: 600; }
+.qurbani-ledger-bar dd { margin: 0; font-size: .92rem; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.qurbani-ledger-attention { color: var(--ui-warn); }
 
-.qurbani-share-count {
-    font-variant-numeric: tabular-nums;
+.qurbani-ledger ::deep .ui-data-grid.qurbani-record-grid {
+    border: 0;
+    border-radius: 0;
 }
-
-.qurbani-donor-col {
-    min-width: 12.5rem;
+.qurbani-ledger ::deep .qurbani-record-grid .ui-grid-tools--inline {
+    justify-content: flex-start;
+    gap: .45rem;
+    padding: .4rem .6rem;
+    border-top: 0;
 }
+.qurbani-ledger ::deep .qurbani-record-grid .ui-grid-search {
+    max-width: 24rem;
+    background: var(--ui-surface2);
+    border-radius: var(--ui-control-radius);
+}
+.qurbani-ledger ::deep .qurbani-record-grid .ui-grid-search input { padding-block: .42rem; font-size: .84rem; }
+.qurbani-ledger ::deep .qurbani-record-grid .ui-grid-options { margin-inline-start: auto; }
+.qurbani-ledger ::deep .qurbani-record-grid .ui-grid-options > summary { min-height: 2rem; border-radius: var(--ui-radius-sm); }
+.qurbani-ledger ::deep .qurbani-record-grid .ui-grid-footer { min-height: 2.2rem; padding: .35rem .6rem; }
+.qurbani-ledger ::deep .qurbani-record-grid .ui-grid-scroll { max-height: min(64vh, 43rem); }
+.qurbani-ledger ::deep .qurbani-record-grid table.ui-grid { min-width: 0; table-layout: fixed; }
+.qurbani-ledger ::deep .qurbani-record-grid table.ui-grid th { height: 2.65rem; padding-inline: .65rem; }
+.qurbani-ledger ::deep .qurbani-record-grid table.ui-grid td { height: 3rem; padding: .28rem .65rem; }
+.qurbani-ledger ::deep .qurbani-record-grid .ui-grid-filter-row input { min-width: 0; }
+.qurbani-ledger ::deep .qurbani-record-grid th:nth-child(1) { width: 23%; }
+.qurbani-ledger ::deep .qurbani-record-grid th:nth-child(2) { width: 22%; }
+.qurbani-ledger ::deep .qurbani-record-grid th:nth-child(3) { width: 16%; }
+.qurbani-ledger ::deep .qurbani-record-grid th:nth-child(4) { width: 13%; }
+.qurbani-ledger ::deep .qurbani-record-grid th:nth-child(6) { width: 8.5rem; }
 
-.qurbani-cell-main {
-    font-weight: 600;
+.qurbani-record-name {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: .15rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
     color: var(--ui-text);
-    line-height: 1.35;
+    text-align: start;
+    font: inherit;
+    cursor: pointer;
 }
 
-.qurbani-cell-sub {
-    color: var(--ui-text2);
-    font-size: .76rem;
-    line-height: 1.35;
-}
+.qurbani-record-name strong { font-weight: 650; }
 
-.qurbani-group-tags {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: .3rem;
-    margin-top: .22rem;
-}
-
-.qurbani-group-link {
-    display: inline-flex;
-    align-items: center;
-    padding: .12rem .5rem;
-    border-radius: 999px;
-    background: var(--ui-primary-light);
-    color: var(--ui-primary);
-    font-size: .72rem;
-    font-weight: 600;
-}
-
-.qurbani-group-link:hover {
-    text-decoration: underline;
-}
-
-.qurbani-status-stack {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: .25rem;
-}
-
-.qurbani-actions-col {
-    text-align: right;
+.qurbani-record-name > *,
+.qurbani-record-location .qurbani-cell-main,
+.qurbani-record-location .qurbani-cell-sub {
+    overflow: hidden;
     white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.qurbani-record-name:hover strong { color: var(--ui-primary); text-decoration: underline; }
+.qurbani-record-name:focus-visible,
+.qurbani-record-detail-button:focus-visible { outline: 2px solid var(--ui-primary); outline-offset: 2px; }
+.qurbani-record-mobile-status { display: none; }
+
+.qurbani-share-count,
+.qurbani-record-amount { font-variant-numeric: tabular-nums; }
+.qurbani-cell-main { color: var(--ui-text); font-weight: 550; line-height: 1.25; }
+.qurbani-cell-sub { color: var(--ui-text2); font-size: .74rem; line-height: 1.25; }
+.qurbani-record-amount .qurbani-cell-main { font-weight: 650; }
+.qurbani-record-amount > div,
+.qurbani-record-status .qurbani-cell-sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+}
+.qurbani-record-amount .qurbani-cell-sub { margin-top: .18rem; }
+.qurbani-record-status .qurbani-cell-sub { margin-top: .15rem; }
+.qurbani-record-status ::deep .ui-chip { max-inline-size: 100%; white-space: normal; }
+.qurbani-record-pending { color: var(--ui-warn); font-size: .73rem; font-weight: 630; }
+
+.qurbani-group-summary { display: flex; align-items: baseline; gap: .3rem; }
+.qurbani-group-summary span { flex-shrink: 0; }
+.qurbani-group-link {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ui-primary);
+    font-size: .74rem;
+    font-weight: 650;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.qurbani-group-link:hover { text-decoration: underline; }
+
+.qurbani-actions-col { text-align: end; white-space: nowrap; }
+.qurbani-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: .2rem; }
+.qurbani-row-actions ::deep .ui-btn { min-height: 1.75rem; padding: .15rem .32rem; gap: .22rem; flex: none; }
+.qurbani-row-actions ::deep .ui-btn .material-symbols-outlined { font-size: 1rem; }
+.qurbani-record-detail-button {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 1.7rem;
+    height: 1.7rem;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    color: var(--ui-text2);
+    cursor: pointer;
+}
+.qurbani-record-detail-button:hover {
+    border-color: var(--grid-line);
+    background: var(--grid-hover);
+    color: var(--ui-primary);
+}
+.qurbani-record-detail-button ::deep .material-symbols-outlined { font-size: 1.05rem; }
+
+@container qurbani-records (max-width: 62rem) {
+    .qurbani-ledger ::deep .qurbani-record-grid th:nth-child(6) { width: 5.125rem; }
+    .qurbani-row-actions ::deep .ui-btn {
+        justify-content: center;
+        inline-size: 1.75rem;
+        padding: 0;
+        font-size: 0;
+        gap: 0;
+    }
+}
+
+@container qurbani-records (max-width: 48rem) {
+    .qurbani-ledger ::deep .qurbani-record-grid thead tr > :is(th, td):nth-child(2),
+    .qurbani-ledger ::deep .qurbani-record-grid thead tr > :is(th, td):nth-child(3),
+    .qurbani-ledger ::deep .qurbani-record-grid thead tr > :is(th, td):nth-child(5),
+    .qurbani-record-location,
+    .qurbani-record-shares,
+    .qurbani-record-status { display: none; }
+    .qurbani-ledger ::deep .qurbani-record-grid th:nth-child(1) { width: auto; }
+    .qurbani-ledger ::deep .qurbani-record-grid th:nth-child(4) { width: clamp(6rem, 28%, 10rem); }
+    .qurbani-record-mobile-status {
+        display: block;
+        color: var(--ui-text2);
+        font-size: .72rem;
+    }
+}
+
+@container qurbani-records (max-width: 30rem) {
+    .qurbani-ledger-bar dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .qurbani-ledger-bar dl div {
+        padding-inline: .35rem;
+    }
+    .qurbani-ledger-bar dl div:nth-child(even) { border: 0; }
+    .qurbani-ledger-bar dl div:first-child { padding-inline-start: .35rem; }
+    .qurbani-ledger ::deep .qurbani-record-grid .ui-grid-search { flex-basis: 100%; max-width: none; }
+    .qurbani-ledger ::deep .qurbani-record-grid .ui-grid-filters { display: contents; }
+    .qurbani-ledger ::deep .qurbani-record-grid th:nth-child(4) { width: 6rem; }
+    .qurbani-ledger ::deep .qurbani-record-grid th:nth-child(6) { width: 4.5rem; }
+    .qurbani-record-name strong { white-space: normal; overflow-wrap: anywhere; }
+    .qurbani-ledger ::deep .qurbani-record-grid table.ui-grid :is(td, th) { padding-inline: .38rem; }
 }
 
 .qurbani-detail-hero {
@@ -118,7 +226,7 @@
     flex-wrap: wrap;
     gap: .75rem;
     padding: .9rem 1rem;
-    border-radius: .75rem;
+    border-radius: var(--ui-control-radius);
     background: var(--ui-surface2);
     border: 1px solid var(--ui-border);
     margin-bottom: 1rem;
@@ -146,7 +254,7 @@
 .qurbani-detail-box {
     padding: .9rem 1rem;
     border: 1px solid var(--ui-border);
-    border-radius: .75rem;
+    border-radius: var(--ui-control-radius);
     background: var(--ui-surface);
 }
 
@@ -214,43 +322,21 @@
     justify-content: space-between;
     gap: .5rem;
     padding: .4rem .6rem;
-    border-radius: .45rem;
+    border-radius: var(--ui-radius-sm);
     background: var(--ui-surface2);
-}
-
-.qurbani-receipt-card {
-    display: grid;
-    gap: .9rem;
-}
-
-.qurbani-receipt-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .75rem;
-}
-
-.qurbani-receipt-no {
-    font-size: 1rem;
-    font-weight: 650;
-}
-
-.qurbani-receipt-amount {
-    padding: .85rem 1rem;
-    border-radius: .65rem;
-    background: var(--ui-primary-light);
-    color: var(--ui-primary);
-    font-size: 1.55rem;
-    font-weight: 750;
-    font-variant-numeric: tabular-nums;
-    text-align: center;
 }
 
 @media (max-width: 44rem) {
     .qurbani-detail-grid {
         grid-template-columns: 1fr;
     }
-    .qurbani-tabs {
-        column-gap: .75rem;
-    }
+}
+
+.qurbani-reference, .qurbani-detail-groups li { overflow-wrap: anywhere; }
+.qurbani-detail-groups li { flex-wrap: wrap; gap: .25rem .75rem; }
+.qurbani-detail-box p { margin: .45rem 0; }
+
+@container qurbani-records (max-width: 740px) {
+    .qurbani-ledger-bar dl { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: .6rem; }
+    .qurbani-ledger-bar dl div:nth-child(odd) { padding-inline-start: .15rem; }
 }

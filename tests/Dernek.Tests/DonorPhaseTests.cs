@@ -18,6 +18,82 @@ public sealed class DonorPhaseTests
         true,"notice","Yazılı",false,false,"","");
 
     [Fact]
+    public void SimilarProfilesRespectNamesCountriesTenantsAndDistinctIdentities()
+    {
+        var tenant = Guid.NewGuid();
+        Donor Person(string name, string? number = null) => new()
+        {
+            TenantId = tenant, Name = name, Country = "Türkiye", ContactPhone = number
+        };
+        var a = Person("  Işık  İNCİ", "0 (532) 111 22 33");
+        var b = Person("ışık inci", "+90 532 111 22 33");
+        b.Country = "TR";
+        var sameHouse = Person("Başka İsim", b.ContactPhone);
+        var other = Person(b.Name, b.ContactPhone);
+        other.TenantId = Guid.NewGuid();
+        var unrelated = Person(b.Name);
+        var matches = DonorProfileRules.FindMatches([a, b, sameHouse, other, unrelated]);
+        Assert.Equal(2, matches.Count);
+        Assert.Equal(new DonorMatch(b.Id, DonorMatchReason.Phone), matches[a.Id]);
+        Assert.Equal(new DonorMatch(a.Id, DonorMatchReason.Phone), matches[b.Id]);
+
+        b.ContactPhone = null;
+        a.ContactEmail = "abc@test.invalid";
+        b.ContactEmail = "  ABC@test.invalid";
+        Assert.Equal(DonorMatchReason.Email, DonorProfileRules.FindMatches([a,b])[a.Id].Reason);
+        b.Type = DonorProfileRules.Organization;
+        Assert.Empty(DonorProfileRules.FindMatches([a,b]));
+        b.Type = a.Type;
+        a.IdentityNumber = "12345678901";
+        b.IdentityNumber = "12345678902";
+        Assert.Empty(DonorProfileRules.FindMatches([a,b]));
+        b.IdentityNumber = "12345 678901";
+        b.Country = "DE";
+        Assert.Empty(DonorProfileRules.FindMatches([a,b]));
+        b.Country = "Turkey";
+        Assert.Equal(DonorMatchReason.Identity, DonorProfileRules.FindMatches([a,b])[b.Id].Reason);
+        a.MemberId = b.MemberId = Guid.NewGuid();
+        Assert.Equal(DonorMatchReason.Member, DonorProfileRules.FindMatches([a,b])[b.Id].Reason);
+    }
+
+    [Fact]
+    public async Task RegistryWarnsForLegacyContactsWithoutChangingTransactionsOrDisclosingMatchesToFinanceOnly()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        var tenant = new TenantContext();
+        var user = new CurrentUserContext();
+        await using var db = new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseSqlite(connection).Options, tenant);
+        await db.Database.EnsureCreatedAsync();
+        var a = new Tenant { Code = "R", Slug = "registry" };
+        tenant.Set(a.Id, null, null);
+        var admin = new AppUser { TenantId = a.Id, Role = UserRole.TenantAdmin, Code = "A", Email = "admin@test.invalid" };
+        db.AddRange(a,admin);
+        await db.SaveChangesAsync();
+        user.Set("Admin", null, admin.Id);
+        var service = new MemberService(db, tenant, user);
+        var existing = await service.SaveDonorProfileAsync(null, Profile("  Işık  İNCİ", ""));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveDonorProfileAsync(null, Profile("ışık inci","")));
+        var legacy = new Donor { TenantId = a.Id, Name = "ışık inci", Code = "OLD", Country = "TR", ContactPhone = "+90 532 111 22 33" };
+        db.AddRange(legacy, new Donation { TenantId = a.Id, Code = "TX", DonorId = legacy.Id, Amount = 99 });
+        await db.SaveChangesAsync();
+        var report = await service.GetDonorRegistryAsync();
+        Assert.True(report.CanEdit);
+        Assert.Equal(2, report.Matches.Count);
+        Assert.Equal(legacy.Id, report.Matches[existing].OtherId);
+        Assert.Equal(legacy.Id, (await db.Donations.SingleAsync()).DonorId);
+        Assert.Equal(2, await db.Donors.CountAsync());
+        db.Add(new TenantAccessProfile { TenantId = a.Id, UserId = admin.Id, ChangedByUserId = admin.Id, Finance = true });
+        await db.SaveChangesAsync();
+        var financial = await service.GetDonorRegistryAsync();
+        Assert.True(financial.CanReadHistory);
+        Assert.False(financial.CanEdit);
+        Assert.Empty(financial.Matches);
+        Assert.All(financial.Donors, d => { Assert.Null(d.ContactPhone); Assert.Null(d.ContactEmail); Assert.Null(d.IdentityNumber); });
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetDonorAsync(existing));
+    }
+
+    [Fact]
     public async Task ProfileReplayVersionAndRelationshipEvidenceAreTenantScoped()
     {
         await using var connection=new SqliteConnection("Data Source=:memory:");await connection.OpenAsync();
@@ -101,6 +177,8 @@ public sealed class DonorPhaseTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => activity.RedeemAsync("other-tenant", invitation, default));
         var session = await activity.RedeemAsync(organization.Slug, invitation, default);
         Assert.Empty((await activity.ReadAsync(anonymous, session)).Orders);
+        var anotherLogin = new ClaimsPrincipal(new ClaimsIdentity([], "portal"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => activity.ReadAsync(anotherLogin, session));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => activity.RedeemAsync(organization.Slug, invitation, default));
         var current = Assert.Single((await relationships.ListAsync(donor.Id)).Access);
         await relationships.RevokeAsync(donor.Id, request, current.Revision);

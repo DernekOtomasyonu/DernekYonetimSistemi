@@ -6541,6 +6541,9 @@ namespace Dernek.Persistence.PostgreSql.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("DocumentPrintTemplates")
+                        .HasColumnType("text");
+
                     b.Property<string>("DonationAmountPresets")
                         .HasColumnType("text");
 

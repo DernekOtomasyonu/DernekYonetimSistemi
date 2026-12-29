@@ -28,14 +28,9 @@ public sealed class CampaignOrderService(DernekDbContext db,ITenantContext tenan
     internal const decimal MaxAmount=9999999999999999m;
     internal static bool ValidAmount(decimal value)=>value>0&&value<=MaxAmount&&decimal.Round(value,2)==value;
 
-    private async Task<(Guid Tenant,Guid Actor)> ScopeAsync(CancellationToken ct)
-    {
-        var id=tenant.TenantId??throw new UnauthorizedAccessException();
-        var actor=user.UserId??throw new UnauthorizedAccessException();
-        await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Finance,ct);
-        if(!await db.Tenants.AnyAsync(x=>x.Id==id&&x.Status==TenantStatus.Active,ct))throw new UnauthorizedAccessException();
-        return(id,actor);
-    }
+    private Task<(Guid Tenant, Guid Actor)> ScopeAsync(CancellationToken ct) =>
+        PermissionPolicy.FinanceScopeAsync(db, tenant, user, ct);
+
 
     private IQueryable<CampaignOrderPayment> Payments(Guid tenantId,Guid orderId)=>db.CampaignOrderPayments.Where(x=>x.TenantId==tenantId&&x.OrderId==orderId);
     private IQueryable<CampaignOrderRefund> Refunds(Guid tenantId,Guid orderId)=>db.CampaignOrderRefunds.Where(x=>x.TenantId==tenantId&&x.Payment.OrderId==orderId);
@@ -225,6 +220,7 @@ public sealed class CampaignOrderService(DernekDbContext db,ITenantContext tenan
 
     public async Task<Guid> RequestRefundAsync(Guid orderId,OrderRefundInput input,CancellationToken ct=default)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         var(id,actor)=await ScopeAsync(ct);
         if(input.CommandId==Guid.Empty||!ValidAmount(input.Amount)||string.IsNullOrWhiteSpace(input.Reason)||input.Reason.Length>500)
             throw new InvalidOperationException("Geçerli iade tutarı ve gerekçe zorunludur.");
@@ -234,13 +230,16 @@ public sealed class CampaignOrderService(DernekDbContext db,ITenantContext tenan
         var payment=await Payments(id,orderId).Include(x=>x.Donation).SingleOrDefaultAsync(x=>x.Id==input.PaymentId&&x.Donation.Status==DonationStatus.Approved,ct)??throw new InvalidOperationException("Onaylı ödeme seçiniz.");
         if(order.Status==CampaignOrderStatus.Cancelled||!await db.EvidenceDocuments.AnyAsync(x=>x.TenantId==id&&x.Id==input.EvidenceId,ct))
             throw new InvalidOperationException("İade dayanak belgesi zorunludur.");
+        await ShareLifecycle.EnsureRefundableAsync(db, id, orderId, ct);
         var priorAmounts=(await db.CampaignOrderRefunds.Where(x=>x.TenantId==id&&x.PaymentId==payment.Id&&x.Status!=OrderRefundStatus.Cancelled).Select(x=>x.CashflowEntry.Amount).ToListAsync(ct)).Sum();
         if(input.Amount>payment.Donation.Amount-priorAmounts)throw new InvalidOperationException("İade tutarı onaylı ödeme tutarını aşamaz.");
         var cash=new CashflowEntry{TenantId=id,Code=$"REF-{Guid.NewGuid():N}",Date=DateTime.UtcNow.Date,Description=$"{order.Code} iade talebi",
             Direction=FlowDirection.Out,Category=CashflowCategory.DonationRefund,Amount=input.Amount,Currency=order.Currency,EvidenceDocumentId=input.EvidenceId,RecordedByUserId=actor,Status=MovementStatus.Pending,Branch="Genel Merkez"};
         db.CashflowEntries.Add(cash);db.CampaignOrderRefunds.Add(new(){Id=input.CommandId,TenantId=id,Code=$"ORF-{input.CommandId:N}",PaymentId=payment.Id,CashflowEntry=cash,CashflowEntryId=cash.Id,Reason=input.Reason.Trim(),RequestedBy=actor});
         order.Revision=Guid.NewGuid();order.Operation.Revision=Guid.NewGuid();
-        await SaveAsync(order,actor,OperationEventKind.OrderRefundRequested,"iade mutabakatı hazırlandı",ct);return input.CommandId;
+        await SaveAsync(order,actor,OperationEventKind.OrderRefundRequested,"iade mutabakatı hazırlandı",ct);
+        await tx.CommitAsync(ct);
+        return input.CommandId;
     }
     public async Task CancelRefundAsync(Guid orderId,Guid refundId,OrderCancelInput input,CancellationToken ct=default)
     {

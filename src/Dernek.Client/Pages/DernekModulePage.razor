@@ -1,20 +1,99 @@
+@page "/association"
 @page "/association/modules/{Slug}"
+@page "/association/settings"
+@page "/association/settings/{SettingsSection}"
+@page "/association/modules/sacrifice-management/{SacrificeSection}"
+@page "/association/modules/sustainable-aid/{Action}"
+@page "/association/modules/sustainable-aid/{ProgramId:guid}"
+@page "/association/modules/sustainable-aid/{ProgramId:guid}/donations/{Action}"
 @attribute [Authorize(Roles = "TenantAdmin,PlatformAdmin")]
+@implements IDisposable
 @inject NavigationManager Nav
 
-<PageTitle>@($"{ModuleCatalog.ById(Slug).Label} | DernekOtomasyonu")</PageTitle>
-
-@if (SettingsCatalog.FromLegacyModule(Slug) is null)
-{
-    <DernekPortal Slug="@Slug" />
-}
+<PageTitle>@DocumentTitle | DernekOtomasyonu</PageTitle>
+<DernekPortal Slug="@Module" SettingsPage="@(Module == "settings" ? SettingsSection ?? "" : "")"
+              SacrificePage="@(Module == "sacrifice-management" ? EffectiveSacrificeSection : "")"
+              SustainableView="@(Module == "sustainable-aid" ? SustainableView : SustainableSection.ViewMode.List)"
+              SustainableProgramId="@(Module == "sustainable-aid" ? ProgramId : null)" />
 
 @code {
-    [Parameter] public string Slug { get; set; } = "";
+    [Parameter] public string? Slug { get; set; }
+    [Parameter] public string? SettingsSection { get; set; }
+    [Parameter] public string? SacrificeSection { get; set; }
+    [Parameter] public Guid? ProgramId { get; set; }
+    [Parameter] public string? Action { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] private string? LegacyTab { get; set; }
+
+    private string Path => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/');
+    private string Module => Path.Equals(AppRoutes.AssociationHome, StringComparison.OrdinalIgnoreCase) ? "overview"
+        : IsUnder(AppRoutes.AssociationSettings) ? "settings"
+        : IsUnder(AppRoutes.AssociationSacrificePath(null)) ? "sacrifice-management"
+        : IsUnder(AppRoutes.AssociationSustainable) ? "sustainable-aid"
+        : Slug ?? "overview";
+
+    private bool IsUnder(string route) => Path.Equals(route, StringComparison.OrdinalIgnoreCase) ||
+        Path.StartsWith(route + "/", StringComparison.OrdinalIgnoreCase);
+
+    private string EffectiveSacrificeSection => SacrificeSection is "groups" or "field" ? SacrificeSection : "";
+    private SustainableSection.ViewMode SustainableView => (ProgramId.HasValue, Action is not null) switch
+    {
+        (false, true) => SustainableSection.ViewMode.New,
+        (true, false) => SustainableSection.ViewMode.Program,
+        (true, true) => SustainableSection.ViewMode.Donation,
+        _ => SustainableSection.ViewMode.List
+    };
+
+    private string DocumentTitle => Module switch
+    {
+        "settings" => SettingsCatalog.Find(SettingsSection)?.Title ?? "Ayarlar",
+        "sacrifice-management" => EffectiveSacrificeSection switch
+        {
+            "groups" => "Kurban Hisse Grupları",
+            "field" => "Hayvan Kesim Takibi",
+            _ => "Kurban Bağışları"
+        },
+        "sustainable-aid" => SustainableView switch
+        {
+            SustainableSection.ViewMode.New => "Yeni Sürdürülebilir Yardım Programı",
+            SustainableSection.ViewMode.Program => "Program Detayı",
+            SustainableSection.ViewMode.Donation => "Programa Bağış Kaydı",
+            _ => "Sürdürülebilir Yardımlar"
+        },
+        _ => ModuleCatalog.ById(Module).Label
+    };
+
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
 
     protected override void OnParametersSet()
     {
-        if (SettingsCatalog.FromLegacyModule(Slug) is { } section)
-            Nav.NavigateTo(string.IsNullOrEmpty(section) ? AppRoutes.AssociationSettings : AppRoutes.AssociationSettingPath(section), replace: true);
+        if (Module == "content-management" || (Module == "settings" && SettingsSection == "content"))
+            Nav.NavigateTo(AppRoutes.AssociationHome, replace: true);
+        else if (Module == "integrations")
+            Nav.NavigateTo(AppRoutes.AssociationSettings, replace: true);
+        else if (Module == "settings" && SettingsSection == "website")
+            Nav.NavigateTo(AppRoutes.AssociationSettingPath("social-profiles"), replace: true);
+        else if (Module == "settings" && SettingsSection == "mobile")
+            Nav.NavigateTo(AppRoutes.AssociationSettings, replace: true);
+        else if (Module == "settings" && SettingsSection == "member-portal")
+            Nav.NavigateTo(AppRoutes.AssociationSettingPath("payments"), replace: true);
+        else if (Slug is not null && SettingsCatalog.FromLegacyModule(Slug) is { } settings)
+            Nav.NavigateTo(settings.Length == 0 ? AppRoutes.AssociationSettings : AppRoutes.AssociationSettingPath(settings), replace: true);
+        else if (Module == "sacrifice-management" && (LegacyTab is not null || (SacrificeSection is not null && EffectiveSacrificeSection.Length == 0)))
+        {
+            var section = SacrificeSection ?? LegacyTab;
+            Nav.NavigateTo(AppRoutes.AssociationSacrificePath(section is "groups" or "field" ? section : null), replace: true);
+        }
+        else if (Module == "sustainable-aid" && Action is not null && !Action.Equals("new", StringComparison.OrdinalIgnoreCase))
+            Nav.NavigateTo(ProgramId is { } id ? AppRoutes.AssociationSustainableProgramPath(id) : AppRoutes.AssociationSustainable, replace: true);
     }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        // The two parameterless routes use the same page and may have identical route values.
+        if (Slug is null && SettingsSection is null && SacrificeSection is null && ProgramId is null && Action is null &&
+            (Path.Equals(AppRoutes.AssociationHome, StringComparison.OrdinalIgnoreCase) ||
+             Path.Equals(AppRoutes.AssociationSettings, StringComparison.OrdinalIgnoreCase)))
+            _ = InvokeAsync(StateHasChanged);
+    }
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
 }

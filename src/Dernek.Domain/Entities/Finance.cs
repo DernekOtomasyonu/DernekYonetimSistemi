@@ -27,6 +27,31 @@ public class CashflowEntry : TenantEntity
     public string Branch { get; set; } = "";
     public MovementStatus Status { get; set; } = MovementStatus.Pending;
     public MovementStatus ApprovalStatus => Status;
+
+    public bool MatchesDonation(Donation donation) =>
+        TenantId == donation.TenantId && DonationId == donation.Id && Category == CashflowCategory.DonationIncome &&
+        Direction == FlowDirection.In && Amount > 0 && Amount == donation.Amount && Currency == donation.Currency &&
+        (MemberId == null || MemberId == donation.MemberId) && donation.Status switch
+        {
+            DonationStatus.PendingReconciliation => Status == MovementStatus.Pending && ConfirmedAtUtc == null &&
+                ConfirmedByUserId == null && ConfirmedAmountTry == null && PaymentReference == null && PaymentAccount == null,
+            DonationStatus.Approved => Status == MovementStatus.Approved && ConfirmedAmountTry == donation.ConfirmedAmountTry,
+            DonationStatus.Cancelled => Status == MovementStatus.Cancelled,
+            _ => false
+        };
+
+    // İki hareket aynı bağışı işaret ederse birini rastgele seçmeyiz.
+    public static Dictionary<Guid, CashflowEntry> DonationIndex(IEnumerable<Donation> donations, IEnumerable<CashflowEntry> entries)
+    {
+        var byId = entries.Where(c => c.DonationId.HasValue).ToLookup(c => (c.TenantId, Id: c.DonationId!.Value));
+        var result = new Dictionary<Guid, CashflowEntry>();
+        foreach (var donation in donations)
+        {
+            var rows = byId[(donation.TenantId, donation.Id)];
+            if (rows.Count() == 1 && rows.First().MatchesDonation(donation)) result.Add(donation.Id, rows.First());
+        }
+        return result;
+    }
 }
 
 public class Donation : TenantEntity

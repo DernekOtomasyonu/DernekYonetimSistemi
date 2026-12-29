@@ -12,25 +12,35 @@
 <UiAlert Text="@_error" IsError="true" /><UiAlert Text="@_message" />
 @if (Slug == "bank-reconciliation")
 {
-    <UiGrid TItem="BankStatement" Schema="@StatementSchema" Items="@_statements" Title="Banka Ekstreleri" Icon="account_balance">
-        <RowTemplate Context="s"><td>@AccountName(s.FinanceAccountId)</td><td>@UiFormat.Date(s.StartDateUtc) – @UiFormat.Date(s.EndDateUtc)</td><td>@s.OpeningBalance.ToString("N2")</td><td>@s.ClosingBalance.ToString("N2")</td><td><StatusBadge Text="@(s.ReconciledAtUtc.HasValue ? "Kapalı" : "Açık")" /></td><td><UiButton Variant="Text" Small="true" OnClick="() => SelectAsync(s)">Hareketler</UiButton></td></RowTemplate>
-    </UiGrid>
-    @if (_selected is { } statement)
-    {
-        <UiGrid TItem="BankStatementLine" Schema="@LineSchema" Items="@_lines" Title="@($"Ekstre: {AccountName(statement.FinanceAccountId)}")" Icon="receipt_long">
-            <ToolbarActions>@if (!statement.ReconciledAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="FinalizeAsync">Mutabakatı Kapat</UiButton> }</ToolbarActions>
-            <RowTemplate Context="r"><td>@UiFormat.Date(r.DateUtc)</td><td>@r.Reference</td><td>@r.Description</td><td>@r.Amount.ToString("N2")</td><td>@(r.MatchedCashflowId.HasValue ? "Eşleşti" : "Bekliyor")</td><td>@if (!r.MatchedCashflowId.HasValue && !statement.ReconciledAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="() => OpenMatch(r)">Eşleştir</UiButton> }</td></RowTemplate>
+    <UiWorkspaceTabs Label="Banka mutabakatı" Tabs="@Tabs" @bind-Value="_tab" />
+    <div hidden="@(_tab != "list")">
+        <UiGrid TItem="BankStatement" Schema="@StatementSchema" Items="@_statements" Title="Banka Ekstreleri" Icon="account_balance">
+            <RowTemplate Context="s"><td>@AccountName(s.FinanceAccountId)</td><td>@UiFormat.Date(s.StartDateUtc) – @UiFormat.Date(s.EndDateUtc)</td><td>@s.OpeningBalance.ToString("N2")</td><td>@s.ClosingBalance.ToString("N2")</td><td><StatusBadge Text="@(s.ReconciledAtUtc.HasValue ? "Kapalı" : "Açık")" /></td><td><UiButton Variant="Text" Small="true" OnClick="() => SelectAsync(s, openDetails: true)">Hareketler</UiButton></td></RowTemplate>
         </UiGrid>
-    }
+    </div>
+    <div hidden="@(_tab != "detail")">
+        @if (_selected is { } statement)
+        {
+            <UiGrid TItem="BankStatementLine" Schema="@LineSchema" Items="@_lines" Title="@($"Ekstre: {AccountName(statement.FinanceAccountId)}")" Icon="receipt_long">
+                <TitlebarActions>@if (!statement.ReconciledAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="FinalizeAsync">Mutabakatı Kapat</UiButton> }</TitlebarActions>
+                <RowTemplate Context="r"><td>@UiFormat.Date(r.DateUtc)</td><td>@r.Reference</td><td>@r.Description</td><td>@r.Amount.ToString("N2")</td><td>@(r.MatchedCashflowId.HasValue ? "Eşleşti" : "Bekliyor")</td><td>@if (!r.MatchedCashflowId.HasValue && !statement.ReconciledAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="() => OpenMatch(r)">Eşleştir</UiButton> }</td></RowTemplate>
+            </UiGrid>
+        }
+    </div>
 }
 else
 {
-    <UiGrid TItem="PostingAccount" Schema="@MappingSchema" Items="@_mappings" Title="Muhasebe Hesap Eşlemeleri" Icon="calculate">
-        <RowTemplate Context="a"><td>@PurposeLabel(a.Purpose)</td><td>@a.AccountCode</td><td>@a.AccountName</td><td><UiButton Variant="Text" Small="true" OnClick="() => EditMapping(a)">Düzenle</UiButton></td></RowTemplate>
-    </UiGrid>
-    <UiGrid TItem="AccountingPeriod" Schema="@PeriodSchema" Items="@_periods" Title="Mali Dönemler" Icon="calendar_month">
-        <RowTemplate Context="p"><td>@p.Year</td><td>@(p.ClosedAtUtc.HasValue ? "Kapalı" : "Açık")</td><td>@(p.ClosingDebitTry?.ToString("N2") ?? "—")</td><td>@(p.ClosingCreditTry?.ToString("N2") ?? "—")</td><td>@if (!p.ClosedAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="() => OpenClose(p)">Dönemi Kapat</UiButton> }</td></RowTemplate>
-    </UiGrid>
+    <UiWorkspaceTabs Label="Muhasebe kontrolleri" Tabs="@ControlTabs" @bind-Value="_controlTab" />
+    <div hidden="@(_controlTab != "mapping")">
+        <UiGrid TItem="PostingAccount" Schema="@MappingSchema" Items="@_mappings" Title="Muhasebe Hesap Eşlemeleri" Icon="calculate">
+            <RowTemplate Context="a"><td>@PurposeLabel(a.Purpose)</td><td>@a.AccountCode</td><td>@a.AccountName</td><td><UiButton Variant="Text" Small="true" OnClick="() => EditMapping(a)">Düzenle</UiButton></td></RowTemplate>
+        </UiGrid>
+    </div>
+    <div hidden="@(_controlTab != "periods")">
+        <UiGrid TItem="AccountingPeriod" Schema="@PeriodSchema" Items="@_periods" Title="Mali Dönemler" Icon="calendar_month">
+            <RowTemplate Context="p"><td>@p.Year</td><td>@(p.ClosedAtUtc.HasValue ? "Kapalı" : "Açık")</td><td>@(p.ClosingDebitTry?.ToString("N2") ?? "—")</td><td>@(p.ClosingCreditTry?.ToString("N2") ?? "—")</td><td>@if (!p.ClosedAtUtc.HasValue) { <UiButton Variant="Text" Small="true" OnClick="() => OpenClose(p)">Dönemi Kapat</UiButton> }</td></RowTemplate>
+        </UiGrid>
+    </div>
 }
 <RecordFormDialog Visible="@_open" Title="@DialogTitle" Icon="description" SaveLabel="Kaydet" Error="@_error" OnClose="() => _open = false" OnSave="SaveAsync" Saving="@_saving">
     <RecordFormSection Title="İşlem bilgileri" Icon="description">
@@ -63,6 +73,18 @@ else
 </RecordFormDialog>
 
 @code {
+    private string _tab = "list";
+    private UiWorkspaceTabs.Tab[] Tabs =>
+    [
+        new("list", "Banka Ekstreleri", "account_balance"),
+        new("detail", "Ekstre Hareketleri", "receipt_long", _selected is null),
+    ];
+    private string _controlTab = "mapping";
+    private static readonly UiWorkspaceTabs.Tab[] ControlTabs =
+    [
+        new("mapping", "Hesap Eşlemeleri", "calculate"),
+        new("periods", "Mali Dönemler", "calendar_month"),
+    ];
     [Parameter] public string Slug { get; set; } = "";
     private string Title => Slug == "bank-reconciliation" ? "Banka Mutabakatı" : "Hesap Planı ve Mali Dönemler";
     private string Subtitle => Slug == "bank-reconciliation" ? "Belgeli ekstreler, birebir hareket eşleştirme ve bağımsız kapanış." : "Dernek hesap eşlemeleri ile dönem açılış, kontrol ve kapanış.";
@@ -84,7 +106,20 @@ else
     private static UiGridSchema<BankStatementLine> LineSchema { get; } = new(x=>x.Id,[new("Tarih",x=>x.DateUtc,x=>x.DateUtc),new("Referans",x=>x.Reference,x=>x.Reference),new("Açıklama",x=>x.Description,x=>x.Description),new("Tutar",x=>x.Amount,x=>x.Amount),new("Durum",x=>x.MatchedCashflowId.HasValue,x=>x.MatchedCashflowId.HasValue?"Eşleşti":"Bekliyor"),new("İşlem",null,null,Action:true)]);
     protected override async Task OnInitializedAsync() { await TenantInit.ApplyAsync(); await ReloadAsync(); }
     private async Task ReloadAsync() { try { _files = await Compliance.ListEvidenceAsync(); if (Slug == "bank-reconciliation") { _accounts = await Finance.ListAccountsAsync(); _statements = await Service.ListStatementsAsync(); _flows = await Finance.ListCashflowAsync(); if (_selected != null) await SelectAsync(_statements.Single(s=>s.Id==_selected.Id)); } else { _mappings = await Service.ListPostingAccountsAsync(); _periods = await Service.ListPeriodsAsync(); } } catch(Exception ex) { _error=ex.Message; } }
-    private async Task SelectAsync(BankStatement s) { _selected=s; _lines=await Service.ListStatementLinesAsync(s.Id); }
+    private async Task SelectAsync(BankStatement s, bool openDetails = false)
+    {
+        try
+        {
+            _lines = await Service.ListStatementLinesAsync(s.Id);
+            _selected = s;
+            if (openDetails)
+                _tab = "detail";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
     private void Open(string mode) { _mode=mode; _error=_evidence=_code=_name=_account=_csv=_movement=""; _start=_end=DateTime.Today.ToString("yyyy-MM-dd"); _open=true; }
     private void EditMapping(PostingAccount a) { Open("mapping"); _purpose=a.Purpose.ToString(); _code=a.AccountCode; _name=a.AccountName; _evidence=a.EvidenceDocumentId.ToString(); }
     private void OpenClose(AccountingPeriod p) { Open("close"); _year=p.Year.ToString(); }

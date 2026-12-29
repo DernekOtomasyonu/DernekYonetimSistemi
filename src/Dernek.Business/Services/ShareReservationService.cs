@@ -15,13 +15,9 @@ public sealed record ShareHistoryRow(Guid Id,DateTime OccurredAtUtc,CampaignShar
 
 public sealed class ShareReservationService(DernekDbContext db,ITenantContext tenant,ICurrentUserContext user)
 {
-    private async Task<(Guid Tenant,Guid Actor)> ScopeAsync(CancellationToken ct)
-    {
-        var id=tenant.TenantId??throw new UnauthorizedAccessException();var actor=user.UserId??throw new UnauthorizedAccessException();
-        await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Finance,ct);
-        if(!await db.Tenants.AnyAsync(x=>x.Id==id&&x.Status==TenantStatus.Active,ct))throw new UnauthorizedAccessException();
-        return(id,actor);
-    }
+    private Task<(Guid Tenant, Guid Actor)> ScopeAsync(CancellationToken ct) =>
+        PermissionPolicy.FinanceScopeAsync(db, tenant, user, ct);
+
     private async Task<CampaignOrder> OrderAsync(Guid id,Guid orderId,CancellationToken ct,bool tracking=true)
     {
         var query=tracking?db.CampaignOrders.AsQueryable():db.CampaignOrders.AsNoTracking();
@@ -77,7 +73,8 @@ public sealed class ShareReservationService(DernekDbContext db,ITenantContext te
         if(until<=now)throw new InvalidOperationException("Rezervasyon süresi geçersiz.");
         foreach(var previous in old){previous.Status=CapacityReservationStatus.Expired;previous.ReleasedAtUtc=now;previous.ReleaseReason="Expired";previous.Revision=Guid.NewGuid();}
         // Save expiry first within a single transaction to release the partial unique active slot.
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        // Bir tahsilatı saha siparişine bağlarken üst işlemin atomikliğini koru.
+        await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync(ct) : null;
         try
         {
             if(old.Count>0)
@@ -94,7 +91,7 @@ public sealed class ShareReservationService(DernekDbContext db,ITenantContext te
             }
             foreach(var unit in units)ShareLifecycle.Change(db,unit,CampaignShareStatus.Reserved,actor,input.CommandId,"Capacity reserved");
             await SaveAsync(order,actor,OperationEventKind.ShareReserved,"kapasite rezervasyonu kaydedildi",ct);
-            await tx.CommitAsync(ct);
+            if (tx != null) await tx.CommitAsync(ct);
         }
         catch{db.ChangeTracker.Clear();throw;}
     }

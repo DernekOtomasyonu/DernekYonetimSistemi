@@ -1,0 +1,72 @@
+.ui-workspace-tabs {
+    display: flex;
+    justify-content: flex-start;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    margin-bottom: .75rem;
+    background: var(--ui-surface2);
+    border: 1px solid var(--ui-navigation-divider);
+    scrollbar-width: thin;
+}
+
+.ui-workspace-tabs > :is(button, a) {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: .45rem;
+    min-height: 2.5rem;
+    padding: .45rem .875rem;
+    border: 0;
+    border-block-start: 2px solid transparent;
+    border-inline-end: 1px solid var(--ui-navigation-divider);
+    background: transparent;
+    color: var(--ui-menu-ink);
+    font: 500 .8125rem/1.3 var(--ui-font-body);
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 125ms ease, color 125ms ease;
+}
+
+.ui-workspace-tabs > :is([aria-pressed="true"], [aria-current="page"]) {
+    border-block-start-color: var(--ui-menu-ink);
+    background: var(--ui-card-hover);
+    color: var(--ui-text);
+}
+
+.ui-workspace-tabs > :is(button[aria-pressed="false"]:disabled, a[aria-disabled="true"]) {
+    opacity: .55;
+    cursor: default;
+}
+
+@media (hover: hover) {
+    .ui-workspace-tabs > :is(button[aria-pressed="false"]:enabled, a[href]:not([aria-current])):hover {
+        background: var(--ui-card-hover);
+    }
+}
+
+.ui-workspace-tabs > :is(button:enabled, a[href]):active {
+    background: var(--ui-card-hover);
+}
+
+.ui-workspace-tabs > :is(button, a):focus-visible {
+    outline: 2px solid var(--ui-input-outline);
+    outline-offset: -3px;
+}
+
+.ui-workspace-tabs ::deep .material-symbols-outlined {
+    font-size: 1rem;
+}
+
+@media (max-width: 40rem) {
+    .ui-workspace-tabs > :is(button, a) {
+        padding-inline: .65rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ui-workspace-tabs > :is(button, a) {
+        transition: none;
+    }
+}

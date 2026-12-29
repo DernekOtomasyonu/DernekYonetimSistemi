@@ -1,0 +1,61 @@
+.donor-directory-scope ::deep .donor-directory-dialog.wide {
+    max-width: 54rem;
+    border-radius: var(--ui-control-radius);
+}
+.donor-directory-scope ::deep .donor-directory-dialog .ui-dialog-body {
+    padding: .8rem;
+}
+.donor-directory-scope ::deep .donor-directory-dialog .ui-dialog-foot {
+    flex-wrap: wrap;
+    gap: .45rem;
+}
+.donor-directory-scope ::deep .directory-add {
+    margin-inline-end: auto;
+}
+.donor-directory-tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-bottom: .65rem;
+}
+.donor-directory-tools .ui-grid-search {
+    max-width: none;
+    min-width: min(14rem, 100%);
+}
+.donor-directory-tools ::deep .ui-field { margin: 0; }
+.donor-directory-scope ::deep .donor-directory-grid .ui-grid-scroll {
+    max-height: min(48vh, 27rem);
+    min-height: 8rem;
+}
+.donor-directory-scope ::deep .donor-directory-grid table.ui-grid {
+    min-width: 0;
+    table-layout: fixed;
+}
+.donor-directory-scope ::deep .donor-directory-grid table.ui-grid th:first-child { width: 43%; }
+.donor-directory-scope ::deep .donor-directory-grid table.ui-grid th:nth-child(2) { width: 21%; }
+.directory-row-label {
+    display: grid;
+    width: 100%;
+    gap: .12rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ui-radius-sm);
+    background: transparent;
+    color: var(--ui-text);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+.directory-row-label strong { font-weight: 650; }
+.directory-row-label:hover strong { text-decoration: underline; }
+.directory-row-label:focus-visible { outline: 2px solid var(--grid-accent); outline-offset: 2px; }
+.directory-code { font-variant-numeric: tabular-nums; }
+.directory-mobile-code { display: none; color: var(--ui-text2); }
+
+@media (max-width: 550px) {
+    .donor-directory-scope ::deep .donor-directory-grid table.ui-grid th:first-child { width: 72%; }
+    .donor-directory-scope ::deep .donor-directory-grid table.ui-grid :is(th, td):nth-child(2),
+    .donor-directory-scope ::deep .donor-directory-grid table.ui-grid :is(th, td):nth-child(3) { display: none; }
+    .directory-mobile-code { display: block; }
+}

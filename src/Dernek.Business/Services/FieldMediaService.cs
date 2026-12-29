@@ -23,7 +23,8 @@ public sealed class FieldMediaService(DernekDbContext db, FieldStaffService staf
     {
         var members = staff.ActiveMemberships(id, telegramId).Where(g => g.VerifiedAtUtc != null);
         return await db.Set<OperationFieldTask>().AsNoTracking().SingleOrDefaultAsync(t => t.TenantId == id && t.Id == key &&
-            t.State != FieldTaskState.Cancelled && members.Any(g => g.Id == t.GrantId), ct) ?? throw new KeyNotFoundException();
+            t.State != FieldTaskState.Cancelled && members.Any(g => g.Id == t.GrantId &&
+                g.OperationId == t.OperationId && g.SiteId == t.SiteId), ct) ?? throw new KeyNotFoundException();
     }
 
     private async Task<FieldMedia> OwnUpload(Guid id, long telegramId, Guid key, CancellationToken ct)
@@ -118,9 +119,23 @@ public sealed class FieldMediaService(DernekDbContext db, FieldStaffService staf
         return await FileAsync(media.TenantId, key, ct);
     }
 
-    internal async Task<MediaFileResult> FileAsync(Guid id, Guid key, CancellationToken ct) =>
-        await db.Set<FieldMediaFile>().AsNoTracking().Where(x => x.TenantId == id && x.MediaId == key)
-            .Select(x => new MediaFileResult(x.Bytes, x.Mime)).SingleOrDefaultAsync(ct) ?? throw new KeyNotFoundException();
+    internal Task<MediaFileResult> FileAsync(Guid id, Guid key, CancellationToken ct) =>
+        VerifiedFileAsync(db.Set<FieldMediaFile>().AsNoTracking().Where(x => x.TenantId == id && x.MediaId == key), ct);
+
+    internal static async Task<MediaFileResult> VerifiedFileAsync(IQueryable<FieldMediaFile> files, CancellationToken ct)
+    {
+        var file = await files.Select(f => new { f.Bytes, f.Mime, f.Hash }).SingleOrDefaultAsync(ct);
+        if (file == null || file.Bytes.Length is < 12 or > MaxBytes ||
+            !string.Equals(Hash(file.Bytes), file.Hash, StringComparison.OrdinalIgnoreCase))
+            throw new KeyNotFoundException();
+        var valid = file.Mime switch
+        {
+            "image/jpeg" => file.Bytes[0] == 0xff && file.Bytes[1] == 0xd8 && file.Bytes[^2] == 0xff && file.Bytes[^1] == 0xd9,
+            "video/mp4" => file.Bytes.AsSpan(4, 4).SequenceEqual("ftyp"u8),
+            _ => false
+        };
+        return valid ? new(file.Bytes, file.Mime) : throw new KeyNotFoundException();
+    }
 
     public async Task RetryAsync(Guid key, Guid revision, CancellationToken ct = default)
     {
@@ -140,7 +155,7 @@ public sealed class FieldMediaService(DernekDbContext db, FieldStaffService staf
         var (media, _, _) = await AdminAsync(key, ct);
         if (media.State != FieldMediaState.Published) throw new InvalidOperationException("Önce medya yayını onaylanmalıdır.");
         var id = media.TenantId;
-        var orders = db.CampaignOrders.Where(o => o.TenantId == id && o.Status == CampaignOrderStatus.Settled &&
+        var orders = db.CampaignOrders.Where(o => o.TenantId == id && o.Status == CampaignOrderStatus.Settled && o.FundingIssue == null &&
             (db.Set<FieldMediaWaterOrder>().Any(w => w.TenantId == id && w.OrderId == o.Id && w.MediaId == key) ||
             db.CampaignShares.Any(s => s.TenantId == id && s.OrderId == o.Id &&
                 db.Set<FieldMediaShare>().Any(l => l.TenantId == id && l.ShareId == s.Id && l.MediaId == key))));
@@ -168,7 +183,16 @@ public sealed class FieldMediaService(DernekDbContext db, FieldStaffService staf
             if (row.State == input.Decision && row.ReviewedBy == actor && row.ReviewEvidenceId == input.EvidenceId) return;
             if (row.Revision != input.Revision || !await db.EvidenceDocuments.AnyAsync(x => x.TenantId == row.TenantId && x.Id == input.EvidenceId, ct))
                 throw new InvalidOperationException("Güncel kayıt ve inceleme belgesi gereklidir.");
-            if (input.Decision == FieldMediaState.Published && row.State == FieldMediaState.PrivacyApproved && row.PrivacyReviewerId != actor && task.State == FieldTaskState.Approved)
+            if (input.Decision is FieldMediaState.PrivacyApproved or FieldMediaState.Published)
+            {
+                if (task.GrantId != row.GrantId)
+                    throw new InvalidOperationException("Dosyanın saha görevi ve personel ataması uyuşmuyor.");
+                try { await FileAsync(row.TenantId, key, ct); }
+                catch (KeyNotFoundException) { throw new InvalidOperationException("İşlenmiş dosya ve dosya özeti doğrulanamadı."); }
+            }
+            if (input.Decision == FieldMediaState.Published && row.State == FieldMediaState.PrivacyApproved &&
+                row.PrivacyReviewerId.HasValue && row.PrivacyReviewerId != actor && row.PrivacyEvidenceId.HasValue &&
+                task.State == FieldTaskState.Approved)
             {
                 if (task.WaterStageId.HasValue)
                 {
@@ -181,12 +205,14 @@ public sealed class FieldMediaService(DernekDbContext db, FieldStaffService staf
                 }
                 else
                 {
-                var shares = await (from item in db.Set<CampaignAllocationItem>() join slot in db.Set<CampaignAnimalSlot>()
-                    on new { item.TenantId, Id = item.SlotId } equals new { slot.TenantId, Id = (Guid?)slot.Id }
-                    where item.TenantId == row.TenantId && item.PlanId == task.PlanId && item.Committed && slot.AnimalId == task.AnimalId
-                    select item.ShareId).ToListAsync(ct);
-                if (shares.Count == 0) throw new InvalidOperationException("Doğrulanmış hisse kapsamı gereklidir.");
-                foreach (var share in shares) db.Add(new FieldMediaShare { TenantId = row.TenantId, MediaId = key, ShareId = share, Code = $"MS-{Guid.NewGuid():N}" });
+                    var shares = (await ShareLifecycle.TaskPlacementsAsync(db, task, ct)).Keys.ToList();
+                    if (shares.Count == 0 || shares.Count != await db.CampaignShares.CountAsync(s => s.TenantId == row.TenantId &&
+                        shares.Contains(s.Id) && s.Order.Status == CampaignOrderStatus.Settled && s.Order.FundingIssue == null &&
+                        !db.CampaignOrderRefunds.Any(r => r.TenantId == row.TenantId && r.Payment.OrderId == s.OrderId &&
+                            r.Status == OrderRefundStatus.Pending), ct))
+                        throw new InvalidOperationException("Tüm hisselerin kesinleşmiş dağıtımı ve ödeme durumu doğrulanmalıdır.");
+                    foreach (var share in shares)
+                        db.Add(new FieldMediaShare { TenantId = row.TenantId, MediaId = key, ShareId = share, Code = $"MS-{Guid.NewGuid():N}" });
                 }
             }
             else if (row.State == FieldMediaState.Review && input.Decision == FieldMediaState.PrivacyApproved)

@@ -5,16 +5,21 @@
 </PageHeader>
 <UiAlert Text="@_error" IsError="true" />
 <UiAlert Text="@_message" />
-<UiGrid TItem="RegisterBook" Schema="@Schema" Items="@_books" Title="Defterler" Icon="menu_book">
-    <RowTemplate Context="b"><td>@b.Title</td><td>@Label(b.Kind)</td><td>@b.Year</td><td>@b.CertificationNumber</td><td>@UiFormat.Date(b.CertificationDateUtc)</td><td>@(b.ClosedAtUtc.HasValue ? "Kapalı" : "Açık")</td><td><UiButton Small="true" Variant="Text" OnClick="() => SelectAsync(b)">Kayıtlar</UiButton></td></RowTemplate>
-</UiGrid>
-@if (_selected is { } book)
-{
-    <UiGrid TItem="RegisterEntry" Schema="@EntrySchema" Items="@_entries" Title="@book.Title" Icon="list_alt">
-        <ToolbarActions>@if (!book.ClosedAtUtc.HasValue) { <UiButton Small="true" Variant="Text" OnClick='() => OpenEntry("append")'>Kayıt Ekle</UiButton><UiButton Small="true" Variant="Text" OnClick='() => OpenEntry("close")'>Defteri Kapat</UiButton> }</ToolbarActions>
-        <RowTemplate Context="e"><td>@e.Sequence</td><td>@UiFormat.Date(e.EntryDateUtc)</td><td>@e.Reference</td><td>@ArticleContent.PlainText(e.Description)</td><td>@(_files.FirstOrDefault(x => x.Id == e.EvidenceDocumentId)?.Code ?? "—")</td></RowTemplate>
+<UiWorkspaceTabs Label="Defter yönetimi" Tabs="@Tabs" @bind-Value="_tab" />
+<div hidden="@(_tab != "list")">
+    <UiGrid TItem="RegisterBook" Schema="@Schema" Items="@_books" Title="Defterler" Icon="menu_book">
+        <RowTemplate Context="b"><td>@b.Title</td><td>@Label(b.Kind)</td><td>@b.Year</td><td>@b.CertificationNumber</td><td>@UiFormat.Date(b.CertificationDateUtc)</td><td>@(b.ClosedAtUtc.HasValue ? "Kapalı" : "Açık")</td><td><UiButton Small="true" Variant="Text" OnClick="() => SelectAsync(b, openDetails: true)">Kayıtlar</UiButton></td></RowTemplate>
     </UiGrid>
-}
+</div>
+<div hidden="@(_tab != "detail")">
+    @if (_selected is { } book)
+    {
+        <UiGrid TItem="RegisterEntry" Schema="@EntrySchema" Items="@_entries" Title="@book.Title" Icon="list_alt">
+            <TitlebarActions>@if (!book.ClosedAtUtc.HasValue) { <UiButton Small="true" Variant="Text" OnClick='() => OpenEntry("append")'>Kayıt Ekle</UiButton><UiButton Small="true" Variant="Text" OnClick='() => OpenEntry("close")'>Defteri Kapat</UiButton> }</TitlebarActions>
+            <RowTemplate Context="e"><td>@e.Sequence</td><td>@UiFormat.Date(e.EntryDateUtc)</td><td>@e.Reference</td><td>@ArticleContent.PlainText(e.Description)</td><td>@(_files.FirstOrDefault(x => x.Id == e.EvidenceDocumentId)?.Code ?? "—")</td></RowTemplate>
+        </UiGrid>
+    }
+</div>
 <RecordFormDialog Visible="@_open" Title="Tasdikli Defter Kaydı" Icon="menu_book" SaveLabel="Kaydet" OnClose="() => _open = false" OnSave="SaveAsync" Error="@_error">
     <RecordFormSection Title="Defter bilgileri" Icon="description">
         <UiSelect Label="Defter türü" Items="@Kinds" @bind-Value="_kind" />
@@ -30,6 +35,12 @@
     <UiEvidencePicker Label="Arşivdeki dayanak belge" Items="@EvidenceItems" @bind-Value="_evidence" Required="true" />
 </RecordFormDialog>
 @code {
+    private string _tab = "list";
+    private UiWorkspaceTabs.Tab[] Tabs =>
+    [
+        new("list", "Defterler", "menu_book"),
+        new("detail", "Defter Kayıtları", "list_alt", _selected is null),
+    ];
     private List<RegisterBook> _books = [];
     private List<RegisterEntry> _entries = [];
     private List<ComplianceService.EvidenceInfo> _files = [];
@@ -45,7 +56,20 @@
     private async Task ReloadAsync() { try { _books = await Service.BooksAsync(); _files = await Service.ListEvidenceAsync(); if (_selected != null) await SelectAsync(_books.Single(x => x.Id == _selected.Id)); } catch (Exception ex) { _error = ex.Message; } }
     private void OpenNew() { _title = _certification = _evidence = _error = ""; _open = true; }
     private void OpenEntry(string mode) { _mode = mode; _reference = _description = _evidence = _error = ""; _entryOpen = true; }
-    private async Task SelectAsync(RegisterBook book) { try { _selected = book; _entries = await Service.RegisterEntriesAsync(book.Id); } catch (Exception ex) { _error = ex.Message; } }
+    private async Task SelectAsync(RegisterBook book, bool openDetails = false)
+    {
+        try
+        {
+            _entries = await Service.RegisterEntriesAsync(book.Id);
+            _selected = book;
+            if (openDetails)
+                _tab = "detail";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
     private async Task SaveAsync() { try { await Service.CreateBookAsync(Enum.Parse<RegisterKind>(_kind), _title, int.Parse(_year), _certification, DateTime.Parse(_date), RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi")); _open = false; _message = "Defter arşivi açıldı."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
     private async Task SaveEntryAsync() { if (_selected is null) return; try { if (_mode == "close") await Service.CloseBookAsync(_selected.Id, RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi")); else await Service.AppendRegisterEntryAsync(_selected.Id, DateTime.Parse(_date), _reference, _description, RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi")); _entryOpen = false; _message = "Defter kaydı tamamlandı."; await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
 }

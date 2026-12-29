@@ -1,19 +1,19 @@
 <section class="address-subview" aria-label="@Label" @onkeydown="KeyDown">
     <header><button type="button" class="ui-icon-btn" @onclick="Back" aria-label="@(English ? "Back" : "Geri")"><UiIcon Name="arrow_back" /></button>
-        <AddressLocationIcon Level="Level" Code="@Value" /><h3 @ref="_heading" tabindex="-1">@Label</h3></header>
+        @ChoiceIcon(Value)<h3 @ref="_heading" tabindex="-1">@Label</h3></header>
     <div class="address-list-search"><UiIcon Name="search" />
         <input type="search" @ref="_search" aria-label="@SearchLabel" placeholder="@SearchLabel" @bind="_query" @bind:event="oninput" @bind:after="ClearLetter" />
     </div>
     <div class="address-index-layout">
         <div class="address-options">
-            @if (Value.Length != 0)
+            @if (AllowClear && Value.Length != 0)
             {
                 <button type="button" class="address-option address-clear" @onclick='() => Choose("")'><UiIcon Name="remove_circle_outline" />@(English ? "Clear selection" : "Seçimi temizle")</button>
             }
             @foreach (var row in VisibleRows)
             {
                 <button type="button" class="address-option" @key="row.Value" aria-pressed="@(row.Value == Value ? "true" : "false")" @onclick="() => Choose(row.Value)">
-                    <AddressLocationIcon Level="Level" Code="@row.Value" />
+                    @ChoiceIcon(row.Value)
                     <span>@row.Text</span><span class="address-check">@if (row.Value == Value) { <UiIcon Name="check" /> }</span>
                 </button>
             }
@@ -40,11 +40,23 @@
     [Parameter] public EventCallback Back { get; set; }
     [Parameter] public bool English { get; set; }
     [Parameter] public string EmptyMessage { get; set; } = "";
+    [Parameter] public string? OptionIcon { get; set; }
+    [Parameter] public bool AllowClear { get; set; } = true;
     private string _query = "", _letter = "";
     private UiSelect.SelectItem[] _matches = [];
     private string[] _letters = [];
     [Parameter] public bool FocusSearch { get; set; }
     private ElementReference _search, _heading;
+    private RenderFragment ChoiceIcon(string value) => @<text>
+        @if (OptionIcon is { } icon)
+        {
+            <span class="address-kind"><UiIcon Name="@icon" /></span>
+        }
+        else
+        {
+            <AddressLocationIcon Level="Level" Code="@value" />
+        }
+    </text>;
     private string SearchLabel => English ? $"Search {Label}" : $"{Label} ara";
     private string EmptyLabel => Options.Count == 0 ? EmptyMessage : English ? "No matches" : "Eşleşme bulunamadı.";
     private IEnumerable<UiSelect.SelectItem> VisibleRows => _matches.Where(r => _letter.Length == 0 || Initial(r.Text) == _letter);

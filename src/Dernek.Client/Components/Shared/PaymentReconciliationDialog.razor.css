@@ -1,0 +1,23 @@
+.payment-review { display: grid; gap: 1rem; }
+.payment-review-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: .55rem 1rem;
+    padding-bottom: .7rem;
+    border-bottom: 1px solid var(--ui-divider);
+}
+.payment-review-header div { display: grid; gap: .15rem; min-width: 0; overflow-wrap: anywhere; }
+.payment-review-header div span { color: var(--ui-text2); font-size: .75rem; }
+.payment-review-header > strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.payment-review-section { display: grid; gap: .65rem; }
+.payment-review-section h3 { margin: 0; font-size: .875rem; font-weight: 650; }
+.payment-review-section + .payment-review-section { padding-top: .8rem; border-top: 1px solid var(--ui-divider); }
+.payment-review-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem .8rem; }
+.payment-review-wide { grid-column: 1 / -1; min-width: 0; }
+.payment-review-notice { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; font-size: .8rem; }
+.payment-review-notice p { margin: 0; color: var(--ui-text2); }
+@media (max-width: 38rem) {
+    .payment-review-fields { grid-template-columns: minmax(0, 1fr); }
+}

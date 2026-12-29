@@ -1,7 +1,139 @@
 <!doctype html>
-<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bağış formu</title><link rel="stylesheet" href="/donation-form.css"><link rel="stylesheet" href="/_content/Dernek.Client/css/interactions.css"><script src="/donation-form.js" defer></script></head>
-<body><main><header><span id="org"></span><h1>Bağış yap</h1></header><p role="status" id="status">Form yükleniyor…</p>
-<form hidden><label for="currency">Para birimi</label><select id="currency"></select>
-<label for="amount">Bağış tutarı</label><div class="step"><input id="amount" inputmode="decimal" required placeholder="0,00"><button id="minus" type="button" aria-label="Tutarı azalt">−</button><button id="plus" type="button" aria-label="Tutarı artır">+</button></div><div id="presets"></div>
-<section hidden id="payment"><h2>Havale / EFT</h2><label for="bank">Alıcı banka</label><select id="bank"></select><dl><dt>Hesap sahibi</dt><dd id="holder"></dd><dt>IBAN</dt><dd id="iban"></dd></dl><button type="submit">Havale referansı oluştur</button></section></form>
-<section hidden id="result" aria-live="polite"><h2>Havale açıklamanız</h2><strong id="ref"></strong><p>Transferi bankanızdan yaparken açıklama alanına bu referansı yazın.</p><p id="instructions"></p></section></main></body></html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bağış Yap | {{ORGANIZATION_NAME}}</title>
+    <link rel="icon" href="/favicon.png">
+    <link rel="stylesheet" href="/_content/Dernek.Client/css/fonts.css">
+    <link rel="stylesheet" href="/donation-form.css?v=20261214.1">
+    <script src="/donation-form.js?v=20261214.2" defer></script>
+</head>
+<body>
+<header class="organization">
+    <span class="organization-icon icon" aria-hidden="true">account_balance</span>
+    <span id="org">{{ORGANIZATION_NAME}}</span>
+</header>
+<main class="donation-page">
+    <div class="workspace-heading" id="workspace-heading">
+        <h1>Bağış Yap</h1>
+        <button class="quick-trigger" id="quick-trigger" type="button" popovertarget="quick-amounts" aria-label="Tutar seçenekleri" hidden>
+            <span class="icon" aria-hidden="true">tune</span>
+        </button>
+    </div>
+
+    <div class="form-status" id="status-panel">
+        <p id="status" role="status">Bağış formu yükleniyor…</p>
+        <button class="button button--outline" id="retry" type="button" hidden>Yeniden Dene</button>
+    </div>
+
+    <section class="selection-screen" id="account-selection" aria-labelledby="picker-title" hidden>
+        <header class="selection-heading">
+            <button type="button" class="selection-back" id="picker-close" aria-label="Geri">
+                <span class="icon" aria-hidden="true">arrow_back</span>
+            </button>
+            <h2 id="picker-title"></h2>
+        </header>
+        <label class="picker-control selection-search">
+            <span class="icon" aria-hidden="true">search</span>
+            <input type="search" id="picker-search" autocomplete="off">
+        </label>
+        <ul class="picker-options" id="picker-options"></ul>
+        <p id="picker-empty" class="selection-empty" role="status" hidden>Sonuç bulunamadı.</p>
+    </section>
+
+    <form id="donation-form" data-api="{{DONATION_FORM_API}}" hidden>
+        <div class="workspace">
+            <section class="panel amount-panel" aria-labelledby="amount-title">
+                <div class="field">
+                    <h2 id="amount-title"><label for="amount">Bağış Tutarı</label></h2>
+                    <div class="amount-control">
+                        <div class="amount-entry">
+                            <span id="amount-measure" class="amount-measure" aria-hidden="true">0</span>
+                            <input id="amount" inputmode="decimal" autocomplete="off" maxlength="16" pattern="[0-9]{1,13}(\.[0-9]{1,2})?" spellcheck="false" placeholder="0" required aria-describedby="amount-error">
+                        </div>
+                        <button type="button" class="picker-trigger" id="currency" aria-controls="account-selection" aria-expanded="false">
+                            <span id="currency-mark" class="picker-mark" aria-hidden="true"></span>
+                            <span id="currency-text" class="picker-value"></span>
+                            <span class="icon picker-end" aria-hidden="true">expand_more</span>
+                        </button>
+                    </div>
+                    <p id="amount-error" class="field-error" hidden>Sıfırdan büyük bir tutar girin. Kuruş için nokta kullanın.</p>
+                </div>
+            </section>
+            <section class="payment-panel" aria-labelledby="payment-title">
+                <div class="panel payment-method">
+                    <h2 id="payment-title">Havale / EFT</h2>
+                    <div class="bank-selection">
+                        <button type="button" class="picker-trigger" id="bank" aria-label="Alıcı banka" aria-controls="account-selection" aria-expanded="false">
+                            <span class="picker-mark icon" aria-hidden="true">account_balance</span>
+                            <span id="bank-text" class="picker-value"></span>
+                            <span class="icon picker-end" aria-hidden="true">expand_more</span>
+                        </button>
+                    </div>
+                    <div class="iban-result">
+                        <span id="iban-label">IBAN</span>
+                        <code class="iban-value" id="iban" aria-labelledby="iban-label"></code>
+                    </div>
+                    <div class="iban-actions">
+                        <p id="iban-copy-status" class="copy-status" role="status"></p>
+                        <button class="button iban-action" type="button" id="copy-iban" aria-label="IBAN’ı Kopyala">
+                            <span class="icon" aria-hidden="true">content_copy</span>
+                            <span>Kopyala</span>
+                        </button>
+                        <button class="button iban-action" type="button" id="show-iban-qr" aria-label="Karekod Göster" aria-expanded="false" aria-controls="iban-qr-panel">
+                            <span class="icon" aria-hidden="true">qr_code_2</span>
+                            <span id="iban-qr-label">Karekod</span>
+                        </button>
+                    </div>
+                    <div class="iban-qr-panel" id="iban-qr-panel" hidden>
+                        <div class="iban-qr-frame">
+                            <p id="iban-qr-status" role="status"></p>
+                            <img id="iban-qr-image" alt="Seçilen banka hesabının IBAN karekodu" width="320" height="320" hidden>
+                        </div>
+                    </div>
+                </div>
+                <div class="payment-footer">
+                    <p id="submit-error" class="submit-error" role="alert"></p>
+                    <div id="form-footer">
+                        <button class="button button--primary" id="submit" type="submit" disabled>
+                            <span id="submit-label">Bağış tutarını girin</span>
+                        </button>
+                    </div>
+                    <section class="reference" id="result" aria-labelledby="reference-title" hidden>
+                        <header class="reference-heading">
+                            <h3 id="reference-title" tabindex="-1">Havale Referansı</h3>
+                            <dl class="reference-total">
+                                <dt>Havale tutarı</dt>
+                                <dd id="confirmed-amount"></dd>
+                            </dl>
+                        </header>
+                        <div class="transfer-code">
+                            <code id="ref"></code>
+                            <button class="button copy-code" type="button" id="copy-reference" aria-label="Referansı Kopyala" title="Referansı Kopyala">
+                                <span class="icon" aria-hidden="true">content_copy</span>
+                            </button>
+                        </div>
+                        <p id="reference-copy-status" class="copy-status" role="status"></p>
+                        <p class="reference-help">Kodu bankanızdaki transferin açıklamasına yazın. Dernek ödemeyi doğruladığında bağış onaylanır.</p>
+                        <button class="button button--text button--small" type="button" id="new-reference">Yeni Bağış</button>
+                    </section>
+                </div>
+                <dl class="payment-summary">
+                    <dt>Hesap sahibi</dt>
+                    <dd id="holder"></dd>
+                </dl>
+            </section>
+        </div>
+    </form>
+    <div class="quick-amounts" id="quick-amounts" popover aria-labelledby="quick-amounts-title">
+        <h2 id="quick-amounts-title">Tutar seçenekleri</h2>
+        <div class="presets" id="presets" role="group" aria-label="Hazır bağış tutarları"></div>
+        <div class="amount-stepper" role="group" aria-label="Tutarı ayarla">
+            <button id="minus" type="button" aria-label="Tutarı azalt">−</button>
+            <button id="plus" type="button" aria-label="Tutarı artır">+</button>
+        </div>
+    </div>
+</main>
+</body>
+</html>
