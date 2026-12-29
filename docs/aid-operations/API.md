@@ -409,7 +409,7 @@ Kurban planı satırları `draftGroupNumber` ve `product` alanlarını taşır. 
 
 ### Doğrudan kurban bağışından saha siparişine
 
-**29 Aralık 2026 · Bilinen hata.** Önizleme ve bağlantı, aynı bağışın ikinci bekleyen hareketini, farklı bir üyeye ait hareketi veya ödeme hesabı uyuşmazlığını kaçırabiliyor. [Doğrulama sonuçları ve kabul ölçütleri](DEVELOPMENT-PLAN.md#açık-hata-ve-kabul-testi) bu üç durumu kapsıyor.
+**29 Aralık 2026 · Mali kontrol.** Onaylı bağışa aynı dernekte yalnızca bir kasa veya banka hareketi bağlı olmalıdır. İkinci bir hareket beklemede olsa bile belge `Conflicts` listesine girer. Üye bilgisi girilmişse bağışla eşleşmelidir. İki ödeme hesabı referansı aynı dernekteki finans hesabıyla uyuşmalı, ödeme belgesi ve işlem referansı doğrulanmalıdır. Sorunlu bir belgeye bağlı tüm gruplarda `RequiresReview` değeri `true` olur. Önizleme ve bağlantı komutu, grubun hangi belgesinden başlatılırsa başlatılsın `InvalidOperationException` ile durur. [Kabul testleri](DEVELOPMENT-PLAN.md#mali-hareket-kabul-testleri) geçerli önizleme sonrasında oluşan değişiklikleri de kapsar.
 
 Dernek portalı aşağıdaki işlemleri Blazor sunucusundan ortak uygulama servisleriyle yürütür. Bu metotlar için ayrıca HTTP rotası açılmadı. Dernek ve kullanıcı oturumdan alınır. Kayıt ve grup işlemlerinde finans yetkisi, saha bağlantısında ayrıca etkin yönetici hesabı ve ilgili sicil bölgesine erişim aranır.
 

@@ -129,7 +129,8 @@ public sealed class CampaignProviderTests(Xunit.Abstractions.ITestOutputHelper o
         await CampaignEvidenceReviewTests.RunAsync(migration,scope,actor,tenantId);
         await VerifyEventParticipationAsync(builder.Options, scope, tenantId, actorId);
         await VerifyManualQurbaniGroupsAsync(migration, scope, actor, tenantId, actorId);
-        await QurbaniDistributionTests.RunAsync(builder.Options);
+        foreach (var scenario in Enum.GetValues<QurbaniDistributionTests.MovementCase>())
+            await QurbaniDistributionTests.RunAsync(builder.Options, scenario);
         await QurbaniDistributionTests.ReviewAsync(builder.Options);
         await VerifySimultaneousDonationsAsync(builder.Options, scope, tenantId, actorId);
         await VerifyLargePlanAsync(builder.Options, scope, tenantId);

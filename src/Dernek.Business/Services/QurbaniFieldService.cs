@@ -64,7 +64,9 @@ public sealed class QurbaniFieldService(DernekDbContext db, ITenantContext tenan
         var sources = new List<QurbaniFieldSource>();
         foreach (var q in view.Records.Where(q => records.Contains(q.Id)).OrderBy(q => q.Id))
         {
-            if (view.Conflicts.ContainsKey(q.Id) || q.SlaughterStatus == SlaughterStatus.SlaughterCompleted ||
+            if (view.Conflicts.TryGetValue(q.Id, out var reason))
+                throw new InvalidOperationException($"{q.CertificateNo} · {reason}");
+            if (q.SlaughterStatus == SlaughterStatus.SlaughterCompleted ||
                 q.Currency != CurrencyCode.TRY || q.Period != root.Period || q.QurbaniType != root.QurbaniType ||
                 q.SlaughterDate.Year != root.SlaughterDate.Year || q.Country != root.Country || q.Region != root.Region)
                 throw new InvalidOperationException("Bağlı belgelerin dönem, tür, bölge ve hisse kayıtlarını kontrol edin.");
@@ -76,18 +78,6 @@ public sealed class QurbaniFieldService(DernekDbContext db, ITenantContext tenan
                 throw new InvalidOperationException($"{q.CertificateNo} için tek bir onaylı, eş tutarlı ve sicile bağlı tahsilat gerekli.");
             sources.Add(new(q.Id, d.Id, donor, q.CertificateNo, q.Shares, q.AmountTry));
         }
-
-        var donationIds = sources.Select(x => x.DonationId).ToArray();
-        var cash = await db.CashflowEntries.AsNoTracking().Where(c => c.TenantId == id && c.DonationId.HasValue &&
-            donationIds.Contains(c.DonationId.Value) && c.Status == MovementStatus.Approved && c.Direction == FlowDirection.In &&
-            c.Category == CashflowCategory.DonationIncome && c.Currency == CurrencyCode.TRY && c.FinanceAccountId != null &&
-            db.EvidenceDocuments.Any(e => e.TenantId == id && e.Id == c.PaymentEvidenceDocumentId))
-            .Select(c => new { Id = c.DonationId!.Value, c.ConfirmedAmountTry, c.Amount, c.PaymentReference }).ToListAsync(ct);
-        var movements = cash.ToLookup(x => x.Id);
-        if (sources.Any(x => movements[x.DonationId].Count() != 1 ||
-            movements[x.DonationId].Any(c => c.Amount != x.Amount || c.ConfirmedAmountTry != x.Amount ||
-                c.PaymentReference != view.Donations[x.RecordId].PaymentReference)))
-            throw new InvalidOperationException("Bağlı belgelerde kanıtlı ve onaylı tek bir mali hareket doğrulanamadı.");
 
         var active = await registry.CampaignsAsync(ct, openOnly: true);
         var allowed = active.Select(x => x.Id).ToArray();

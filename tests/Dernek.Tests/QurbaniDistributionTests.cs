@@ -32,15 +32,30 @@ public sealed class QurbaniDistributionTests
         }
     }
 
-    [Fact]
-    public async Task DirectReceiptsToFieldPlanAndPrivatePortal()
+    public enum MovementCase
+    {
+        Valid, DuplicatePending, DifferentMember, DifferentAccount, DifferentAccountId,
+        MissingEvidence, DifferentReference, OtherTenant, ForeignAccount
+    }
+
+    [Theory]
+    [InlineData(MovementCase.Valid)]
+    [InlineData(MovementCase.DuplicatePending)]
+    [InlineData(MovementCase.DifferentMember)]
+    [InlineData(MovementCase.DifferentAccount)]
+    [InlineData(MovementCase.DifferentAccountId)]
+    [InlineData(MovementCase.MissingEvidence)]
+    [InlineData(MovementCase.DifferentReference)]
+    [InlineData(MovementCase.OtherTenant)]
+    [InlineData(MovementCase.ForeignAccount)]
+    public async Task DirectReceiptsToFieldPlanAndPrivatePortal(MovementCase scenario)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         var options = new DbContextOptionsBuilder<DernekDbContext>().UseSqlite(connection).Options;
         await using var setup = new DernekDbContext(options, new TenantContext());
         await setup.Database.EnsureCreatedAsync();
-        await RunAsync(options);
+        await RunAsync(options, scenario);
     }
 
     [Fact]
@@ -173,12 +188,62 @@ public sealed class QurbaniDistributionTests
         return (operation, product, price, site, rule);
     }
 
-    internal static async Task RunAsync(DbContextOptions<DernekDbContext> options)
+    private static async Task ChangeMovementAsync(DbContextOptions<DernekDbContext> options, TenantContext scope,
+        Guid donationId, MovementCase scenario)
+    {
+        // Önizleme açıkken başka bir oturumun kaydettiği eski veya tutarsız veriyi canlandır.
+        await using var writer = new DernekDbContext(options, scope);
+        var cash = await writer.CashflowEntries.SingleAsync(c => c.TenantId == scope.TenantId && c.DonationId == donationId);
+        var peer = new Tenant { Code = $"PEER-{(int)scenario}", Slug = $"peer-{(int)scenario}" };
+        switch (scenario)
+        {
+            case MovementCase.DuplicatePending:
+            case MovementCase.OtherTenant:
+                if (scenario == MovementCase.OtherTenant) writer.Add(peer);
+                writer.Add(new CashflowEntry
+                {
+                    TenantId = scenario == MovementCase.OtherTenant ? peer.Id : cash.TenantId,
+                    DonationId = donationId, Code = "SECOND", Amount = cash.Amount, Date = cash.Date,
+                    Category = CashflowCategory.DonationIncome, Direction = FlowDirection.In, Status = MovementStatus.Pending
+                });
+                break;
+            case MovementCase.DifferentMember:
+                var member = new Member { TenantId = cash.TenantId, Code = "M2", FullName = "Other" };
+                writer.Add(member);
+                cash.MemberId = member.Id;
+                break;
+            case MovementCase.DifferentAccount:
+                cash.PaymentAccount = Guid.NewGuid().ToString();
+                break;
+            case MovementCase.DifferentAccountId:
+                var other = new FinanceAccount { TenantId = cash.TenantId, Code = "OTHER", Name = "Other" };
+                writer.Add(other);
+                cash.FinanceAccountId = other.Id;
+                break;
+            case MovementCase.ForeignAccount:
+                var foreign = new FinanceAccount { TenantId = peer.Id, Code = "OTHER", Name = "Other" };
+                writer.AddRange(peer, foreign);
+                var donation = await writer.Donations.SingleAsync(d => d.TenantId == cash.TenantId && d.Id == donationId);
+                cash.FinanceAccountId = foreign.Id;
+                donation.PaymentAccount = cash.PaymentAccount = foreign.Id.ToString();
+                break;
+            case MovementCase.MissingEvidence:
+                cash.PaymentEvidenceDocumentId = null;
+                break;
+            case MovementCase.DifferentReference:
+                cash.PaymentReference = "OTHER";
+                break;
+            default: throw new ArgumentOutOfRangeException(nameof(scenario));
+        }
+        await writer.SaveChangesAsync();
+    }
+
+    internal static async Task RunAsync(DbContextOptions<DernekDbContext> options, MovementCase scenario)
     {
         var scope = new TenantContext();
         var actor = new CurrentUserContext();
         await using var db = new DernekDbContext(options, scope);
-        var tenant = new Tenant { Code = "SPLIT", Slug = "split" };
+        var tenant = new Tenant { Code = $"SPLIT-{(int)scenario}", Slug = $"split-{(int)scenario}" };
         var id = tenant.Id;
         var maker = new AppUser { TenantId = id, Code = "ADM1", Role = UserRole.TenantAdmin, Email = "admin1@split.invalid" };
         var reviewer = new AppUser { TenantId = id, Code = "ADM2", Role = UserRole.TenantAdmin, Email = "admin2@split.invalid" };
@@ -241,6 +306,36 @@ public sealed class QurbaniDistributionTests
         Assert.Equal(price, Assert.Single(preview.Offers).PriceId);
         var command = new QurbaniFieldInput(Guid.NewGuid(), a, price, preview.GroupRevisions.ToArray(),
             preview.Sources.Select(s => s.DonationId).ToArray());
+        if (scenario != MovementCase.Valid)
+        {
+            await ChangeMovementAsync(options, scope, view.Donations[a].Id, scenario);
+            var current = await aid.QurbaniGroupsAsync();
+            if (scenario == MovementCase.OtherTenant)
+            {
+                Assert.Empty(current.Conflicts);
+                Assert.Equal(2, (await links.PreviewAsync(a)).Sources.Count);
+                Assert.Equal(command.CommandId, await links.LinkAsync(command));
+                Assert.Equal(2, await db.CampaignOrders.CountAsync());
+                return;
+            }
+
+            // Sağlam belgeden başlansa bile bağlı grubun tamamı bekler.
+            await Assert.ThrowsAsync<InvalidOperationException>(() => links.PreviewAsync(b));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => links.LinkAsync(command));
+            Assert.Equal(a, Assert.Single(current.Conflicts).Key);
+            Assert.DoesNotContain(a, current.Donations.Keys);
+            Assert.All(current.Groups, g => Assert.True(g.RequiresReview));
+            Assert.Empty((await portal.ReadAsync(owner, null)).Direct);
+            Assert.Equal(1m, (await finance.GetDashboardAsync()).QurbaniShares);
+            Assert.False(await db.CampaignOrders.AnyAsync());
+            Assert.False(await db.CampaignOrderPayments.AnyAsync());
+            Assert.False(await db.CapacityReservations.AnyAsync());
+            Assert.False(await db.CampaignShares.AnyAsync());
+            Assert.Equal(0m, (await db.Campaigns.AsNoTracking().SingleAsync()).RaisedTry);
+            Assert.Equal(2, await db.Donations.CountAsync());
+            Assert.Equal(4, await db.LedgerEntries.CountAsync());
+            return;
+        }
         await Assert.ThrowsAsync<InvalidOperationException>(() => links.LinkAsync(command with { GroupRevisions = [] }));
         await Assert.ThrowsAsync<InvalidOperationException>(() => links.LinkAsync(command with { PriceId = Guid.NewGuid() }));
         actor.Set("Member", null, login.Id);

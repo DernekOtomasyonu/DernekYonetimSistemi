@@ -22,13 +22,31 @@ internal sealed class QurbaniIssue
     public bool Certificate { get; init; }
     public bool Duplicate { get; init; }
     public bool Finance { get; init; }
+    public bool Movement { get; init; }
     public bool Order { get; init; }
 
     public string Reason => Certificate ? "Belge numarası birden fazla kurban kaydında kullanılmış." :
         Duplicate ? "Bir kurban kaydına birden fazla etkin tahsilat bağlanmış." :
         Finance ? "Tahsilat iptal edilmiş veya bağışçı, tutar ya da para birimi belgeyle uyuşmuyor." :
+        Movement ? "Onaylı bağış için tek ve uyumlu bir mali hareket doğrulanamadı. Üye, hesap ve ödeme belgesini kontrol edin." :
         Order ? "Saha siparişi ile tahsilat bağlantısı tutarsız." :
         "Hisse numaraları, toplam tutar veya hisse adedi geçersiz.";
+
+    private static IQueryable<Guid> UnverifiedPayments(DernekDbContext db, Guid tenant, IQueryable<Donation> receipts)
+    {
+        var approved = receipts.Where(d => d.Status == DonationStatus.Approved);
+        var cash = db.CashflowEntries.AsNoTracking().Where(c => c.TenantId == tenant && c.DonationId.HasValue);
+        // Durum veya kanıt filtresi ikinci hareketi gizlememeli.
+        var single = cash.GroupBy(c => c.DonationId!.Value).Where(g => g.Count() == 1).Select(g => g.Key);
+        var candidates = from d in approved
+                         join c in cash on d.Id equals c.DonationId
+                         where single.Contains(d.Id) &&
+                               db.FinanceAccounts.Any(a => a.TenantId == tenant && a.Id == c.FinanceAccountId && a.Currency == c.Currency) &&
+                               db.EvidenceDocuments.Any(e => e.TenantId == tenant && e.Id == c.PaymentEvidenceDocumentId)
+                         select new DonationMovement { Cash = c, Donation = d };
+        var verified = candidates.Where(DonationMovement.MatchRule).Select(x => x.Donation.Id);
+        return approved.Where(d => !verified.Contains(d.Id)).Select(d => d.QurbaniRecordId!.Value);
+    }
 
     internal static IQueryable<QurbaniIssue> Query(DernekDbContext db, Guid tenant)
     {
@@ -39,6 +57,7 @@ internal sealed class QurbaniIssue
             .GroupBy(q => q.CertificateNo.Trim().ToUpper()).Where(g => g.Count() > 1).Select(g => g.Key);
         var duplicates = active.GroupBy(d => d.QurbaniRecordId!.Value).Where(g => g.Count() > 1).Select(g => g.Key);
         var cancelled = receipts.Select(d => d.QurbaniRecordId!.Value).Except(active.Select(d => d.QurbaniRecordId!.Value));
+        var unverified = UnverifiedPayments(db, tenant, receipts);
         var mismatched = from d in active
                          join q in records on d.QurbaniRecordId equals (Guid?)q.Id
                          where d.MemberId != q.MemberId || d.Currency != q.Currency || d.Amount != q.AmountTry ||
@@ -56,10 +75,12 @@ internal sealed class QurbaniIssue
                let certificate = certificates.Contains(q.CertificateNo.Trim().ToUpper())
                let duplicate = duplicates.Contains(q.Id)
                let finance = cancelled.Contains(q.Id) || mismatched.Contains(q.Id) || q.Currency != CurrencyCode.TRY
+               let movement = unverified.Contains(q.Id)
                let order = badOrders.Contains(q.Id)
-               where certificate || duplicate || finance || order || q.Shares <= 0 || q.Shares > 50000 ||
+               where certificate || duplicate || finance || movement || order || q.Shares <= 0 || q.Shares > 50000 ||
                      q.AmountTry * 100m < q.Shares || badShares.Contains(q.Id)
-               select new QurbaniIssue { Id = q.Id, Certificate = certificate, Duplicate = duplicate, Finance = finance, Order = order };
+               select new QurbaniIssue { Id = q.Id, Certificate = certificate, Duplicate = duplicate, Finance = finance,
+                   Movement = movement, Order = order };
     }
 
     internal static IQueryable<Guid> InvalidIds(DernekDbContext db, Guid tenant) =>

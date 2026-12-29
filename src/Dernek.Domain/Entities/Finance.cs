@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Dernek.Common.Enums;
 
 namespace Dernek.Domain.Entities;
@@ -29,16 +30,7 @@ public class CashflowEntry : TenantEntity
     public MovementStatus ApprovalStatus => Status;
 
     public bool MatchesDonation(Donation donation) =>
-        TenantId == donation.TenantId && DonationId == donation.Id && Category == CashflowCategory.DonationIncome &&
-        Direction == FlowDirection.In && Amount > 0 && Amount == donation.Amount && Currency == donation.Currency &&
-        (MemberId == null || MemberId == donation.MemberId) && donation.Status switch
-        {
-            DonationStatus.PendingReconciliation => Status == MovementStatus.Pending && ConfirmedAtUtc == null &&
-                ConfirmedByUserId == null && ConfirmedAmountTry == null && PaymentReference == null && PaymentAccount == null,
-            DonationStatus.Approved => Status == MovementStatus.Approved && ConfirmedAmountTry == donation.ConfirmedAmountTry,
-            DonationStatus.Cancelled => Status == MovementStatus.Cancelled,
-            _ => false
-        };
+        DonationMovement.Matches(new DonationMovement { Cash = this, Donation = donation });
 
     // İki hareket aynı bağışı işaret ederse birini rastgele seçmeyiz.
     public static Dictionary<Guid, CashflowEntry> DonationIndex(IEnumerable<Donation> donations, IEnumerable<CashflowEntry> entries)
@@ -52,6 +44,30 @@ public class CashflowEntry : TenantEntity
         }
         return result;
     }
+}
+
+// Finans ekranındaki eşleştirme ve veritabanındaki inceleme sorgusu aynı kurala dayanır.
+public sealed class DonationMovement
+{
+    public required CashflowEntry Cash { get; init; }
+    public required Donation Donation { get; init; }
+
+    public static Expression<Func<DonationMovement, bool>> MatchRule { get; } = x =>
+        x.Cash.TenantId == x.Donation.TenantId && x.Cash.DonationId == x.Donation.Id &&
+        x.Cash.Category == CashflowCategory.DonationIncome && x.Cash.Direction == FlowDirection.In &&
+        x.Cash.Amount > 0 && x.Cash.Amount == x.Donation.Amount && x.Cash.Currency == x.Donation.Currency &&
+        (x.Cash.MemberId == null || x.Cash.MemberId == x.Donation.MemberId) &&
+        ((x.Donation.Status == DonationStatus.PendingReconciliation && x.Cash.Status == MovementStatus.Pending &&
+          x.Cash.ConfirmedAtUtc == null && x.Cash.ConfirmedByUserId == null && x.Cash.ConfirmedAmountTry == null &&
+          x.Cash.PaymentReference == null && x.Cash.PaymentAccount == null) ||
+         (x.Donation.Status == DonationStatus.Approved && x.Cash.Status == MovementStatus.Approved &&
+          x.Cash.ConfirmedAmountTry > 0 && x.Cash.ConfirmedAmountTry == x.Donation.ConfirmedAmountTry &&
+          x.Cash.FinanceAccountId.HasValue && x.Cash.PaymentAccount == x.Cash.FinanceAccountId.Value.ToString().ToLower() &&
+          x.Cash.PaymentAccount == x.Donation.PaymentAccount && x.Cash.PaymentEvidenceDocumentId != null &&
+          !string.IsNullOrWhiteSpace(x.Cash.PaymentReference) && x.Cash.PaymentReference == x.Donation.PaymentReference) ||
+         (x.Donation.Status == DonationStatus.Cancelled && x.Cash.Status == MovementStatus.Cancelled));
+
+    internal static readonly Func<DonationMovement, bool> Matches = MatchRule.Compile();
 }
 
 public class Donation : TenantEntity

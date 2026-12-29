@@ -78,6 +78,48 @@ public sealed class QurbaniBrowserTests
     }
 
     [LocalBrowserFact]
+    public Task SecondCashMovementRequiresReviewInQurbaniAndDonationDetails() =>
+        WithBrowserAsync(async (db, tenant, actor, user, browser, url, errors) =>
+    {
+        var id = user.TenantId!.Value;
+        var key = Guid.NewGuid().ToString("N")[..10];
+        var donor = new Donor { TenantId = id, Code = "CHECK-" + key, Name = "Mutabakat Testi " + key };
+        var proof = new EvidenceDocument { TenantId = id, Code = "PROOF-" + key, Title = "Test " + key };
+        var account = new FinanceAccount { TenantId = id, Code = "ACC-" + key, Currency = CurrencyCode.TRY,
+            Name = "Kasa " + key, Kind = FinanceAccountKind.Cash };
+        db.AddRange(donor, proof, account);
+        await db.SaveChangesAsync();
+        var finance = new FinanceService(db, tenant, actor);
+        var aid = new AidService(db, tenant, actor, finance);
+        var record = await aid.AddQurbaniAsync(new("", "", QurbaniPeriod.EidAlAdha, QurbaniType.Obligatory,
+            "Türkiye", "Ankara", 1, 100, donor.Id, DonationChannel.Cash, Guid.NewGuid()));
+        await aid.SaveQurbaniGroupAsync(new(Guid.NewGuid(), null, "Kontrol " + key, CampaignSpeciesKind.LargeLivestock,
+            new Dictionary<Guid, int> { [record] = 1 }));
+        var donation = await db.Donations.AsNoTracking().SingleAsync(d => d.TenantId == id && d.QurbaniRecordId == record);
+        await finance.ConfirmDonationAsync(donation.Id, account.Id.ToString(), "PAY-" + key,
+            paymentEvidenceId: proof.Id, sourceCountry: "TR");
+        db.Add(new CashflowEntry { TenantId = id, Code = "SECOND-" + key, DonationId = donation.Id,
+            Amount = donation.Amount, Date = donation.Date, Category = CashflowCategory.DonationIncome, Status = MovementStatus.Pending });
+        await db.SaveChangesAsync();
+
+        var page = await LoginAsync(browser, url, errors, "/association/login", "/association");
+        await page.GotoAsync(AppRoutes.AssociationSacrifice);
+        await Assertions.Expect(Button(page, "Kurban Bağışı Ekle")).ToBeEnabledAsync();
+        await page.Locator(".qurbani-record-name").Filter(new() { HasText = donor.Name }).ClickAsync();
+        var detail = page.GetByRole(AriaRole.Dialog);
+        await Assertions.Expect(detail.GetByRole(AriaRole.Alert)).ToContainTextAsync("tek ve uyumlu bir mali hareket");
+        await Assertions.Expect(Button(page, "Saha Bağlantısını İncele")).ToHaveCountAsync(0);
+        await CheckLayoutAsync(page);
+
+        await page.GotoAsync("/association/modules/donations");
+        await Assertions.Expect(Button(page, "Yeni Bağış")).ToBeEnabledAsync();
+        await page.Locator(".donation-details-button").Filter(new() { HasText = donor.Name }).ClickAsync();
+        await Assertions.Expect(detail.GetByRole(AriaRole.Alert)).ToContainTextAsync("Mutabakat gereklidir");
+        await Assertions.Expect(Button(page, "Dekontu Gör")).ToHaveCountAsync(0);
+        await CheckLayoutAsync(page);
+    });
+
+    [LocalBrowserFact]
     public Task LinkedGroupOnMobileKeepsOneReceiptPerDonorAndOpensFieldAndProxy() =>
         WithBrowserAsync(async (db, tenant, actor, user, browser, url, errors) =>
     {
