@@ -1,3 +1,6 @@
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
+@inject TenantContextInitializer TenantInit
 @inject ProxyAuthorizationService Proxies
 @inject ComplianceService Compliance
 @inject ShareReservationService Reservations
@@ -119,7 +122,15 @@
     private string ReservationStatus(ReservationRow row)=>row.ExpiredByClock?L("Süresi dolmuş","Expired by clock"):row.Status switch{CapacityReservationStatus.Active=>L("Etkin","Active"),CapacityReservationStatus.Converted=>L("Tahsilata bağlandı","Converted"),CapacityReservationStatus.Released=>L("Bırakıldı","Released"),_=>L("Süresi doldu","Expired")};
     private UiGridSchema<ReservationRow> ReservationSchema=>new(x=>x.Id,[new(L("Ürün","Product"),x=>x.Product,x=>x.Product),new(L("Birim","Units"),x=>x.Units,x=>x.Units),new(L("Bitiş","Expires"),x=>x.ExpiresAtUtc,x=>x.ExpiresAtUtc),new(L("Durum","Status"),x=>ReservationStatus(x),x=>ReservationStatus(x))]);
     private UiGridSchema<ShareHistoryRow> HistorySchema=>new(x=>x.Id,[new(L("Tarih","Date"),x=>x.OccurredAtUtc,x=>x.OccurredAtUtc),new(L("Önceki","Previous"),x=>x.PreviousStatus,x=>x.PreviousStatus),new(L("Yeni","New"),x=>x.NewStatus,x=>x.NewStatus),new(L("Gerekçe","Reason"),x=>x.Reason,x=>x.Reason)]);
-    private async Task RefreshReservationsAsync(){if(_busy)return;_busy=true;try{await ReloadAsync();}catch(Exception){_error=L("Yüklenemedi.","Could not load.");}finally{_busy=false;}}
+    private async Task RefreshReservationsAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = "";
+        try { await ReloadAsync(); await Changed.InvokeAsync(); }
+        catch (Exception) { _error = L("Yüklenemedi.", "Could not load."); }
+        finally { _busy = false; }
+    }
     private void OpenReservation(string mode){if(_busy)return;_mode=mode;_reason=_error="";_command=Guid.NewGuid();_ttl="30";}
     private async Task HistoryAsync(Guid id){if(_busy)return;_busy=true;try{_history=await Reservations.HistoryAsync(id);_historyOpen=true;_tab="history";}catch(Exception){_error=L("Geçmiş yüklenemedi.","Could not load history.");}finally{_busy=false;}}
     private List<ComplianceService.EvidenceInfo> _files=[];
@@ -135,11 +146,36 @@
     private UiGridSchema<ProxyRow> ProxySchema=>new(x=>x.Id,[new(L("Belge","Document"),x=>x.Code,x=>x.Code),new(L("Tür","Type"),x=>x.Kind,x=>x.Kind),new(L("Birim","Units"),x=>x.UnitCount,x=>x.UnitCount),new(L("Durum","Status"),x=>Status(x),x=>Status(x)),new(L("Bitiş","Until"),x=>x.ValidUntilUtc,x=>x.ValidUntilUtc),new(L("İşlem","Action"),null,null,Action:true)]);
     private string Status(ProxyRow row)=>row.Status switch{ProxyAuthorizationStatus.Verified when row.Expired=>L("Süresi dolmuş","Expired"),ProxyAuthorizationStatus.Verified=>L("Belge doğrulandı","Document verified"),ProxyAuthorizationStatus.Rejected=>L("Reddedildi","Rejected"),ProxyAuthorizationStatus.Revoked=>L("İptal","Revoked"),_=>L("İnceleme bekliyor","Pending review")};
     protected override async Task OnInitializedAsync(){try{await ReloadAsync();}catch(Exception){_error=L("Vekâlet kayıtları yüklenemedi.","Could not load authorization records.");}}
-    private async Task ReloadAsync(){_data=await Proxies.ListAsync(OrderId);_reservations=await Reservations.GetAsync(OrderId);_loaded=true;}
+    private async Task ReloadAsync(bool reservationFirst = false)
+    {
+        await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+        _reservations = await scope.ServiceProvider.GetRequiredService<ShareReservationService>().GetAsync(OrderId);
+        if (reservationFirst) StateHasChanged();
+        _data = await scope.ServiceProvider.GetRequiredService<ProxyAuthorizationService>().ListAsync(OrderId);
+        _loaded = true;
+    }
     private async Task ActAsync(Func<Task> action)
     {
-        if(_busy)return;_busy=true;_error="";
-        try{await action();await ReloadAsync();await Changed.InvokeAsync();_message=L("Belge kaydı güncellendi.","Document record updated.");}
+        if (_busy) return;
+        _busy = true;
+        _error = _message = "";
+        var saved = false;
+        var reservation = _mode is "reserve" or "release" or "expire";
+        try
+        {
+            await action();
+            saved = true;
+            _loaded = false;
+            _message = reservation ? L("Rezervasyon kaydedildi.", "Reservation saved.") : L("Belge kaydı güncellendi.", "Document record updated.");
+            // Sipariş listesi yenilenirken kaydedilen sonucu bekletmeyin.
+            await ReloadAsync(reservation);
+            StateHasChanged();
+            await Changed.InvokeAsync();
+        }
+        catch (Exception) when (saved)
+        {
+            _error = L("İşlem kaydedildi. Güncel kayıtlar yüklenemedi, listeyi yenileyin.", "Saved. Refresh the list to see the latest records.");
+        }
         catch(InvalidOperationException ex){_error=English?"The record was rejected; check its scope, evidence and permissions.":ex.Message;}
         catch(Exception){_error=L("İşlem tamamlanamadı.","Could not complete action.");}finally{_busy=false;}
     }
@@ -151,7 +187,12 @@
     private void CloseForm(){if(!_busy){_mode="";_error="";}}
     private Task SaveAsync()=>ActAsync(async()=>{
         var evidence=Guid.TryParse(_evidence,out var doc)?doc:(Guid?)null;
-        if(_mode=="reserve")await Reservations.ReserveAsync(OrderId,new(_command,_reservations.OrderRevision,int.Parse(_ttl)));
+        if (_mode == "reserve")
+        {
+            if (!int.TryParse(_ttl, out var minutes) || minutes is < 5 or > 1440)
+                throw new InvalidOperationException(L("Rezervasyon süresi 5–1440 dakika arasında olmalıdır.", "Enter a duration of 5 to 1440 minutes."));
+            await Reservations.ReserveAsync(OrderId, new(_command, _reservations.OrderRevision, minutes));
+        }
         else if(_mode is "release" or "expire")await Reservations.ReleaseAsync(OrderId,new(_reservations.OrderRevision,_reason),_mode=="expire");
         else if(_mode=="new"){if(evidence is null)throw new InvalidOperationException(L("Belge seçiniz.","Select evidence."));
             var grant=RecordFormValues.OptionalDate(_grantDate,L("Belge tarihi","Grant date"))??throw new InvalidOperationException(L("Tarih zorunludur.","Date is required."));

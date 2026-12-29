@@ -24,6 +24,7 @@ public interface IFinanceService
     Task SetCampaignPermitAsync(Guid campaignId, bool required, string number, DateTime? start, DateTime? end, Guid evidenceId, CancellationToken ct = default);
     Task CloseCampaignAsync(Guid campaignId, Guid evidenceId, CancellationToken ct = default);
     Task<List<Campaign>> ListCampaignsAsync(CancellationToken ct = default);
+    Task<List<Campaign>> ListFundingTargetsAsync(CancellationToken ct = default);
     Task<List<Campaign>> ListMemberFundingCampaignsAsync(Guid memberId, CancellationToken ct = default);
     Task AddDonationAsync(NewDonationDto dto, CancellationToken ct = default);
     Task CorrectPendingDonationAsync(Guid id, decimal amount, DonationChannel channel, string reason, CancellationToken ct = default);
@@ -52,8 +53,11 @@ public sealed class FinanceService : IFinanceService
         account = Guid.TryParse(account, out var accountId) ? accountId.ToString() : throw new InvalidOperationException("Finans hesabı seçilmelidir.");
         if (string.IsNullOrWhiteSpace(reference) || reference.Length > 256) throw new InvalidOperationException("Ödeme referansı zorunludur.");
         await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        _db.RefreshFinancialState();
         var c = await _db.CashflowEntries.SingleAsync(x => x.Id == id && x.TenantId == tenant && x.Direction == FlowDirection.In, ct);
-        if (c.Status != MovementStatus.Pending || c.DonationId.HasValue || c.MemberId.HasValue) throw new InvalidOperationException("Geçerli bekleyen genel gelir bulunamadı.");
+        if (c.Category != CashflowCategory.Grant || c.DonationId.HasValue || c.MemberId.HasValue || c.CashAidId.HasValue)
+            throw new InvalidOperationException("Geçerli bekleyen genel gelir bulunamadı.");
+        await RequireUnpostedAsync(c, confirmedTry, ct);
         if (await _db.CashflowEntries.AnyAsync(x => x.TenantId == tenant && x.PaymentAccount == account && x.PaymentReference == reference.Trim(), ct))
             throw new InvalidOperationException("İşlem referansı daha önce kaydedilmiş.");
         var acc = await ResolvePaymentAccountAsync(tenant, account, paymentEvidenceId, c.Currency, ct);
@@ -102,24 +106,31 @@ public sealed class FinanceService : IFinanceService
 
     public async Task<List<Campaign>> ListCampaignsAsync(CancellationToken ct = default)
     {
-        var db = _db;
-        return await db.Campaigns.AsNoTracking().OrderByDescending(c => c.IsFeatured).ThenBy(c => c.DaysLeft).ToListAsync(ct);
+        var (tenant, _) = await FinanceActorAsync(ct);
+        return await _db.Campaigns.AsNoTracking().Where(c => c.TenantId == tenant)
+            .OrderByDescending(c => c.IsFeatured).ThenBy(c => c.DaysLeft).ToListAsync(ct);
     }
 
-    private IQueryable<Campaign> MemberFundingCampaigns(Guid tenantId, DateTime now)
+    public async Task<List<Campaign>> ListFundingTargetsAsync(CancellationToken ct = default)
     {
-        var today = now.Date;
-        return _db.Campaigns.AsNoTracking()
-            .Where(c => c.TenantId == tenantId && c.Status == CampaignStatus.Live && c.ClosedAtUtc == null &&
-                (c.RequiresCollectionPermit != true ||
-                    (c.PermitEvidenceId != null && c.PermitStartUtc <= today && c.PermitEndUtc >= today)) &&
-                !_db.CampaignOperations.Any(operation => operation.TenantId == tenantId && operation.CampaignId == c.Id));
+        var (tenant, _) = await FinanceActorAsync(ct);
+        return await FundingCampaigns(tenant, DateTime.UtcNow).OrderBy(c => c.Title).ToListAsync(ct);
     }
+
+    private IQueryable<Campaign> OpenCampaigns(Guid tenant, DateTime date) =>
+        _db.Campaigns.Where(c => c.TenantId == tenant && c.ClosedAtUtc == null &&
+            (c.RequiresCollectionPermit != true || (c.PermitNumber != null && c.PermitNumber.Trim() != "" &&
+             c.PermitStartUtc <= date && c.PermitEndUtc >= date &&
+             _db.EvidenceDocuments.Any(e => e.TenantId == tenant && e.Id == c.PermitEvidenceId))));
+
+    private IQueryable<Campaign> FundingCampaigns(Guid tenant, DateTime now) =>
+        OpenCampaigns(tenant, now.Date).AsNoTracking().Where(c => c.Status == CampaignStatus.Live &&
+            !_db.CampaignOperations.Any(o => o.TenantId == tenant && o.CampaignId == c.Id));
 
     public async Task<List<Campaign>> ListMemberFundingCampaignsAsync(Guid memberId, CancellationToken ct = default)
     {
         var member = await RequireActiveMemberAsync(memberId, ct);
-        return await MemberFundingCampaigns(member.TenantId, DateTime.UtcNow)
+        return await FundingCampaigns(member.TenantId, DateTime.UtcNow)
             .OrderByDescending(c => c.IsFeatured).ThenBy(c => c.DaysLeft).ThenBy(c => c.Title).ToListAsync(ct);
     }
 
@@ -163,8 +174,8 @@ public sealed class FinanceService : IFinanceService
                     throw new InvalidOperationException("İşlem referansı farklı bir bağış için kullanılmış.");
                 }
             }
-            if (memberId.HasValue && dto.CampaignId is { } campaignId &&
-                !await MemberFundingCampaigns(tenant, DateTime.UtcNow).AnyAsync(c => c.Id == campaignId, ct))
+            if (dto.CampaignId is { } campaignId &&
+                !await FundingCampaigns(tenant, DateTime.UtcNow).AnyAsync(c => c.Id == campaignId, ct))
                 throw new InvalidOperationException("Bu kampanya şu anda bağışa açık değil.");
             ProjectEvent? project = null;
             if (projectId.HasValue)
@@ -191,7 +202,7 @@ public sealed class FinanceService : IFinanceService
         await using var transaction = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         try
         {
-            RefreshPaymentState();
+            _db.RefreshFinancialState();
             var original = await _db.Donations.SingleOrDefaultAsync(d => d.TenantId == tenantId && d.Id == id, ct)
                 ?? throw new InvalidOperationException("Bağış kaydı bulunamadı.");
             if (original.Status != DonationStatus.PendingReconciliation || original.ConfirmedAtUtc.HasValue ||
@@ -306,12 +317,8 @@ public sealed class FinanceService : IFinanceService
         }
         Campaign? campaign = null;
         if (dto.CampaignId is { } campaignId)
-            campaign = await db.Campaigns.FirstOrDefaultAsync(c => c.Id == campaignId && c.TenantId == tenantId, ct)
-                ?? throw new InvalidOperationException("Seçilen kampanya bulunamadı.");
-
-        if (campaign is not null && (campaign.ClosedAtUtc.HasValue || campaign.RequiresCollectionPermit == true &&
-            (!campaign.PermitEvidenceId.HasValue || campaign.PermitStartUtc > DateTime.UtcNow.Date || campaign.PermitEndUtc < DateTime.UtcNow.Date)))
-            throw new InvalidOperationException("Kampanya kapalı veya geçerli yardım toplama izin kaydı eksik.");
+            campaign = await OpenCampaigns(tenantId, DateTime.UtcNow.Date).AsNoTracking().SingleOrDefaultAsync(c => c.Id == campaignId, ct)
+                ?? throw new InvalidOperationException("Kampanya kapalı veya geçerli yardım toplama izin kaydı eksik.");
         if (campaign is not null && await db.CampaignOperations.AnyAsync(x => x.TenantId == tenantId && x.CampaignId == campaign.Id && (orderOperationId == null || x.Id != orderOperationId), ct))
             throw new InvalidOperationException("Operasyon kampanyalarında tahsilat modülü etkinleştirilene kadar bağış kaydı yapılamaz.");
         if(orderOperationId.HasValue && (campaign is null || !await db.CampaignOperations.AnyAsync(x=>x.TenantId==tenantId&&x.Id==orderOperationId&&x.CampaignId==campaign.Id&&x.Status==CampaignOperationStatus.Active,ct)))
@@ -362,7 +369,7 @@ public sealed class FinanceService : IFinanceService
             throw new InvalidOperationException("Ödeme hesabı ve doğrulanmış işlem/dekont referansı zorunludur.");
         account = Guid.TryParse(account, out var accountId) ? accountId.ToString() : throw new InvalidOperationException("Finans hesabı seçilmelidir.");
         await using var transaction = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
-        RefreshPaymentState();
+        _db.RefreshFinancialState();
         var d = await _db.Donations.SingleAsync(x => x.Id == id && x.TenantId == tenantId, ct);
         var orderPayment=await _db.CampaignOrderPayments.Include(x=>x.Order).ThenInclude(x=>x.Operation)
             .SingleOrDefaultAsync(x=>x.TenantId==tenantId&&x.DonationId==id,ct);
@@ -387,17 +394,20 @@ public sealed class FinanceService : IFinanceService
         if (await _db.CashflowEntries.AnyAsync(x => x.TenantId == tenantId && x.PaymentAccount == account.Trim() && x.PaymentReference == reference.Trim(), ct))
             throw new InvalidOperationException("Ödeme referansı daha önce kaydedilmiş.");
         var c = await PendingDonationMovementAsync(d, ct);
-        if ((d.Currency == CurrencyCode.TRY && confirmedTry.HasValue && confirmedTry != d.Amount) ||
-            (orderPayment != null && (orderPayment.Order.DonorId != d.DonorId || orderPayment.Order.Operation.CampaignId != d.CampaignId)) ||
+        await RequireUnpostedAsync(c, confirmedTry, ct);
+        if ((orderPayment != null && (orderPayment.Order.DonorId != d.DonorId || orderPayment.Order.Operation.CampaignId != d.CampaignId)) ||
             (d.DonorId.HasValue && d.MemberId.HasValue &&
              !await _db.Donors.AnyAsync(o => o.TenantId == tenantId && o.Id == d.DonorId && o.MemberId == d.MemberId, ct)))
             throw new InvalidOperationException("Bağış ile bekleyen tahsilat hareketi uyuşmuyor. Mutabakat gereklidir.");
         var financeAccount = await ResolvePaymentAccountAsync(tenantId, account, paymentEvidenceId, c.Currency, ct);
-        if(orderPayment is not null && ((d.Channel==DonationChannel.Cash&&financeAccount.Kind!=FinanceAccountKind.Cash)||
-            (d.Channel is DonationChannel.BankTransfer or DonationChannel.StandingOrder)&&financeAccount.Kind!=FinanceAccountKind.Bank))
+        if (!DonationMovement.MatchesAccount(new() { Donation = d, Cash = c, AccountKind = financeAccount.Kind }))
             throw new InvalidOperationException("Ödeme kanalı seçilen finans hesabıyla uyumlu olmalıdır.");
         var actualDate = PaymentDate(c, paymentDate);
         await EnsurePostingAllowedAsync(c, financeAccount.Id, actualDate, ct);
+        Campaign? campaign = null;
+        if (d.CampaignId is Guid campaignId)
+            campaign = await OpenCampaigns(tenantId, actualDate).SingleOrDefaultAsync(x => x.Id == campaignId, ct)
+                ?? throw new InvalidOperationException("Kampanya kapalı veya ödeme tarihi için geçerli izin kaydı eksik.");
         if (string.IsNullOrWhiteSpace(sourceCountry) || sourceCountry.Length > 128) throw new InvalidOperationException("Ödeme kaynağı ülkesi zorunludur.");
         var domestic = DonorProfileRules.IsTurkey(sourceCountry);
         if (!domestic)
@@ -432,11 +442,7 @@ public sealed class FinanceService : IFinanceService
             var donor = await _db.Donors.SingleAsync(x => x.Id == donorId && x.TenantId == tenantId, ct);
             donor.TotalDonatedTry += amountTry; donor.DonationCount++; donor.LastDonationDate = d.Date;
         }
-        if (d.CampaignId is { } campaignId)
-        {
-            var campaign = await _db.Campaigns.SingleAsync(x => x.Id == campaignId && x.TenantId == tenantId, ct);
-            ApplyCampaignIncome(campaign, amountTry, d.FundingMode);
-        }
+        if (campaign != null) ApplyCampaignIncome(campaign, amountTry, d.FundingMode);
         if (d.ProjectId is { } projectId)
         {
             var project = await _db.ProjectEvents.SingleAsync(x => x.Id == projectId && x.TenantId == tenantId, ct);
@@ -465,9 +471,11 @@ public sealed class FinanceService : IFinanceService
             throw new InvalidOperationException("Hesap ve işlem referansı zorunludur.");
         account = Guid.TryParse(account, out var accountId) ? accountId.ToString() : throw new InvalidOperationException("Finans hesabı seçilmelidir.");
         await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
-        RefreshPaymentState();
+        _db.RefreshFinancialState();
         var c = await _db.CashflowEntries.SingleAsync(x => x.Id == id && x.TenantId == tenantId && x.Category == CashflowCategory.DuesIncome, ct);
-        if (c.Status != MovementStatus.Pending || c.Direction != FlowDirection.In || c.MemberId is not Guid memberId) throw new InvalidOperationException("Geçerli bekleyen aidat kaydı bulunamadı.");
+        if (c.Direction != FlowDirection.In || c.MemberId is not Guid memberId || c.DonationId.HasValue || c.CashAidId.HasValue)
+            throw new InvalidOperationException("Geçerli bekleyen aidat kaydı bulunamadı.");
+        await RequireUnpostedAsync(c, confirmedTry, ct);
         if (await MemberService.PendingDues(_db, tenantId, memberId).AnyAsync(x => x.Id != id, ct))
             throw new InvalidOperationException("Birden fazla bekleyen aidat talebi var. Önce mutabakat yapılmalıdır.");
         if (await _db.CashflowEntries.AnyAsync(x => x.TenantId == tenantId && x.PaymentAccount == account.Trim() && x.PaymentReference == reference.Trim(), ct))
@@ -478,8 +486,7 @@ public sealed class FinanceService : IFinanceService
         var member = await _db.Members.SingleAsync(x => x.Id == memberId && x.TenantId == tenantId, ct);
         if (member.MembershipStatus != MembershipStatus.Active) throw new InvalidOperationException("Üyelik aktif değil.");
         if (member.DuesStatus == DuesStatus.Paid) throw new InvalidOperationException("Aidat zaten ödenmiş.");
-        if (c.Currency != member.Currency || c.Amount != member.AnnualDuesAmount || c.Amount <= 0 ||
-            (c.Currency == CurrencyCode.TRY && confirmedTry.HasValue && confirmedTry != c.Amount))
+        if (c.Currency != member.Currency || c.Amount != member.AnnualDuesAmount)
             throw new InvalidOperationException("Bekleyen talep ile aidat tutarı veya para birimi uyuşmuyor.");
         var amount = c.Currency == CurrencyCode.TRY ? c.Amount : confirmedTry ?? throw new InvalidOperationException("Belgeli TL karşılığı zorunludur.");
         if (amount <= 0 || amount > 9999999999999999m || decimal.Round(amount, 2) != amount) throw new InvalidOperationException("Geçersiz tutar.");
@@ -500,12 +507,15 @@ public sealed class FinanceService : IFinanceService
         return movements[0];
     }
 
-    // Portalın uzun yaşayan DbContext'inde önceki ekrandan kalan tutar ve durumlarla teyit yapılmaz.
-    private void RefreshPaymentState()
+    private async Task RequireUnpostedAsync(CashflowEntry c, decimal? confirmedTry, CancellationToken ct)
     {
-        if (_db.ChangeTracker.HasChanges())
-            throw new InvalidOperationException("Ödeme teyidinden önce kaydedilmemiş işlemleri tamamlayın.");
-        _db.ChangeTracker.Clear();
+        if (c.Status != MovementStatus.Pending || c.Amount <= 0 || decimal.Round(c.Amount, 2) != c.Amount ||
+            c.Currency == CurrencyCode.TRY && confirmedTry.HasValue && confirmedTry != c.Amount ||
+            c.ConfirmedAtUtc.HasValue || c.ConfirmedByUserId.HasValue || c.ConfirmedAmountTry.HasValue ||
+            c.PaymentReference != null || c.PaymentAccount != null || c.PaymentEvidenceDocumentId.HasValue ||
+            c.FinanceAccountId.HasValue ||
+            await _db.LedgerEntries.AnyAsync(x => x.TenantId == c.TenantId && x.CashflowEntryId == c.Id, ct))
+            throw new InvalidOperationException("Tutar veya ödeme kayıtları bekleyen hareketle uyuşmuyor. Mutabakat gereklidir.");
     }
 
     private Task<(Guid Tenant, Guid Actor)> FinanceActorAsync(CancellationToken ct) =>
@@ -570,17 +580,31 @@ public sealed class FinanceService : IFinanceService
             throw new InvalidOperationException("Hesap ve ödeme referansı zorunludur.");
         account = Guid.TryParse(account, out var accountId) ? accountId.ToString() : throw new InvalidOperationException("Finans hesabı seçilmelidir.");
         await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        _db.RefreshFinancialState();
         var c = await _db.CashflowEntries.SingleAsync(x => x.Id == id && x.TenantId == tenant && x.Direction == FlowDirection.Out, ct);
         var refund=await _db.CampaignOrderRefunds.Include(x=>x.Payment).ThenInclude(x=>x.Donation)
             .Include(x=>x.Payment).ThenInclude(x=>x.Order).ThenInclude(x=>x.Operation).ThenInclude(x=>x.Campaign)
             .SingleOrDefaultAsync(x=>x.TenantId==tenant&&x.CashflowEntryId==id,ct);
-        if(c.Category==CashflowCategory.DonationRefund && refund is null)
+        if ((c.Category == CashflowCategory.DonationRefund) != (refund != null))
             throw new InvalidOperationException("İade bağlantısı bulunamadı.");
         if(refund is not null&&refund.Status==OrderRefundStatus.Confirmed&&c.Status==MovementStatus.Approved&&
            c.PaymentAccount==account&&c.PaymentReference==reference.Trim()&&c.PaymentEvidenceDocumentId==paymentEvidenceId&&
            c.Date.Date==(paymentDate??c.Date).Date&&c.ConfirmedAmountTry==(c.Currency==CurrencyCode.TRY?c.Amount:confirmedTry))return;
-        if (c.Status != MovementStatus.Pending || !c.EvidenceDocumentId.HasValue || c.RecordedByUserId == actor)
+        await RequireUnpostedAsync(c, confirmedTry, ct);
+        if (c.RecordedByUserId is not Guid recorder || recorder == Guid.Empty || recorder == actor ||
+            !await _db.EvidenceDocuments.AnyAsync(x => x.TenantId == tenant && x.Id == c.EvidenceDocumentId, ct))
             throw new InvalidOperationException("Harcamanın belgesi ve farklı bir yönetici onayı gerekir.");
+        if (c.Category is not (CashflowCategory.OperatingExpense or CashflowCategory.CashAid or CashflowCategory.DonationRefund)
+            || c.DonationId.HasValue || c.MemberId.HasValue || (c.Category == CashflowCategory.CashAid) != c.CashAidId.HasValue)
+            throw new InvalidOperationException("Gider türü ve bağlantıları uyuşmuyor. Mutabakat gereklidir.");
+        CashAid? aid = null;
+        if (c.CashAidId is Guid aidId)
+        {
+            aid = await _db.CashAids.SingleOrDefaultAsync(x => x.Id == aidId && x.TenantId == tenant, ct);
+            if (aid?.Status != CashAidStatus.UnderReview || aid.AmountTry != c.Amount || c.Currency != CurrencyCode.TRY ||
+                c.ProjectId.HasValue || await _db.CashflowEntries.AnyAsync(x => x.TenantId == tenant && x.CashAidId == aidId && x.Id != id, ct))
+                throw new InvalidOperationException("Yardım dosyası ve tekil ödeme hareketi uyuşmuyor. Mutabakat gereklidir.");
+        }
         if (await _db.CashflowEntries.AnyAsync(x => x.TenantId == tenant && x.PaymentAccount == account.Trim() && x.PaymentReference == reference.Trim(), ct))
             throw new InvalidOperationException("Ödeme referansı daha önce kaydedilmiş.");
         var financeAccount = await ResolvePaymentAccountAsync(tenant, account, paymentEvidenceId, c.Currency, ct);
@@ -597,11 +621,7 @@ public sealed class FinanceService : IFinanceService
         c.Date = actualDate; c.Status = MovementStatus.Approved; c.PaymentAccount = account.Trim(); c.PaymentReference = reference.Trim(); c.ConfirmedAmountTry = amount;
         c.ConfirmedByUserId = actor; c.ConfirmedAtUtc = DateTime.UtcNow;
         AppendJournal(_db, c, amount, c.ProjectId.HasValue ? LedgerFundType.RestrictedFund : LedgerFundType.UnrestrictedFund, financeAccount.Kind == FinanceAccountKind.Cash);
-        if (c.CashAidId is Guid aidId)
-        {
-            var aid = await _db.CashAids.SingleAsync(x => x.Id == aidId && x.TenantId == tenant, ct);
-            aid.Status = CashAidStatus.Paid;
-        }
+        if (aid != null) aid.Status = CashAidStatus.Paid;
         if (c.ProjectId is Guid pid)
         {
             var p = await _db.ProjectEvents.SingleAsync(x => x.Id == pid && x.TenantId == tenant, ct);
@@ -621,9 +641,14 @@ public sealed class FinanceService : IFinanceService
            !donation.ConfirmedAmountTry.HasValue||donation.Currency!=cash.Currency||cash.Currency!=order.Currency||order.Status==CampaignOrderStatus.Cancelled)
             throw new InvalidOperationException("Geçerli onaylı ödeme ve bağımsız iade onayı gerekir.");
         await ShareLifecycle.EnsureRefundableAsync(_db, id, order.Id, ct);
-        var original=await _db.CashflowEntries.AsNoTracking().SingleAsync(x=>x.TenantId==id&&x.DonationId==donation.Id&&x.Status==MovementStatus.Approved,ct);
-        if(original.FinanceAccountId!=account.Id)
-            throw new InvalidOperationException("İade ilk ödemenin finans hesabından belgelenmelidir.");
+        var originals = await _db.CashflowEntries.AsNoTracking().Where(x => x.TenantId == id && x.DonationId == donation.Id)
+            .Take(2).ToListAsync(ct);
+        if (originals.Count != 1 || !originals[0].MatchesDonation(donation) || originals[0].FinanceAccountId != account.Id ||
+            donation.DonorId != order.DonorId || donation.CampaignId != campaign.Id ||
+            !DonationMovement.MatchesAccount(new() { Donation = donation, Cash = originals[0], AccountKind = account.Kind }) ||
+            !await _db.EvidenceDocuments.AnyAsync(e => e.TenantId == id && e.Id == originals[0].PaymentEvidenceDocumentId, ct))
+            throw new InvalidOperationException("İade için ilk ödemenin hareketi, finans hesabı ve belgesi doğrulanmalıdır.");
+        var original = originals[0];
         var earlier=await _db.CampaignOrderRefunds.AsNoTracking().Where(x=>x.TenantId==id&&x.PaymentId==refund.PaymentId&&x.Id!=refund.Id&&x.Status==OrderRefundStatus.Confirmed)
             .Select(x=>new{x.CashflowEntry.Amount,x.ReversedOriginalTry}).ToListAsync(ct);
         var refunded=earlier.Sum(x=>x.Amount);
@@ -719,7 +744,9 @@ public sealed class FinanceService : IFinanceService
 
     public async Task SetCampaignPermitAsync(Guid campaignId, bool required, string number, DateTime? start, DateTime? end, Guid evidenceId, CancellationToken ct = default)
     {
-        var (tenant, actor) = await FinanceActorAsync(ct);
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        _db.RefreshFinancialState();
+        var (tenant, _) = await PermissionPolicy.FinanceScopeAsync(_db, _tenant, _user, ct, compliance: true);
         var campaign = await _db.Campaigns.SingleAsync(x => x.TenantId == tenant && x.Id == campaignId, ct);
         if (campaign.ClosedAtUtc.HasValue || !await _db.EvidenceDocuments.AnyAsync(x => x.TenantId == tenant && x.Id == evidenceId, ct) ||
             required && (string.IsNullOrWhiteSpace(number) || !start.HasValue || !end.HasValue || end.Value.Date < start.Value.Date))
@@ -727,7 +754,6 @@ public sealed class FinanceService : IFinanceService
         var operation = await _db.CampaignOperations.SingleOrDefaultAsync(x => x.TenantId == tenant && x.CampaignId == campaignId, ct);
         if (operation is not null)
         {
-            await PermissionPolicy.EnsureAsync(_db, tenant, actor, PermissionArea.Compliance, ct);
             if (operation.Status != CampaignOperationStatus.Draft)
                 throw new InvalidOperationException("Onaylı kampanyanın izin değerlendirmesi yeniden onay süreci olmadan değiştirilemez.");
             operation.Revision = Guid.NewGuid();
@@ -737,11 +763,13 @@ public sealed class FinanceService : IFinanceService
         campaign.PermitEndUtc = required ? DateTime.SpecifyKind(end!.Value.Date, DateTimeKind.Utc) : null;
         campaign.PermitEvidenceId = evidenceId;
         AuditHelper.Append(_db, _tenant, _user, $"{campaign.Code} izin değerlendirmesi kaydedildi", "Kampanyalar");
-        try { await _db.SaveChangesAsync(ct); }
-        catch (DbUpdateException) { _db.ChangeTracker.Clear(); throw; }
+        try { await _db.SaveChangesAsync(ct); await tx.CommitAsync(ct); }
+        catch { _db.ChangeTracker.Clear(); throw; }
     }
     public async Task CloseCampaignAsync(Guid campaignId, Guid evidenceId, CancellationToken ct = default)
     {
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        _db.RefreshFinancialState();
         var (tenant, _) = await FinanceActorAsync(ct);
         var campaign = await _db.Campaigns.SingleAsync(x => x.TenantId == tenant && x.Id == campaignId, ct);
         if (campaign.ClosedAtUtc.HasValue || !await _db.EvidenceDocuments.AnyAsync(x => x.TenantId == tenant && x.Id == evidenceId, ct) ||
@@ -751,7 +779,8 @@ public sealed class FinanceService : IFinanceService
             throw new InvalidOperationException("Operasyon kampanyasını kendi yönetim ekranından kapatınız.");
         campaign.ClosedAtUtc = DateTime.UtcNow; campaign.CloseoutEvidenceId = evidenceId;
         AuditHelper.Append(_db, _tenant, _user, $"{campaign.Code} kampanya dönemi kapatıldı", "Kampanyalar");
-        await _db.SaveChangesAsync(ct);
+        try { await _db.SaveChangesAsync(ct); await tx.CommitAsync(ct); }
+        catch { _db.ChangeTracker.Clear(); throw; }
     }
 
     public Task BoostCampaignAsync(Guid campaignId, decimal amountTry, FundingMode mode, Guid donorId,
@@ -789,6 +818,6 @@ public sealed class FinanceService : IFinanceService
             await db.CashAids.AsNoTracking().CountAsync(a => a.TenantId == tenantId && a.Status == CashAidStatus.PendingApproval, ct),
             await db.InKindInventory.AsNoTracking().CountAsync(i => i.TenantId == tenantId && i.Status == InventoryStatus.CriticalStock, ct),
             direct + ordered,
-            await db.Campaigns.AsNoTracking().CountAsync(c => c.TenantId == tenantId && c.Status == CampaignStatus.Live, ct));
+            await db.Campaigns.AsNoTracking().CountAsync(c => c.TenantId == tenantId && c.Status == CampaignStatus.Live && c.ClosedAtUtc == null, ct));
     }
 }

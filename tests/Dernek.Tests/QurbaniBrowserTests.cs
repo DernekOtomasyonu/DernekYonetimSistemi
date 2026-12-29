@@ -11,6 +11,7 @@ using Microsoft.Playwright;
 namespace Dernek.Tests;
 
 /// <summary>Yalnızca yerel PostgreSQL kabul veritabanı ve geliştirme oturumlarıyla çalışır.</summary>
+[Collection(nameof(LocalPortalCollection))]
 public sealed class QurbaniBrowserTests
 {
     private static async Task WithBrowserAsync(Func<DernekDbContext, TenantContext, CurrentUserContext, AppUser,

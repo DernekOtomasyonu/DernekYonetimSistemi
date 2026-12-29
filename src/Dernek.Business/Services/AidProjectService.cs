@@ -40,11 +40,11 @@ internal sealed class QurbaniIssue
         var single = cash.GroupBy(c => c.DonationId!.Value).Where(g => g.Count() == 1).Select(g => g.Key);
         var candidates = from d in approved
                          join c in cash on d.Id equals c.DonationId
-                         where single.Contains(d.Id) &&
-                               db.FinanceAccounts.Any(a => a.TenantId == tenant && a.Id == c.FinanceAccountId && a.Currency == c.Currency) &&
+                         join a in db.FinanceAccounts on c.FinanceAccountId equals a.Id
+                         where single.Contains(d.Id) && a.TenantId == tenant && a.Currency == c.Currency &&
                                db.EvidenceDocuments.Any(e => e.TenantId == tenant && e.Id == c.PaymentEvidenceDocumentId)
-                         select new DonationMovement { Cash = c, Donation = d };
-        var verified = candidates.Where(DonationMovement.MatchRule).Select(x => x.Donation.Id);
+                         select new DonationMovement { Cash = c, Donation = d, AccountKind = a.Kind };
+        var verified = candidates.Where(DonationMovement.MatchRule).Where(DonationMovement.AccountRule).Select(x => x.Donation.Id);
         return approved.Where(d => !verified.Contains(d.Id)).Select(d => d.QurbaniRecordId!.Value);
     }
 
@@ -103,11 +103,12 @@ public interface IAidService
     Task AddSustainableAsync(NewSustainableProgramDto input, CancellationToken ct = default);
     Task<List<SocialAidTracking>> ListSocialAidAsync(CancellationToken ct = default);
     Task ConfirmSocialAidAsync(Guid id, CancellationToken ct = default);
+    Task AssignCaseworkerAsync(Guid id, Guid? previous, Guid staffId, CancellationToken ct = default);
     Task<List<CashAid>> ListCashAidsAsync(CancellationToken ct = default);
     Task AddCashAidAsync(NewCashAidDto dto, CancellationToken ct = default);
     Task ApproveCashAidAsync(Guid id, Guid evidenceId, CancellationToken ct = default);
     Task<List<InKindInventory>> ListInventoryAsync(CancellationToken ct = default);
-    Task DispatchStockAsync(Guid id, int qty, string destination, CancellationToken ct = default);
+    Task DispatchStockAsync(Guid id, int qty, string destination, CancellationToken ct = default, Guid? commandId = null);
     Task<List<InventoryMovement>> ListInventoryMovementsAsync(CancellationToken ct = default);
     Task<List<Donation>> ListProgramDonationsAsync(Guid programId, CancellationToken ct = default);
     Task<SustainableProgram?> FindSustainableAsync(Guid id, CancellationToken ct = default);
@@ -420,18 +421,49 @@ public sealed class AidService : IAidService
         return await db.SocialAidTrackings.AsNoTracking().Where(x=>x.TenantId==tenant).OrderByDescending(s => s.DeliveredDate).ToListAsync(ct);
     }
 
-    public async Task ConfirmSocialAidAsync(Guid id, CancellationToken ct = default)
-    {
-        var db = _db;
-        var tenant = await AuthorizeAidAsync(ct);
-        var s = await db.SocialAidTrackings.FirstOrDefaultAsync(x => x.TenantId==tenant && x.Id == id, ct);
-        if (s is null) throw new InvalidOperationException("Teslimat kaydı bulunamadı.");
-        if (s.ProofStatus==ProofStatus.Delivered) return;
-        if(s.DeliveredDate.Date>DateTime.UtcNow.Date) throw new InvalidOperationException("Gelecekteki teslimat onaylanamaz.");
-        s.ProofStatus = ProofStatus.Delivered;
-        AuditHelper.Append(db, _tenant, _user, $"{s.BeneficiaryOrGroup} ({s.ReceiptNo}) saha teslimat kanıtı onaylandı", "Sosyal Yardımlar");
-        await db.SaveChangesAsync(ct);
-    }
+    public Task AssignCaseworkerAsync(Guid id, Guid? previous, Guid staffId, CancellationToken ct = default) =>
+        CommandTransaction.RunAsync(_db, id, async () =>
+        {
+            var tenant = await AuthorizeAidAsync(ct);
+            var target = _db.SocialAidTrackings.Where(x => x.TenantId == tenant && x.Id == id &&
+                (x.ProofStatus == ProofStatus.PendingApproval || x.ProofStatus == ProofStatus.InDistribution));
+            var row = await target.AsNoTracking().SingleOrDefaultAsync(ct)
+                ?? throw new InvalidOperationException("Açık teslimat bulunamadı.");
+            var name = await ActiveCaseworkers(tenant).Where(x => x.Id == staffId).Select(x => x.FullName).SingleOrDefaultAsync(ct)
+                ?? throw new InvalidOperationException("Aktif bir saha sorumlusu seçin.");
+            if (row.CaseworkerStaffId == staffId) return id;
+            if (await target.Where(x => x.CaseworkerStaffId == previous).ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.CaseworkerStaffId, staffId).SetProperty(x => x.Caseworker, name)
+                .SetProperty(x => x.UpdatedAtUtc, DateTime.UtcNow), ct) != 1)
+                throw new InvalidOperationException("Sorumlu değişti. Listeyi yenileyin.");
+            AuditHelper.Append(_db, _tenant, _user, $"{row.Code} saha sorumlusu atandı", "Sosyal Yardımlar");
+            await _db.SaveChangesAsync(ct);
+            return id;
+        }, ct);
+
+    public Task ConfirmSocialAidAsync(Guid id, CancellationToken ct = default) =>
+        CommandTransaction.RunAsync(_db, id, async () =>
+        {
+            var tenant = await AuthorizeAidAsync(ct);
+            var rows = _db.SocialAidTrackings.Where(x => x.TenantId == tenant);
+            var target = rows.Where(x => x.Id == id);
+            var row = await target.AsNoTracking().SingleOrDefaultAsync(ct)
+                ?? throw new InvalidOperationException("Teslimat kaydı bulunamadı.");
+            if (row.ProofStatus == ProofStatus.Delivered) return id;
+            if (row.ProofStatus is not (ProofStatus.PendingApproval or ProofStatus.InDistribution) ||
+                row.DeliveredDate == default || row.DeliveredDate.Date > DateTime.UtcNow.Date)
+                throw new InvalidOperationException("Teslimat tarihi veya durumu onaya uygun değil.");
+            if (!ValidText(row.ReceiptNo) || await rows.AnyAsync(x => x.Id != id && x.ReceiptNo.Trim() == row.ReceiptNo.Trim(), ct))
+                throw new InvalidOperationException("Teslimat için benzersiz bir belge referansı gerekir.");
+            if (row.CaseworkerStaffId is not Guid staffId || !await ActiveCaseworkers(tenant).AnyAsync(x => x.Id == staffId, ct))
+                throw new InvalidOperationException("Teslimat için aktif bir saha sorumlusu gerekir.");
+            var changed = await target.Where(x => x.ProofStatus == row.ProofStatus).ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.ProofStatus, ProofStatus.Delivered).SetProperty(x => x.UpdatedAtUtc, DateTime.UtcNow), ct);
+            if (changed != 1) throw new DbUpdateConcurrencyException();
+            AuditHelper.Append(_db, _tenant, _user, $"{row.Code} saha teslimat kanıtı onaylandı", "Sosyal Yardımlar");
+            await _db.SaveChangesAsync(ct);
+            return id;
+        }, ct);
 
     public async Task<List<CashAid>> ListCashAidsAsync(CancellationToken ct = default)
     {
@@ -446,7 +478,7 @@ public sealed class AidService : IAidService
         var tenantId = await AuthorizeAidAsync(ct);
         if (string.IsNullOrWhiteSpace(dto.BeneficiaryName) || string.IsNullOrWhiteSpace(dto.City) || string.IsNullOrWhiteSpace(dto.Country))
             throw new InvalidOperationException("Yararlanıcı, ülke ve şehir zorunludur.");
-        if (dto.HouseholdSize <= 0 || dto.AmountTry <= 0 || decimal.Round(dto.AmountTry, 2) != dto.AmountTry)
+        if (dto.HouseholdSize <= 0 || dto.AmountTry <= 0 || !ValidMoney(dto.AmountTry))
             throw new InvalidOperationException("Hane büyüklüğü ve yardım tutarı geçerli olmalıdır.");
         if (!Enum.IsDefined(dto.Program) || !Enum.IsDefined(dto.Frequency)) throw new InvalidOperationException("Yardım türü veya sıklığı geçersiz.");
         var db = _db;
@@ -467,9 +499,14 @@ public sealed class AidService : IAidService
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
         var (tenantId, actor) = await PermissionPolicy.FinanceScopeAsync(db, _tenant, _user, ct);
         if (!await db.EvidenceDocuments.AnyAsync(d => d.Id == evidenceId && d.TenantId == tenantId, ct)) throw new InvalidOperationException("Yardım belgesi zorunludur.");
-        var a = await db.CashAids.SingleAsync(x => x.Id == id && x.TenantId == tenantId, ct);
+        var files = db.CashAids.Where(x => x.Id == id && x.TenantId == tenantId);
+        var a = await files.AsNoTracking().SingleOrDefaultAsync(ct) ?? throw new InvalidOperationException("Yardım dosyası bulunamadı.");
+        if (a.AmountTry <= 0 || !ValidMoney(a.AmountTry) || a.HouseholdSize <= 0)
+            throw new InvalidOperationException("Hane bilgileri ve yardım tutarı doğrulanmalıdır.");
         if (a.Status != CashAidStatus.PendingApproval || await db.CashflowEntries.AnyAsync(c => c.TenantId == tenantId && c.CashAidId == id, ct)) throw new InvalidOperationException("Yardım ödeme kaydı mevcut.");
-        a.Status = CashAidStatus.UnderReview;
+        if (await files.Where(x => x.Status == CashAidStatus.PendingApproval && x.AmountTry == a.AmountTry)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, CashAidStatus.UnderReview).SetProperty(x => x.UpdatedAtUtc, DateTime.UtcNow), ct) != 1)
+            throw new InvalidOperationException("Yardım dosyası değişti. Listeyi yenileyin.");
         var branch = await db.Branches.Where(b => b.TenantId == tenantId).OrderBy(b => b.Type == BranchType.Headquarters ? 0 : 1).FirstOrDefaultAsync(ct);
         db.CashflowEntries.Add(new CashflowEntry
         {
@@ -490,31 +527,46 @@ public sealed class AidService : IAidService
         Quantity = qty, PreviousStock = before, RemainingStock = after, Destination = destination, ActorUserId = _user.UserId
     };
 
-    public async Task DispatchStockAsync(Guid id, int qty, string destination, CancellationToken ct = default)
-    {
-        var tenant = await AuthorizeAidAsync(ct);
-        if (qty <= 0) throw new InvalidOperationException("Sevk miktarı pozitif olmalıdır.");
-        if (!ValidText(destination)) throw new InvalidOperationException("Sevk edilecek yer veya teslim alan zorunludur.");
-        var db = _db;
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        try
+    public Task DispatchStockAsync(Guid id, int qty, string destination, CancellationToken ct = default, Guid? commandId = null) =>
+        CommandTransaction.RunAsync(_db, commandId, async () =>
         {
+            var tenant = await AuthorizeAidAsync(ct);
+            if (qty <= 0) throw new InvalidOperationException("Sevk miktarı pozitif olmalıdır.");
+            if (!ValidText(destination)) throw new InvalidOperationException("Sevk edilecek yer veya teslim alan zorunludur.");
+            var db = _db;
+            if (commandId is Guid command)
+            {
+                if (command == Guid.Empty) throw new InvalidOperationException("Sevk işlem referansı geçersiz.");
+                var prior = await db.InventoryMovements.AsNoTracking()
+                    .SingleOrDefaultAsync(x => x.TenantId == tenant && x.Id == command, ct);
+                if (prior != null)
+                {
+                    if (prior.Kind == InventoryMovementKind.Dispatch && prior.InventoryId == id && prior.Quantity == qty &&
+                        prior.Destination == destination.Trim() && prior.ActorUserId == _user.UserId) return command;
+                    throw new InvalidOperationException("İşlem referansı farklı bir sevkiyat için kullanılmış.");
+                }
+            }
             var item = await db.InKindInventory.AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == tenant && x.Id == id, ct)
                 ?? throw new InvalidOperationException("Stok kaydı bulunamadı.");
-            if (item.StockQty - item.ReservedQty < qty) throw new InvalidOperationException("Rezerve olmayan stok miktarı yetersiz.");
-            var changed = await db.InKindInventory.Where(x => x.TenantId == tenant && x.Id == id && x.StockQty - x.ReservedQty >= qty)
+            var today = DateTime.UtcNow.Date;
+            if (item.ExpiryDate < today) throw new InvalidOperationException("Son kullanma veya takip tarihi geçmiş stok sevk edilemez.");
+            if (item.ReservedQty < 0 || item.StockQty < item.ReservedQty || item.StockQty - item.ReservedQty < qty)
+                throw new InvalidOperationException("Rezerve olmayan stok miktarı yetersiz veya geçersiz.");
+            var changed = await db.InKindInventory.Where(x => x.TenantId == tenant && x.Id == id &&
+                    x.ExpiryDate >= today && x.ReservedQty >= 0 && x.StockQty >= x.ReservedQty &&
+                    x.StockQty - x.ReservedQty >= qty && x.LotCode == item.LotCode && x.Warehouse == item.Warehouse)
                 .ExecuteUpdateAsync(set => set.SetProperty(x => x.StockQty, x => x.StockQty - qty)
                     .SetProperty(x => x.Status, x => x.StockQty - qty < 150 ? InventoryStatus.CriticalStock : InventoryStatus.Sufficient)
                     .SetProperty(x => x.UpdatedAtUtc, DateTime.UtcNow), ct);
             if (changed != 1) throw new InvalidOperationException("Stok değişti; listeyi yenileyiniz.");
             var remaining = await db.InKindInventory.AsNoTracking().Where(x => x.TenantId == tenant && x.Id == id).Select(x => x.StockQty).SingleAsync(ct);
-            db.InventoryMovements.Add(CreateStockMovement(item, InventoryMovementKind.Dispatch, qty, remaining + qty, remaining, destination.Trim()));
+            var movement = CreateStockMovement(item, InventoryMovementKind.Dispatch, qty, remaining + qty, remaining, destination.Trim());
+            if (commandId.HasValue) movement.Id = commandId.Value;
+            db.InventoryMovements.Add(movement);
             AuditHelper.Append(db, _tenant, _user, $"{item.Code} ({qty} {item.Unit}) saha sevkiyatı çıkarıldı", "Ayni Yardımlar");
             await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-        }
-        catch { db.ChangeTracker.Clear(); throw; }
-    }
+            return movement.Id;
+        }, ct);
 
     public async Task<List<InventoryMovement>> ListInventoryMovementsAsync(CancellationToken ct = default)
     {

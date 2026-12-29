@@ -51,15 +51,30 @@ public sealed class DonationMovement
 {
     public required CashflowEntry Cash { get; init; }
     public required Donation Donation { get; init; }
+    public FinanceAccountKind? AccountKind { get; init; }
+
+    // Aynı kural tahsilat ekranında, sunucu komutunda ve geçmiş saha kayıtlarının sorgusunda kullanılır.
+    public static Expression<Func<DonationMovement, bool>> AccountRule { get; } = x =>
+        x.Donation.Channel == DonationChannel.Cash && x.AccountKind == FinanceAccountKind.Cash ||
+        (x.Donation.Channel == DonationChannel.BankTransfer || x.Donation.Channel == DonationChannel.StandingOrder) &&
+            x.AccountKind == FinanceAccountKind.Bank ||
+        (x.Donation.Channel == DonationChannel.OnlinePos || x.Donation.Channel == DonationChannel.MobileApp) &&
+            (x.AccountKind == FinanceAccountKind.Bank || x.AccountKind == FinanceAccountKind.PaymentProvider);
+
+    public static readonly Func<DonationMovement, bool> MatchesAccount = AccountRule.Compile();
 
     public static Expression<Func<DonationMovement, bool>> MatchRule { get; } = x =>
         x.Cash.TenantId == x.Donation.TenantId && x.Cash.DonationId == x.Donation.Id &&
+        x.Cash.CashAidId == null &&
         x.Cash.Category == CashflowCategory.DonationIncome && x.Cash.Direction == FlowDirection.In &&
         x.Cash.Amount > 0 && x.Cash.Amount == x.Donation.Amount && x.Cash.Currency == x.Donation.Currency &&
         (x.Cash.MemberId == null || x.Cash.MemberId == x.Donation.MemberId) &&
         ((x.Donation.Status == DonationStatus.PendingReconciliation && x.Cash.Status == MovementStatus.Pending &&
           x.Cash.ConfirmedAtUtc == null && x.Cash.ConfirmedByUserId == null && x.Cash.ConfirmedAmountTry == null &&
-          x.Cash.PaymentReference == null && x.Cash.PaymentAccount == null) ||
+          x.Cash.PaymentReference == null && x.Cash.PaymentAccount == null &&
+          x.Cash.FinanceAccountId == null && x.Cash.PaymentEvidenceDocumentId == null &&
+          x.Donation.ConfirmedAtUtc == null && x.Donation.ConfirmedByUserId == null && x.Donation.ConfirmedAmountTry == null &&
+          x.Donation.PaymentReference == null && x.Donation.PaymentAccount == null) ||
          (x.Donation.Status == DonationStatus.Approved && x.Cash.Status == MovementStatus.Approved &&
           x.Cash.ConfirmedAmountTry > 0 && x.Cash.ConfirmedAmountTry == x.Donation.ConfirmedAmountTry &&
           x.Cash.FinanceAccountId.HasValue && x.Cash.PaymentAccount == x.Cash.FinanceAccountId.Value.ToString().ToLower() &&

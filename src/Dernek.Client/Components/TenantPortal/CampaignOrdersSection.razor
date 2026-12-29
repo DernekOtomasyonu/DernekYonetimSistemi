@@ -248,9 +248,44 @@ else
         }catch(Exception ex){_error=ex is InvalidOperationException?ex.Message:L("Satır eklenemedi.","Could not add line.");}
     }
     private void CloseForm(){if(!_busy){_new=false;_error="";}}
-    private async Task CreateAsync(){if(_busy)return;_busy=true;_error="";try{if (string.IsNullOrEmpty(_donor)) throw new InvalidOperationException(L("Bağışçı seçin.","Select a donor."));
-        if (_product.Length > 0) { AddLine(); if (_error.Length > 0) return; }
-        var created=await Orders.CreateAsync(new(_command,Guid.Parse(_donor),Guid.Parse(_operation),SelectedCurrency,_lines.Select(x=>x.Input).ToList()));_new=false;_offset=0;await ReloadAsync();_message=L("Sipariş kaydedildi.","Order saved.");await OpenDetailAsync(created);await Changed.InvokeAsync();}catch(InvalidOperationException ex){_error=English?"Order rejected; check the selected campaign, price and quantities.":ex.Message;}catch(Exception){_error=L("Sipariş kaydedilemedi.","Could not save order.");}finally{_busy=false;}}
+    private async Task CreateAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = _message = "";
+        try
+        {
+            if (!Guid.TryParse(_donor, out var donor)) throw new InvalidOperationException(L("Bağışçı seçin.", "Select a donor."));
+            if (!Guid.TryParse(_operation, out var operation)) throw new InvalidOperationException(L("Kampanya seçin.", "Select a campaign."));
+            if (_product.Length > 0) { AddLine(); if (_error.Length > 0) return; }
+            var created = await Orders.CreateAsync(new(_command, donor, operation, SelectedCurrency, _lines.Select(x => x.Input).ToList()));
+            _new = false;
+            _offset = 0;
+            _detailTab = "lines";
+            await ShowSavedOrderAsync(created, L("Sipariş kaydedildi.", "Order saved."));
+        }
+        catch (InvalidOperationException ex) { _error = English ? "Order rejected. Check the campaign, price and quantities." : ex.Message; }
+        catch (Exception) { _error = L("Sipariş kaydedilemedi.", "Could not save order."); }
+        finally { _busy = false; }
+    }
+
+    private async Task ShowSavedOrderAsync(Guid id, string message)
+    {
+        _message = message;
+        StateHasChanged();
+        try
+        {
+            _detail = await Orders.GetAsync(id);
+            StateHasChanged();
+            await ReloadAsync();
+            await Changed.InvokeAsync();
+        }
+        catch (Exception)
+        {
+            _detail = null;
+            _error = L("İşlem kaydedildi. Güncel kayıtlar yüklenemedi, listeyi yenileyin.", "Saved. Refresh the list to see the latest records.");
+        }
+    }
     private async Task OpenDetailAsync(Guid id){try{_error="";_detail=await Orders.GetAsync(id);_detailTab="lines";}catch(Exception){_error=L("Detaylar yüklenemedi.","Could not load details.");}}
     private async Task RefreshDetailAsync(){if(_detail is {} current){await ReloadAsync();_detail=await Orders.GetAsync(current.Order.Id);}}
     private void CloseDetail(){if(!_busy)_detail=null;}
@@ -259,14 +294,15 @@ else
     private void CloseAction(){if(!_busy){_action="";_error="";}}
     private async Task SubmitActionAsync()
     {
-        if(_busy||_detail is null)return;_busy=true;_error="";
+        if(_busy||_detail is null)return;_busy=true;_error=_message="";
         var order=_detail.Order;
         try{
             if(_action=="payment")await Orders.RecordPaymentAsync(order.Id,new(_command,order.Revision,RecordFormValues.Money(_amount,L("Tutar","Amount")),order.Currency,Enum.Parse<DonationChannel>(_channel)));
             else if(_action=="refund")await Orders.RequestRefundAsync(order.Id,new(_command,order.Revision,Guid.Parse(_refundPayment),RecordFormValues.Money(_amount,L("Tutar","Amount")),_reason,RecordFormValues.RequiredGuid(_evidence, "Arşiv belgesi")));
             else if(_action=="cancelRefund")await Orders.CancelRefundAsync(order.Id,_cancelRefundId,new(order.Revision,_reason));
             else await Orders.CancelAsync(order.Id,new(order.Revision,_reason));
-            _action="";await ReloadAsync();_detail=await Orders.GetAsync(order.Id);await Changed.InvokeAsync();_message=L("İşlem kaydedildi.","Record saved.");
+            _action = "";
+            await ShowSavedOrderAsync(order.Id, L("İşlem kaydedildi.", "Record saved."));
         }catch(InvalidOperationException ex){_error=English?"The operation was rejected; check the record and available balance.":ex.Message;}catch(Exception){_error=L("İşlem tamamlanamadı.","Could not complete operation.");}finally{_busy=false;}
     }
 }

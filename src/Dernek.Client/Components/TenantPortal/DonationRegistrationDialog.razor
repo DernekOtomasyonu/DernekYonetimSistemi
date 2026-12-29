@@ -137,7 +137,7 @@ else
                 _currency = BankCurrencies[0].ToString();
             if (Program is not null || FundingCampaign is not null || Project is not null) _restriction = nameof(DonationRestriction.Restricted);
             else if (MemberId is { } memberId) _campaigns = await FinanceService.ListMemberFundingCampaignsAsync(memberId);
-            else _campaigns = await FinanceService.ListCampaignsAsync();
+            else _campaigns = await FinanceService.ListFundingTargetsAsync();
             if (!MemberId.HasValue) _donors = await MemberService.ListDonorsAsync();
         }
         catch (Exception ex) { _error = ex.Message; }

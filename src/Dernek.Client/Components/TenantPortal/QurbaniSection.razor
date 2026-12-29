@@ -1,6 +1,5 @@
 @using Microsoft.Extensions.DependencyInjection
 @inject IServiceScopeFactory ScopeFactory
-@inject QurbaniFieldService FieldService
 @inject ComplianceService ComplianceService
 @inject TenantContextInitializer TenantInit
 @inject NavigationManager Navigation
@@ -647,7 +646,8 @@ else
         _transferId = Guid.NewGuid();
         try
         {
-            var preview = await FieldService.PreviewAsync(recordId);
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            var preview = await scope.ServiceProvider.GetRequiredService<QurbaniFieldService>().PreviewAsync(recordId);
             if (_detail?.Record.Id == recordId) _transfer = preview;
         }
         catch (InvalidOperationException ex) { _transferError = ex.Message; }
@@ -671,13 +671,15 @@ else
         try
         {
             if (!Guid.TryParse(_price, out var selected)) throw new InvalidOperationException("Kampanya ve fiyat seçin.");
-            await FieldService.LinkAsync(new(_transferId, preview.RecordId, selected, preview.GroupRevisions.ToArray(),
+            await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+            await scope.ServiceProvider.GetRequiredService<QurbaniFieldService>().LinkAsync(new(_transferId, preview.RecordId, selected, preview.GroupRevisions.ToArray(),
                 preview.Sources.Select(s => s.DonationId).ToArray()));
             _transfer = null;
             _detail = null;
+            _message = $"{preview.Sources.Count} belge kampanyaya bağlandı. Vekâletler ayrı olarak doğrulanmalıdır.";
+            StateHasChanged();
             await ReloadAsync();
             _detail = _rows.FirstOrDefault(r => r.Record.Id == preview.RecordId);
-            _message = $"{preview.Sources.Count} belge kampanyaya bağlandı. Vekâletler ayrı olarak doğrulanmalıdır.";
         }
         catch (InvalidOperationException ex) { _transferError = ex.Message; }
         catch { _transferError = "Bağlantı doğrulanamadı. Listeyi yenileyip tekrar deneyin."; }

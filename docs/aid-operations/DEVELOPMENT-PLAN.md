@@ -443,3 +443,30 @@ Yedi geçersiz durumda sipariş, ödeme bağlantısı, rezervasyon, hisse veya k
 `QurbaniBrowserTests.SecondCashMovementRequiresReviewInQurbaniAndDonationDetails` mobil Chrome'da ikinci hareketi olan kaydın iki ekranda da uyarı verdiğini, saha bağlantısı ve dekont eylemlerinin sunulmadığını doğruladı. İlk tam koşuda ayrı bir üç hisse testinde grup kaydedildiği halde pencerenin kapanması zaman aşımına uğradı. Test ve uygulama değiştirilmeden yeni veritabanlarıyla tekrarlanan tam koşu geçti.
 
 **Pilot ve geri dönüş.** Canlı gönderim, gerçek Telegram cihazında kesintili yükleme, davetin gerçek alıcıya teslimi ve üretim geçişi bu koşuda sınanmadı. Geri dönüşte yeni bağlantılar durdurulur. Dernek bazında bağış, hareket, sipariş, hisse, görev ve net tutarlar uzlaştırılır. Önceden bağlanmış belgelerin eski sürümde iki kez sayılma riski vardır. İlgili kayıtlar korunur ve mali düzeltmeler yetkili süreçle yürütülür.
+
+### 29 Aralık 2026 · Portal ve iş süreçleri regresyonu
+
+Kapsam, geliştirilmiş modüllerdeki iş akışları ile sınırlıdır. Yeni faz veya canlı geçiş yapılmadı. [Süreç bazlı bulgular](ANALYSIS.md#üç-portalda-süreç-denetimi--29-aralık-2026) ve [güncel servis sözleşmeleri](API.md#portal-komutları-ve-ödeme-kontrolleri--29-aralık-2026) ayrıca kaydedildi.
+
+| Değişiklik alanı | Dosyalar |
+| --- | --- |
+| Ödeme, fiş, ekstre ve sipariş | `Finance.cs`, `ServiceCommon.cs`, `FinanceService.cs`, `AccountingService.cs`, `CampaignOrderService.cs` |
+| Sosyal, nakdi, ayni yardım ve kurban | `AidProjectService.cs`, `InventorySection.razor`, `SocialAidSection.razor` |
+| Bağış, kampanya ve ödeme ekranları | `PaymentReconciliationDialog.razor`, `CashflowSection.razor`, `DonationsSection.razor`, `DonationRegistrationDialog.razor`, `CampaignsSection.razor`, `CampaignOperationsSection.razor`, `CampaignOrdersSection.razor`, `OrderProxySection.razor`, `QurbaniSection.razor` |
+| Yetki ve görevler | `TeamService.cs`, `DigitalEnterpriseService.cs`, `OrganizationProfileService.cs`, `EnterpriseSection.razor`, `Dernek.Web/Program.cs` |
+| Regresyon testleri | `ServiceFlowTests.cs`, `CampaignOrderTests.cs`, `CampaignProviderTests.cs`, `CampaignBrowserTests.cs`, `OrderBrowserTests.cs`, `QurbaniBrowserTests.cs`, `MemberRegistrationUiTests.cs`, `QurbaniDistributionTests.cs` |
+
+**Kabul kapsamı**
+
+- İlk 13 yeni hata senaryosu önceki sürümde başarısız oldu. Düzeltmelerden sonra bu senaryoları içeren 44 servis kontrolü geçti. Ek kontroller geçersiz onay, yetki değişikliği, mükerrer sevk, sorumlu atama, dönem kapama, kampanya izin tarihleri, iptal ve iadeyi kapsar.
+- İzole PostgreSQL üzerinde sıfırdan 64 mevcut migration uygulandı. Şema değişmedi. Üretim verisine migration, seed veya geçmiş kayıt güncellemesi yapılmadı.
+- PostgreSQL üzerinde aynı komutla iki eşzamanlı sevk, iki teslimat onayı ve iki görev tamamlama sınandı. Amaç her biri için tek durum değişikliği ve tek denetim kaydıdır.
+- Chrome ve Playwright ile 1440 × 960 ve 390 × 844 ekranlarında 94 sayfa açılış kontrolü geçti. Üye, dernek ve platform yöneticisi oturumları ayrıdır. Mobil kampanya belgesi ve kapanış, stok sevki ve süresi geçmiş lot, yardım belgesi yükleme, bağışçı, sipariş, kurban, vekâlet ve yerel saha senaryolarında işlem sonuçları ayrıca kontrol edildi.
+
+**Yük altında gözlem.** Tarayıcıların aynı test derneğini eşzamanlı değiştirdiği ve ağır servis testleriyle yarıştığı koşuda dört mobil süre aşımı, bir EF Core oturum çakışması ve sunucuda işlem gecikmesi görüldü. Kampanya, vekâlet ve saha okumalarında bağımsız servis kapsamları kullanıldı. Sipariş ve saha kayıtlarının sonucu arka plandaki liste yenilemesinden ayrıldı. Ortak veriyi değiştiren üç tarayıcı sınıfı aynı xUnit koleksiyonunda sıralı çalışır. Bekleme eşikleri değiştirilmedi. Çok kullanıcılı tarayıcı yükü için kapasite garantisi verilmez.
+
+**Son doğrulama.** Debug derlemesi 0 hata ve 0 uyarıyla tamamlandı. Toplam 135 test geçti, atlanan test yok. Bu sayıya 13 gerçek tarayıcı testi ve PostgreSQL sağlayıcı testi dahildir. PostgreSQL testinde 5.000 hisselik taslak, önizleme, onay, kesinleştirme, komut tekrarı, liste ve saha atamaları çalıştırıldı. Ardından mobil sipariş, rezervasyon ve vekâlet, idari kural, kurban grubunun sahaya aktarımı senaryoları dört bağımsız tarayıcı oturumunda aynı anda tekrar çalıştırıldı. Dördü de geçti. Son iki koşunun sunucu günlüklerinde hata yoktu. Bu ikinci kontrol 135 test sayısına yeniden eklenmedi.
+
+**Kalan kabul ve geri dönüş**
+
+Gerçek Telegram cihazı, kesintili ağda çevrimdışı yükleme, gerçek ödeme sağlayıcısı, davet teslimi ve canlı yetki dağılımı kurum pilotu gerektirir. Gerçek dış gönderim veya üretim dağıtımı yapılmadı. Geri dönüş için önce etkilenen onay ve sevkleri durdurun. Uygulama sürümünü geri alırken tamamlanmış hareketleri, belge bağlantılarını ve denetim kayıtlarını koruyun. Dönem farklarını yetkili mutabakatla çözün. Yeni migration olmadığından şema geri alma adımı yoktur.

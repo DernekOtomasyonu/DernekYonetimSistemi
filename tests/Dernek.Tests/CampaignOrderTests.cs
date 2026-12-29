@@ -79,6 +79,12 @@ public sealed class CampaignOrderTests
         var refundReview=new OrderRefundReview(account.Id,"ORDER-REFUND-1",proof.Id,today);
         await Assert.ThrowsAsync<InvalidOperationException>(()=>service.ConfirmRefundAsync(id,refund,refundReview));
         actor.Set("Reviewer",null,reviewer.Id);
+        var originalId = detail.Payments.Single(p => p.Id == payment1).DonationId;
+        var source = db.CashflowEntries.Where(c => c.TenantId == tenantId && c.DonationId == originalId);
+        await source.ExecuteUpdateAsync(s => s.SetProperty(c => c.Amount, 399m));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.ConfirmRefundAsync(id, refund, refundReview));
+        Assert.Equal(1000m, (await service.GetAsync(id)).Order.Confirmed);
+        await source.ExecuteUpdateAsync(s => s.SetProperty(c => c.Amount, 400m));
         await service.ConfirmRefundAsync(id,refund,refundReview);
         await service.ConfirmRefundAsync(id,refund,refundReview);
         detail=await service.GetAsync(id);Assert.Equal(900m,detail.Order.Confirmed);Assert.Equal(CampaignOrderStatus.Open,detail.Order.Status);
@@ -92,6 +98,12 @@ public sealed class CampaignOrderTests
         var open=await service.GetAsync(uncollected);
         var pending=await service.RecordPaymentAsync(uncollected,new(Guid.NewGuid(),open.Order.Revision,50,CurrencyCode.TRY,DonationChannel.BankTransfer));
         open=await service.GetAsync(uncollected);
+        var pendingId = Assert.Single(open.Payments).DonationId;
+        var movement = db.CashflowEntries.Where(c => c.TenantId == tenantId && c.DonationId == pendingId);
+        await movement.ExecuteUpdateAsync(s => s.SetProperty(c => c.Amount, 49m));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.CancelAsync(uncollected, new(open.Order.Revision, "Cancellation")));
+        Assert.Equal(DonationStatus.PendingReconciliation, Assert.Single((await service.GetAsync(uncollected)).Payments).Status);
+        await movement.ExecuteUpdateAsync(s => s.SetProperty(c => c.Amount, 50m));
         await service.CancelAsync(uncollected,new(open.Order.Revision,"Cancellation"));
         open=await service.GetAsync(uncollected);Assert.Equal(CampaignOrderStatus.Cancelled,open.Order.Status);Assert.Equal(DonationStatus.Cancelled,Assert.Single(open.Payments).Status);
         actor.Set("Creator",null,creator.Id);

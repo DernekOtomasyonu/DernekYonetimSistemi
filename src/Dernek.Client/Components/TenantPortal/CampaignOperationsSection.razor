@@ -1,3 +1,5 @@
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceScopeFactory ScopeFactory
 @inject CampaignOperationService Operations
 @inject CampaignCatalogService Catalog
 @inject CampaignEvidenceReviewService EvidenceReviews
@@ -529,7 +531,15 @@
         new(L("Konum","Location"),x=>x.Country,x=>$"{x.Country} {x.Region}"),new(L("Dönem","Season"),x=>x.StartUtc,x=>$"{x.StartUtc:yyyy-MM-dd} – {x.EndUtc:yyyy-MM-dd}"),
         new(L("Hedef","Target"),x=>x.TargetTry,x=>x.TargetTry,true),new(L("Durum","Status"),x=>StatusLabel(x.Status),x=>StatusLabel(x.Status)),new(L("İşlem","Action"),null,null,Action:true)]);
     protected override async Task OnInitializedAsync(){await TenantInit.ApplyAsync();try{await ReloadAsync();}catch(Exception){_error=L("Kampanya kayıtları yüklenemedi.","Could not load campaigns.");}}
-    private async Task ReloadAsync(){_rows=await Operations.ListAsync();_catalog=await Catalog.ListAsync();_evidenceReviews=await EvidenceReviews.ListAsync();}
+    private async Task ReloadAsync()
+    {
+        // Sekme açılırken belge formunun sorgusuyla aynı DbContext'i paylaşmayın.
+        await using var scope = TenantInit.OpenOperationScope(ScopeFactory);
+        var rows = await scope.ServiceProvider.GetRequiredService<CampaignOperationService>().ListAsync();
+        var catalog = await scope.ServiceProvider.GetRequiredService<CampaignCatalogService>().ListAsync();
+        var reviews = await scope.ServiceProvider.GetRequiredService<CampaignEvidenceReviewService>().ListAsync();
+        (_rows, _catalog, _evidenceReviews) = (rows, catalog, reviews);
+    }
     private void Dismiss(){_editing=_reviewing=false;_error="";}
     private void New(){_selected=null;_seasonId=_regionId="";_command=Guid.NewGuid();_title=_country=_region=_target=_capacity=_error="";_kind="Other";_start=DateTime.UtcNow.ToString("yyyy-MM-dd");_end=DateTime.UtcNow.AddMonths(1).ToString("yyyy-MM-dd");_editing=true;}
     private void Edit(CampaignOperationRow row){New();_selected=row;_seasonId=row.SeasonId?.ToString()??"";_regionId=row.RegionId?.ToString()??"";_title=row.Title;_kind=row.AidKind.ToString();_country=row.Country??"";_region=row.Region??"";_start=row.StartUtc.ToString("yyyy-MM-dd");_end=row.EndUtc.ToString("yyyy-MM-dd");_target=row.TargetTry.ToString(CultureInfo.InvariantCulture);_capacity=row.CapacityUnits?.ToString()??"";}

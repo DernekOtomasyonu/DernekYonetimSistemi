@@ -194,6 +194,8 @@ public sealed class CampaignOrderService(DernekDbContext db,ITenantContext tenan
 
     public async Task CancelAsync(Guid orderId,OrderCancelInput input,CancellationToken ct=default)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        db.RefreshFinancialState();
         var(id,actor)=await ScopeAsync(ct);var order=await FindAsync(id,orderId,input.Revision,ct);
         var confirmed=(await Payments(id,orderId).Where(x=>x.Donation.Status==DonationStatus.Approved).Select(x=>x.Donation.Amount).ToListAsync(ct)).Sum();
         var refunded=(await Refunds(id,orderId).Where(x=>x.Status==OrderRefundStatus.Confirmed).Select(x=>x.CashflowEntry.Amount).ToListAsync(ct)).Sum();
@@ -203,10 +205,16 @@ public sealed class CampaignOrderService(DernekDbContext db,ITenantContext tenan
         if(await db.ProxyAuthorizations.AnyAsync(x=>x.TenantId==id&&x.OrderId==orderId&&(x.Status==ProxyAuthorizationStatus.Pending||x.Status==ProxyAuthorizationStatus.Verified),ct))
             throw new InvalidOperationException("Açık vekâlet kayıtları iptal edilmeden sipariş kapatılamaz.");
         var pending=await Payments(id,orderId).Include(x=>x.Donation).Where(x=>x.Donation.Status==DonationStatus.PendingReconciliation).ToListAsync(ct);
+        var pendingIds = pending.Select(p => p.DonationId).ToList();
+        var entries = await db.CashflowEntries.Where(x => x.TenantId == id && x.DonationId.HasValue &&
+            pendingIds.Contains(x.DonationId.Value)).ToListAsync(ct);
+        var movements = CashflowEntry.DonationIndex(pending.Select(p => p.Donation), entries);
+        if (movements.Count != pending.Count || pending.Any(p => p.Donation.DonorId != order.DonorId ||
+            p.Donation.CampaignId != order.Operation.CampaignId || p.Donation.Currency != order.Currency))
+            throw new InvalidOperationException("Siparişin bekleyen ödeme hareketleri uyuşmuyor. Mutabakat gereklidir.");
         foreach(var payment in pending)
         {
-            var cash=await db.CashflowEntries.SingleAsync(x=>x.TenantId==id&&x.DonationId==payment.DonationId,ct);
-            if(cash.Status!=MovementStatus.Pending)throw new InvalidOperationException("Ödeme durumu değişmiş.");
+            var cash = movements[payment.DonationId];
             payment.Donation.Status=DonationStatus.Cancelled;cash.Status=MovementStatus.Cancelled;
         }
         var activeReservations=await db.CapacityReservations.Include(x=>x.Product).Where(x=>x.TenantId==id&&x.OrderId==orderId&&x.Status==CapacityReservationStatus.Active).ToListAsync(ct);
@@ -215,7 +223,12 @@ public sealed class CampaignOrderService(DernekDbContext db,ITenantContext tenan
         foreach(var unit in await db.CampaignShares.Where(x=>x.TenantId==id&&x.OrderId==orderId).ToListAsync(ct))
             ShareLifecycle.Change(db,unit,CampaignShareStatus.Cancelled,actor,change,"Order cancelled");
         order.Status=CampaignOrderStatus.Cancelled;order.CancelledAtUtc=DateTime.UtcNow;order.CancellationReason=input.Reason.Trim();order.Revision=Guid.NewGuid();order.Operation.Revision=Guid.NewGuid();
-        await SaveAsync(order,actor,OperationEventKind.OrderCancelled,"sipariş ve bekleyen ödemeler iptal edildi",ct);
+        try
+        {
+            await SaveAsync(order,actor,OperationEventKind.OrderCancelled,"sipariş ve bekleyen ödemeler iptal edildi",ct);
+            await tx.CommitAsync(ct);
+        }
+        catch { db.ChangeTracker.Clear(); throw; }
     }
 
     public async Task<Guid> RequestRefundAsync(Guid orderId,OrderRefundInput input,CancellationToken ct=default)

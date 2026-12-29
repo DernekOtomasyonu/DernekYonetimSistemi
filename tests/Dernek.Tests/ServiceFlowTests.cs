@@ -117,12 +117,38 @@ public class ServiceFlowTests : IDisposable
         await accounting.MatchAsync(line.Id,entry.Id);
         await Assert.ThrowsAsync<InvalidOperationException>(()=>accounting.FinalizeStatementAsync(statement.Id));
         _user.Set(second.FullName,second.Email,second.Id);
+        using var other = Create();
+        var movement = other.CashflowEntries.Where(x => x.Id == entry.Id);
+        await movement.ExecuteUpdateAsync(q => q.SetProperty(x => x.PaymentReference, "CHANGED"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => accounting.FinalizeStatementAsync(statement.Id));
+        Assert.Null(Assert.Single(await accounting.ListStatementsAsync()).ReconciledAtUtc);
+        await movement.ExecuteUpdateAsync(q => q.SetProperty(x => x.PaymentReference, "R-1"));
         await accounting.FinalizeStatementAsync(statement.Id);
+        await movement.ExecuteUpdateAsync(q => q.SetProperty(x => x.PaymentReference, "CHANGED"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => accounting.ClosePeriodAsync(day.Year, evidence.Id));
+        await movement.ExecuteUpdateAsync(q => q.SetProperty(x => x.PaymentReference, "R-1"));
         await accounting.ClosePeriodAsync(day.Year,evidence.Id);
         Assert.NotNull((await accounting.ListPeriodsAsync()).Single().ClosedAtUtc);
         var another=new CashflowEntry{TenantId=_t1.Id,Code="BANK-2",Date=day,Description="Yeni",Direction=FlowDirection.In,Category=CashflowCategory.Grant,Amount=100,Currency=CurrencyCode.TRY,Status=MovementStatus.Pending};
         db.CashflowEntries.Add(another);await db.SaveChangesAsync();
         await Assert.ThrowsAsync<InvalidOperationException>(()=>finance.ConfirmOtherIncomeAsync(another.Id,account.Id.ToString(),"R-2",paymentEvidenceId:evidence.Id));
+    }
+
+    [Fact]
+    public async Task BalancedOrphanLedgerDoesNotAllowClosingPeriod()
+    {
+        using var db = Create();
+        await SetRecorderAsync(db);
+        var accounting = new AccountingService(db, _tenant, _user);
+        var proof = await PaymentProofAsync(db);
+        var day = DateTime.UtcNow.Date.AddYears(-1);
+        await accounting.OpenPeriodAsync(day.Year);
+        var orphan = new LedgerEntry { TenantId = _t1.Id, Code = "J-1", CashflowEntryId = Guid.NewGuid(), Date = day, DebitTry = 1 };
+        var offset = new LedgerEntry { TenantId = _t1.Id, Code = "J-2", CashflowEntryId = orphan.CashflowEntryId, Date = day, CreditTry = 1 };
+        db.AddRange(orphan, offset);
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => accounting.ClosePeriodAsync(day.Year, proof.Evidence));
+        Assert.Null(Assert.Single(await accounting.ListPeriodsAsync()).ClosedAtUtc);
     }
 
     [Fact]
@@ -246,7 +272,7 @@ public class ServiceFlowTests : IDisposable
         using var db = Create();
         var finance = new FinanceService(db, _tenant, _user);
         var dto = new NewDonationDto("", "", 5000, CurrencyCode.TRY, DonationRestriction.Restricted,
-            FundingMode.Fixed, CampaignId: (await db.Campaigns.SingleAsync()).Id, CommandId: Guid.NewGuid());
+            FundingMode.Fixed, CampaignId: (await db.Campaigns.SingleAsync()).Id, Channel: DonationChannel.Cash, CommandId: Guid.NewGuid());
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => finance.AddDonationAsync(dto));
         var donorId = await CreateDonorAndRecorderAsync(db);
         await Assert.ThrowsAsync<InvalidOperationException>(() => finance.AddDonationAsync(dto));
@@ -325,6 +351,192 @@ public class ServiceFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task ExpiredLotOrInvalidReservationCannotBeDispatched()
+    {
+        using var db = Create();
+        await SetRecorderAsync(db);
+        var aid = new AidService(db, _tenant, _user, new FinanceService(db, _tenant, _user));
+        var today = DateTime.UtcNow.Date;
+        await aid.AddInventoryAsync(new("Gıda", "Merkez", InventoryCategory.FoodParcel, 10, "adet", "LOT", today));
+        var item = Assert.Single(await aid.ListInventoryAsync());
+        using var other = Create();
+        await other.InKindInventory.ExecuteUpdateAsync(q => q.SetProperty(x => x.ExpiryDate, today.AddDays(-1)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => aid.DispatchStockAsync(item.Id, 2, "Merkez"));
+        await other.InKindInventory.ExecuteUpdateAsync(q => q.SetProperty(x => x.ExpiryDate, today).SetProperty(x => x.ReservedQty, -1));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => aid.DispatchStockAsync(item.Id, 1, "Merkez"));
+        Assert.Single(await aid.ListInventoryMovementsAsync());
+        await other.InKindInventory.ExecuteUpdateAsync(q => q.SetProperty(x => x.ReservedQty, 3));
+        await aid.DispatchStockAsync(item.Id, 7, "Merkez");
+        Assert.Equal(3, Assert.Single(await aid.ListInventoryAsync()).StockQty);
+    }
+
+    [Fact]
+    public async Task DeliveryRechecksStaffAndAuditsOnlyOnceWithoutBeneficiaryOrReceipt()
+    {
+        using var db = Create();
+        await SetRecorderAsync(db);
+        var aid = new AidService(db, _tenant, _user, new FinanceService(db, _tenant, _user));
+        var staff = new HrStaff { TenantId = _t1.Id, Code = "P1", FullName = "Test" };
+        db.Add(staff);
+        await db.SaveChangesAsync();
+        await aid.AddSocialAidAsync(new(AidKind.InKindAid, "Test Grup", "Gıda", "Türkiye", "Ankara", "1 koli",
+            100, DateTime.UtcNow.Date, staff.Id, "TEST-REF"));
+        var row = Assert.Single(await aid.ListSocialAidAsync());
+        using var other = Create();
+        await other.HrStaff.ExecuteUpdateAsync(q => q.SetProperty(x => x.Status, HrStatus.OnLeave));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => aid.ConfirmSocialAidAsync(row.Id));
+        Assert.Equal(ProofStatus.PendingApproval, Assert.Single(await aid.ListSocialAidAsync()).ProofStatus);
+        var replacement = new HrStaff { TenantId = _t1.Id, Code = "P2", FullName = "Test 2" };
+        other.Add(replacement);
+        await other.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => aid.AssignCaseworkerAsync(row.Id, null, replacement.Id));
+        await aid.AssignCaseworkerAsync(row.Id, row.CaseworkerStaffId, replacement.Id);
+        await aid.ConfirmSocialAidAsync(row.Id);
+        await aid.ConfirmSocialAidAsync(row.Id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => aid.AssignCaseworkerAsync(row.Id, replacement.Id, staff.Id));
+        Assert.Equal(ProofStatus.Delivered, Assert.Single(await aid.ListSocialAidAsync()).ProofStatus);
+        var actions = await db.AuditLogs.Select(x => x.Action).ToListAsync();
+        Assert.Equal(3, actions.Count);
+        Assert.All(actions, action => {
+            Assert.Contains(row.Code, action);
+            Assert.DoesNotContain(row.BeneficiaryOrGroup, action);
+            Assert.DoesNotContain(row.ReceiptNo, action);
+        });
+    }
+
+    [Theory]
+    [InlineData(DonationChannel.BankTransfer)]
+    [InlineData(DonationChannel.StandingOrder)]
+    public async Task BankDonationCannotBePostedToCash(DonationChannel channel)
+    {
+        using var db = Create();
+        var donorId = await CreateDonorAndRecorderAsync(db);
+        var finance = new FinanceService(db, _tenant, _user);
+        var proof = await PaymentProofAsync(db);
+        await finance.AddDonationAsync(new("", "Destek", 250, CurrencyCode.TRY, DonationRestriction.Unrestricted,
+            FundingMode.Flexible, donorId, Channel: channel));
+        var id = (await db.Donations.SingleAsync()).Id;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => finance.ConfirmDonationAsync(id, proof.Account,
+            "PAY", paymentEvidenceId: proof.Evidence, sourceCountry: "Türkiye"));
+        Assert.Equal(DonationStatus.PendingReconciliation, (await db.Donations.AsNoTracking().SingleAsync()).Status);
+        Assert.Empty(await db.LedgerEntries.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("amount")]
+    [InlineData("status")]
+    [InlineData("duplicate")]
+    [InlineData("orphan")]
+    [InlineData("category")]
+    [InlineData("recorder")]
+    [InlineData("posted")]
+    [InlineData("total")]
+    public async Task CashAidPaymentRequiresSingleLiveMatchingFile(string problem)
+    {
+        using var db = Create();
+        await SetRecorderAsync(db);
+        var finance = new FinanceService(db, _tenant, _user);
+        var proof = await PaymentProofAsync(db);
+        var aid = new AidService(db, _tenant, _user, finance);
+        await aid.AddCashAidAsync(new("Test", 2, CashAidProgram.RentAndHousing, "Ankara", 200));
+        var file = Assert.Single(await aid.ListCashAidsAsync());
+        await aid.ApproveCashAidAsync(file.Id, proof.Evidence);
+        var movement = Assert.Single(await finance.ListCashflowAsync());
+        var reviewer = new AppUser { TenantId = _t1.Id, Code = "SECOND", Role = UserRole.TenantAdmin, Email = "second@test.invalid" };
+        db.Add(reviewer);
+        await db.SaveChangesAsync();
+        _user.Set("Test", null, reviewer.Id);
+        using var other = Create();
+        var cash = await other.CashflowEntries.SingleAsync();
+        switch (problem)
+        {
+            case "amount": (await other.CashAids.SingleAsync()).AmountTry++; break;
+            case "status": (await other.CashAids.SingleAsync()).Status = CashAidStatus.Paid; break;
+            case "duplicate": other.Add(new CashflowEntry { TenantId = _t1.Id, CashAidId = file.Id, Amount = 200,
+                Category = CashflowCategory.CashAid, Direction = FlowDirection.Out, Code = "SECOND" }); break;
+            case "orphan": cash.CashAidId = null; break;
+            case "category": cash.Category = CashflowCategory.OperatingExpense; break;
+            case "recorder": cash.RecordedByUserId = null; break;
+            case "posted": cash.PaymentReference = "OTHER"; break;
+        }
+        await other.SaveChangesAsync();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => finance.ConfirmExpenseAsync(movement.Id,
+            proof.Account, "PAY", problem == "total" ? 201 : null, proof.Evidence));
+        Assert.Equal(MovementStatus.Pending, (await other.CashflowEntries.AsNoTracking().SingleAsync(x => x.Id == movement.Id)).Status);
+        Assert.Empty(await db.LedgerEntries.ToListAsync());
+        Assert.False(db.ChangeTracker.HasChanges());
+    }
+
+    [Fact]
+    public async Task CashAidRequiresIndependentApprovalAndPostsOnlyOneVoucher()
+    {
+        using var db = Create();
+        await SetRecorderAsync(db);
+        var finance = new FinanceService(db, _tenant, _user);
+        var proof = await PaymentProofAsync(db);
+        var aid = new AidService(db, _tenant, _user, finance);
+        await aid.AddCashAidAsync(new("Test", 2, CashAidProgram.RentAndHousing, "Ankara", 200));
+        var file = Assert.Single(await aid.ListCashAidsAsync());
+        await aid.ApproveCashAidAsync(file.Id, proof.Evidence);
+        var movement = Assert.Single(await finance.ListCashflowAsync());
+        Task Confirm() => finance.ConfirmExpenseAsync(movement.Id, proof.Account, "PAY", paymentEvidenceId: proof.Evidence);
+        await Assert.ThrowsAsync<InvalidOperationException>(Confirm);
+        Assert.Equal(CashAidStatus.UnderReview, Assert.Single(await aid.ListCashAidsAsync()).Status);
+        var reviewer = new AppUser { TenantId = _t1.Id, Code = "REVIEWER", Role = UserRole.TenantAdmin, Email = "review@test.invalid" };
+        db.Add(reviewer);
+        await db.SaveChangesAsync();
+        _user.Set("Test", null, reviewer.Id);
+        await Confirm();
+        await Assert.ThrowsAsync<InvalidOperationException>(Confirm);
+        Assert.Equal(CashAidStatus.Paid, Assert.Single(await aid.ListCashAidsAsync()).Status);
+        var ledger = await db.LedgerEntries.Where(x => x.CashflowEntryId == movement.Id).ToListAsync();
+        Assert.Equal(2, ledger.Count);
+        Assert.Equal(200, ledger.Sum(x => x.DebitTry));
+        Assert.Equal(200, ledger.Sum(x => x.CreditTry));
+    }
+
+    [Fact]
+    public async Task EnterpriseOperationsRequireActiveScopedAdmin()
+    {
+        using var db = Create();
+        var service = new DigitalEnterpriseService(db, _tenant, _user);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.AddTaskAsync("Test", "Görev"));
+        await SetRecorderAsync(db);
+        await service.AddTaskAsync("Test", "Görev");
+        var task = Assert.Single(await service.ListTasksAsync());
+        await service.SetTaskCompletedAsync(task.Id, true);
+        await service.SetTaskCompletedAsync(task.Id, true);
+        Assert.True(Assert.Single(await service.ListTasksAsync()).Completed);
+        Assert.Equal(2, await db.AuditLogs.CountAsync(x => x.ModuleLabel == "Verimlilik Araçları"));
+        await service.SetTaskCompletedAsync(task.Id, false);
+        Assert.False(Assert.Single(await service.ListTasksAsync()).Completed);
+        await service.AddArticleAsync("İçerik", ArticleChannel.WebBlog, ArticleLanguage.TR);
+        var draft = Assert.Single(await service.ListArticlesAsync());
+        Assert.Equal(ArticleStatus.Draft, draft.Status);
+        Assert.Equal(0, draft.Views);
+        Assert.Equal(0, draft.SeoScore);
+        _tenant.Clear();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListTasksAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListCrmAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListHrAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListIntegrationsAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListArticlesAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListChannelsAsync());
+        _tenant.Set(_t1.Id, null, null);
+        var profile = new TenantAccessProfile { TenantId = _t1.Id, UserId = _user.UserId!.Value, Finance = true };
+        db.Add(profile);
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListCrmAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.SetTaskCompletedAsync(task.Id, true));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new TeamService(db, _tenant, _user).GetPhotoAsync(Guid.NewGuid()));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new OrganizationProfileService(db, _tenant, _user).GetAsync());
+        Assert.False((await db.ProductivityTasks.AsNoTracking().SingleAsync()).Completed);
+        await db.TenantAccessProfiles.ExecuteUpdateAsync(q => q.SetProperty(x => x.AccessManagement, true));
+        await db.Users.ExecuteUpdateAsync(q => q.SetProperty(x => x.IsActive, false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListTasksAsync());
+    }
+
+    [Fact]
     public async Task Expense_RequiresArchiveAndIndependentApproval()
     {
         using var db = Create();
@@ -349,7 +561,7 @@ public class ServiceFlowTests : IDisposable
         _user.Set(second.FullName, second.Email, second.Id);
         await finance.ConfirmExpenseAsync(entry.Id, payment.Account, "Ödeme1", paymentEvidenceId: payment.Evidence);
         Assert.Equal(200, (await finance.CashflowSummaryAsync(CurrencyCode.TRY)).TotalOut);
-        Assert.Equal(200, project.SpentTry);
+        Assert.Equal(200, (await db.ProjectEvents.AsNoTracking().SingleAsync(x => x.Id == project.Id)).SpentTry);
         var rows = await db.LedgerEntries.ToListAsync();
         Assert.Equal(200, rows.Sum(x => x.DebitTry));
         Assert.Equal(200, rows.Sum(x => x.CreditTry));
@@ -458,6 +670,34 @@ public class ServiceFlowTests : IDisposable
         Assert.Equal(login.Id, donation.RecordedByUserId);
         Assert.Equal(0, unrelated.DonationCount);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => finance.AddMemberDonationAsync(Guid.NewGuid(), dto));
+    }
+
+    [Fact]
+    public async Task CrowdfundingChecksPermitDatesOnPaymentAndExcludesClosedCampaigns()
+    {
+        using var db = Create();
+        var donor = await CreateDonorAndRecorderAsync(db);
+        var finance = new FinanceService(db, _tenant, _user);
+        var proof = await PaymentProofAsync(db);
+        var campaign = await db.Campaigns.SingleAsync();
+        var today = DateTime.UtcNow.Date;
+        await finance.SetCampaignPermitAsync(campaign.Id, true, "TEST", today, today.AddDays(1), proof.Evidence);
+        Assert.Equal(campaign.Id, Assert.Single(await finance.ListFundingTargetsAsync()).Id);
+        await finance.BoostCampaignAsync(campaign.Id, 100, FundingMode.Flexible, donor, DonationChannel.Cash);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => finance.CloseCampaignAsync(campaign.Id, proof.Evidence));
+        var donation = Assert.Single(await finance.ListDonationsAsync());
+        Task Confirm(DateTime date) => finance.ConfirmDonationAsync(donation.Id, proof.Account, "PAY",
+            paymentEvidenceId: proof.Evidence, sourceCountry: "Türkiye", paymentDate: date);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Confirm(today.AddDays(-1)));
+        Assert.Empty(await db.LedgerEntries.ToListAsync());
+        await Confirm(today);
+        await finance.CloseCampaignAsync(campaign.Id, proof.Evidence);
+        Assert.Empty(await finance.ListFundingTargetsAsync());
+        Assert.Equal(0, (await finance.GetDashboardAsync()).ActiveCampaigns);
+        Assert.NotNull(Assert.Single(await finance.ListCampaignsAsync()).ClosedAtUtc);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            finance.BoostCampaignAsync(campaign.Id, 100, FundingMode.Flexible, donor, DonationChannel.Cash));
+        Assert.Single(await finance.ListDonationsAsync());
     }
 
     [Fact]
@@ -735,6 +975,7 @@ public class ServiceFlowTests : IDisposable
     public async Task DigitalSettings_UpdatesOnlyCurrentAssociationChannel()
     {
         using var db = Create();
+        await SetRecorderAsync(db);
         var other = new Tenant { Code = "ASSOC-02", Name = "Other", Slug = "other" };
         db.Tenants.Add(other);
         var ownChannel = new DigitalChannelMetric { TenantId = _t1.Id, ChannelName = "Mobile", Platform = DigitalPlatform.MobileApp, Enabled = true };
@@ -755,6 +996,7 @@ public class ServiceFlowTests : IDisposable
     public async Task OrganizationProfile_SavesDetailsAndSocialSeparatelyAndKeepsTenantIsolation()
     {
         using var db = Create();
+        await SetRecorderAsync(db);
         var other = new Tenant { Code = "ASSOC-02", Name = "Other", Slug = "other" };
         db.Tenants.Add(other);
         await db.SaveChangesAsync();
@@ -787,13 +1029,14 @@ public class ServiceFlowTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveDetailsAsync(saved.Details));
         Assert.Equal("https://example.test", (await service.GetAsync()).Social.WebsiteUrl);
         _tenant.Clear();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.GetAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.GetAsync());
     }
 
     [Fact]
     public async Task TeamManagement_CreatesMovesEditsAndDeletesPersonnelWithPhotos()
     {
         using var db = Create();
+        await SetRecorderAsync(db);
         var service = new TeamService(db, _tenant, _user);
         var teams = await service.ListTeamsAsync();
         Assert.Equal(6, teams.Count);
@@ -828,6 +1071,7 @@ public class ServiceFlowTests : IDisposable
     public async Task TeamManagement_BlocksCrossTenantStaffAndTeamChanges()
     {
         using var db = Create();
+        await SetRecorderAsync(db);
         var service = new TeamService(db, _tenant, _user);
         var other = new Tenant { Code = "ASSOC-02", Name = "Other", Slug = "other" };
         db.Tenants.Add(other);
@@ -836,6 +1080,11 @@ public class ServiceFlowTests : IDisposable
         await service.SaveStaffAsync(null, new StaffEditDto { TeamId = own.Id, FullName = "Own", Role = "Board member" });
         var staff = Assert.Single(await service.ListStaffAsync());
         _tenant.Set(other.Id, other.Slug, other.Name);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListTeamsAsync());
+        var otherAdmin = new AppUser { TenantId = other.Id, Code = "ADMIN", Role = UserRole.TenantAdmin, Email = "admin2@test.invalid" };
+        db.Add(otherAdmin);
+        await db.SaveChangesAsync();
+        _user.Set("Test", null, otherAdmin.Id);
         var otherTeam = (await service.ListTeamsAsync())[0];
         Assert.Empty(await service.ListStaffAsync());
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveStaffAsync(staff.Id, new StaffEditDto { TeamId = otherTeam.Id, FullName = "Unauthorized", Role = "Editor" }));
@@ -848,6 +1097,7 @@ public class ServiceFlowTests : IDisposable
     public async Task ArticleContent_PersistsFormattedDescriptionsAndBiographies()
     {
         using var db = Create();
+        await SetRecorderAsync(db);
         var teams = new TeamService(db, _tenant, _user);
         var group = (await teams.ListTeamsAsync())[0];
         var article = ArticleContent.Marker + "<h2>Başlık</h2><p><strong>Deneyim</strong></p><ul><li>Görev</li></ul>";

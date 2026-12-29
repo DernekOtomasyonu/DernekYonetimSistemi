@@ -8,6 +8,7 @@ using Microsoft.Playwright;
 
 namespace Dernek.Tests;
 
+[Collection(nameof(LocalPortalCollection))]
 public sealed class OrderBrowserTests
 {
     [OrderBrowserFact]

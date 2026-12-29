@@ -11,15 +11,8 @@ namespace Dernek.Business.Services;
 
 public sealed class AccountingService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user)
 {
-    private async Task<(Guid Tenant, Guid Actor)> AuthorizeAsync(CancellationToken ct)
-    {
-        var id = tenant.TenantId ?? throw new InvalidOperationException("Dernek seçilmelidir.");
-        var actor = user.UserId ?? throw new UnauthorizedAccessException();
-        if (!await db.Users.AnyAsync(x => x.Id == actor && x.IsActive && (x.Role == UserRole.PlatformAdmin || x.Role == UserRole.TenantAdmin && x.TenantId == id), ct))
-            throw new UnauthorizedAccessException("Finans yönetim yetkisi gereklidir.");
-        await PermissionPolicy.EnsureAsync(db,id,actor,PermissionArea.Accounting,ct);
-        return (id, actor);
-    }
+    private Task<(Guid Tenant, Guid Actor)> AuthorizeAsync(CancellationToken ct) =>
+        PermissionPolicy.ScopeAsync(db, tenant, user, PermissionArea.Accounting, ct);
     private static string Required(string value, int max) => !string.IsNullOrWhiteSpace(value) && value.Trim().Length <= max ? value.Trim() : throw new InvalidOperationException("Zorunlu alanları kontrol ediniz.");
     private async Task RequireEvidenceAsync(Guid tenantId, Guid evidenceId, CancellationToken ct)
     {
@@ -66,6 +59,7 @@ public sealed class AccountingService(DernekDbContext db, ITenantContext tenant,
         if (year >= DateTime.UtcNow.Year) throw new InvalidOperationException("Henüz bitmemiş mali dönem kapatılamaz.");
         await RequireEvidenceAsync(id, evidenceId, ct);
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        db.RefreshFinancialState();
         var period = await db.AccountingPeriods.SingleAsync(x => x.TenantId == id && x.Year == year, ct);
         if (period.ClosedAtUtc.HasValue) throw new InvalidOperationException("Dönem zaten kapatılmış.");
         var start = new DateTime(year, 1, 1, 0, 0, 0, DateTimeKind.Utc); var end = start.AddYears(1);
@@ -73,10 +67,40 @@ public sealed class AccountingService(DernekDbContext db, ITenantContext tenant,
         if (await db.BankStatements.AnyAsync(x => x.TenantId == id && x.StartDateUtc < end && x.EndDateUtc >= start && !x.ReconciledAtUtc.HasValue, ct)) throw new InvalidOperationException("Açık banka mutabakatı bulunuyor.");
         var approved = await db.CashflowEntries.AsNoTracking().Where(x => x.TenantId == id && x.Date >= start && x.Date < end && x.Status == MovementStatus.Approved).ToListAsync(ct);
         var ledger = await db.LedgerEntries.AsNoTracking().Where(x => x.TenantId == id && x.Date >= start && x.Date < end && x.CashflowEntryId.HasValue).ToListAsync(ct);
-        if (approved.Any(c => !c.ConfirmedAmountTry.HasValue || !c.PaymentEvidenceDocumentId.HasValue || ledger.Where(l => l.CashflowEntryId == c.Id).Sum(l => l.DebitTry) != c.ConfirmedAmountTry || ledger.Where(l => l.CashflowEntryId == c.Id).Sum(l => l.CreditTry) != c.ConfirmedAmountTry))
+        var byMovement = ledger.ToLookup(l => l.CashflowEntryId);
+        var approvedIds = approved.Select(c => c.Id).ToHashSet();
+        if (ledger.Any(l => !approvedIds.Contains(l.CashflowEntryId!.Value) || l.DebitTry < 0 || l.CreditTry < 0 ||
+            (l.DebitTry > 0) == (l.CreditTry > 0)))
+            throw new InvalidOperationException("Onaylı hareketi olmayan veya tutarı geçersiz muhasebe fişi var.");
+        var refunds = await db.CampaignOrderRefunds.AsNoTracking().Where(x => x.TenantId == id &&
+                x.Status == OrderRefundStatus.Confirmed && x.CashflowEntry.TenantId == id &&
+                x.CashflowEntry.Date >= start && x.CashflowEntry.Date < end)
+            .ToDictionaryAsync(x => x.CashflowEntryId, x => x.ReversedOriginalTry, ct);
+        bool ValidVoucher(CashflowEntry c)
+        {
+            if (c.ConfirmedAmountTry is not decimal paid || paid <= 0 || !c.PaymentEvidenceDocumentId.HasValue ||
+                !c.FinanceAccountId.HasValue || c.Amount <= 0 || c.Currency == CurrencyCode.TRY && paid != c.Amount)
+                return false;
+            // İadede gerçekleşen ödeme ile ters kaydın farkı ayrıca muhasebeleştirilir.
+            var total = paid;
+            if (c.Category == CashflowCategory.DonationRefund)
+            {
+                if (refunds.GetValueOrDefault(c.Id) is not decimal reversed || reversed < 0 ||
+                    c.Currency == CurrencyCode.TRY && reversed != paid) return false;
+                total = Math.Max(paid, reversed);
+            }
+            var rows = byMovement[c.Id];
+            return rows.All(l => l.Date.Date == c.Date.Date) && rows.Sum(l => l.DebitTry) == total && rows.Sum(l => l.CreditTry) == total;
+        }
+        if (approved.Any(c => !ValidVoucher(c)) ||
+            await db.CashflowEntries.AnyAsync(c => c.TenantId == id && c.Date >= start && c.Date < end &&
+                c.Status == MovementStatus.Approved &&
+                (!db.FinanceAccounts.Any(a => a.TenantId == id && a.Id == c.FinanceAccountId && a.Currency == c.Currency) ||
+                 !db.EvidenceDocuments.Any(e => e.TenantId == id && e.Id == c.PaymentEvidenceDocumentId)), ct))
             throw new InvalidOperationException("Eski veya muhasebe fişi eksik hareketler var; önce mali müşavir incelemesi gerekir.");
         var bankAccountIds = await db.FinanceAccounts.Where(x => x.TenantId == id && x.Kind != FinanceAccountKind.Cash).Select(x => x.Id).ToListAsync(ct);
-        var matched = await db.BankStatementLines.Where(x => x.TenantId == id && x.MatchedCashflowId.HasValue).Select(x => x.MatchedCashflowId!.Value).ToListAsync(ct);
+        var matched = await VerifiedMatches(id, closedOnly: true).Where(x => x.DateUtc >= start && x.DateUtc < end)
+            .Select(x => x.MatchedCashflowId!.Value).ToHashSetAsync(ct);
         if (approved.Any(c => c.FinanceAccountId.HasValue && bankAccountIds.Contains(c.FinanceAccountId.Value) && !matched.Contains(c.Id)))
             throw new InvalidOperationException("Banka/ödeme kuruluşu hareketleri ekstre ile eşleştirilmelidir.");
         var debit = ledger.Sum(x => x.DebitTry); var credit = ledger.Sum(x => x.CreditTry);
@@ -134,16 +158,36 @@ public sealed class AccountingService(DernekDbContext db, ITenantContext tenant,
         }
         return result;
     }
+    // Satır eşleşmiş görünse bile kapanışta hareket, hesap ve ekstre yeniden karşılaştırılır.
+    private IQueryable<BankStatementLine> VerifiedMatches(Guid id, bool closedOnly) =>
+        from line in db.BankStatementLines.AsNoTracking()
+        join statement in db.BankStatements on line.StatementId equals statement.Id
+        join flow in db.CashflowEntries on line.MatchedCashflowId equals flow.Id
+        join account in db.FinanceAccounts on statement.FinanceAccountId equals account.Id
+        where line.TenantId == id && statement.TenantId == id && flow.TenantId == id && account.TenantId == id &&
+              (!closedOnly || statement.ReconciledAtUtc != null && statement.ReconciledByUserId != null &&
+                statement.ImportedByUserId != statement.ReconciledByUserId) &&
+              account.Kind != FinanceAccountKind.Cash && account.Currency == flow.Currency &&
+              line.FinanceAccountId == account.Id && flow.FinanceAccountId == account.Id &&
+              line.DateUtc >= statement.StartDateUtc && line.DateUtc <= statement.EndDateUtc && line.DateUtc == flow.Date &&
+              line.MatchedByUserId != null && line.Reference == flow.PaymentReference && flow.Status == MovementStatus.Approved &&
+              (flow.Direction == FlowDirection.In ? flow.Amount : -flow.Amount) == line.Amount
+        select line;
+
     public async Task MatchAsync(Guid lineId, Guid cashflowId, CancellationToken ct = default)
     {
         var (id, actor) = await AuthorizeAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        db.RefreshFinancialState();
         var line = await db.BankStatementLines.SingleAsync(x => x.TenantId == id && x.Id == lineId, ct);
         var statement = await db.BankStatements.SingleAsync(x => x.TenantId == id && x.Id == line.StatementId, ct);
         var flow = await db.CashflowEntries.SingleAsync(x => x.TenantId == id && x.Id == cashflowId, ct);
         await EnsureOpenAsync(db, id, flow.Date, ct);
-        if (statement.ReconciledAtUtc.HasValue || line.MatchedCashflowId.HasValue || flow.Status != MovementStatus.Approved || flow.FinanceAccountId != line.FinanceAccountId || flow.PaymentReference != line.Reference ||
-            (flow.Direction == FlowDirection.In ? flow.Amount : -flow.Amount) != line.Amount || flow.Date.Date != line.DateUtc.Date ||
+        if (statement.ReconciledAtUtc.HasValue || line.MatchedCashflowId.HasValue || flow.Status != MovementStatus.Approved ||
+            line.FinanceAccountId != statement.FinanceAccountId || flow.FinanceAccountId != line.FinanceAccountId || flow.PaymentReference != line.Reference ||
+            line.DateUtc < statement.StartDateUtc || line.DateUtc > statement.EndDateUtc || line.DateUtc != flow.Date ||
+            (flow.Direction == FlowDirection.In ? flow.Amount : -flow.Amount) != line.Amount ||
+            !await db.FinanceAccounts.AnyAsync(a => a.TenantId == id && a.Id == line.FinanceAccountId && a.Kind != FinanceAccountKind.Cash && a.Currency == flow.Currency, ct) ||
             await db.BankStatementLines.AnyAsync(x => x.TenantId == id && x.MatchedCashflowId == flow.Id, ct))
             throw new InvalidOperationException("Hesap, tarih, tutar, yön ve referans birebir eşleşmelidir.");
         line.MatchedCashflowId = flow.Id; line.MatchedByUserId = actor;
@@ -154,11 +198,16 @@ public sealed class AccountingService(DernekDbContext db, ITenantContext tenant,
     {
         var (id, actor) = await AuthorizeAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        db.RefreshFinancialState();
         var statement = await db.BankStatements.SingleAsync(x => x.TenantId == id && x.Id == statementId, ct);
         if (statement.ReconciledAtUtc.HasValue || statement.ImportedByUserId == actor) throw new InvalidOperationException("Ekstreyi yükleyenden farklı yönetici mutabakatı kapatmalıdır.");
-        if (await db.BankStatementLines.AnyAsync(x => x.TenantId == id && x.StatementId == statementId && !x.MatchedCashflowId.HasValue)) throw new InvalidOperationException("Eşleşmeyen ekstre satırları var.");
-        var lines = await db.BankStatementLines.Where(x => x.TenantId == id && x.StatementId == statementId).Select(x => x.MatchedCashflowId).ToListAsync(ct);
-        if (await db.CashflowEntries.AnyAsync(x => x.TenantId == id && x.FinanceAccountId == statement.FinanceAccountId && x.Status == MovementStatus.Approved && x.Date >= statement.StartDateUtc && x.Date <= statement.EndDateUtc && !lines.Contains(x.Id), ct))
+        await RequireEvidenceAsync(id, statement.EvidenceDocumentId, ct);
+        var verified = VerifiedMatches(id, closedOnly: false).Where(x => x.StatementId == statementId);
+        var amounts = await verified.Select(x => x.Amount).ToListAsync(ct);
+        if (amounts.Count == 0 || statement.OpeningBalance + amounts.Sum() != statement.ClosingBalance ||
+            amounts.Count != await db.BankStatementLines.CountAsync(x => x.TenantId == id && x.StatementId == statementId, ct))
+            throw new InvalidOperationException("Ekstre satırlarını, güncel hareket eşleşmelerini ve bakiyeleri kontrol edin.");
+        if (await db.CashflowEntries.AnyAsync(x => x.TenantId == id && x.FinanceAccountId == statement.FinanceAccountId && x.Status == MovementStatus.Approved && x.Date >= statement.StartDateUtc && x.Date <= statement.EndDateUtc && !verified.Any(line => line.MatchedCashflowId == x.Id), ct))
             throw new InvalidOperationException("Ekstre dışında kalan onaylı finansal hareketler var.");
         statement.ReconciledAtUtc = DateTime.UtcNow; statement.ReconciledByUserId = actor;
         AuditHelper.Append(db, tenant, user, $"{statement.Code} mutabakatı kapatıldı", "Banka Mutabakatı");

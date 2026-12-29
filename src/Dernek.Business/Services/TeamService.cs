@@ -11,6 +11,7 @@ namespace Dernek.Business.Services;
 public interface ITeamService
 {
     Task<List<TeamListItem>> ListTeamsAsync(CancellationToken ct = default);
+    Task<(byte[] Data, string ContentType)?> GetPhotoAsync(Guid id, CancellationToken ct = default);
     Task<List<TeamStaffItem>> ListStaffAsync(CancellationToken ct = default);
     Task SaveTeamAsync(Guid? id, TeamEditDto dto, CancellationToken ct = default);
     Task DeleteTeamAsync(Guid id, CancellationToken ct = default);
@@ -21,7 +22,8 @@ public interface ITeamService
 public sealed class TeamService(DernekDbContext db, ITenantContext tenant, ICurrentUserContext user) : ITeamService
 {
     public const int MaxPhotoBytes = 2 * 1024 * 1024;
-    private Guid TenantId => tenant.TenantId ?? throw new InvalidOperationException("Önce dernek seçmelisiniz.");
+    private async Task<Guid> AuthorizeAsync(CancellationToken ct) =>
+        (await PermissionPolicy.ScopeAsync(db, tenant, user, PermissionArea.AccessManagement, ct)).Tenant;
     private static readonly (string Code, string Name, string Description)[] Defaults =
     [
         ("board", "Yönetim Kurulu", "Derneğin yönetim kurulu üyeleri"),
@@ -32,9 +34,8 @@ public sealed class TeamService(DernekDbContext db, ITenantContext tenant, ICurr
         ("staff", "Personel", "İdari ve operasyonel çalışanlar")
     ];
 
-    private async Task EnsureTeamsAsync(CancellationToken ct)
+    private async Task EnsureTeamsAsync(Guid tid, CancellationToken ct)
     {
-        var tid = TenantId;
         if (await db.OrganizationTeams.AnyAsync(t => t.TenantId == tid, ct)) return;
         var teams = Defaults.Select((d, i) => new OrganizationTeam
         {
@@ -54,18 +55,28 @@ public sealed class TeamService(DernekDbContext db, ITenantContext tenant, ICurr
 
     public async Task<List<TeamListItem>> ListTeamsAsync(CancellationToken ct = default)
     {
-        var tid = TenantId;
-        await EnsureTeamsAsync(ct);
+        var tid = await AuthorizeAsync(ct);
+        await EnsureTeamsAsync(tid, ct);
         var teams = await db.OrganizationTeams.AsNoTracking().Where(t => t.TenantId == tid).OrderBy(t => t.SortOrder).ThenBy(t => t.Name)
             .Select(t => new TeamListItem(t.Id, t.Name, t.Description, t.SortOrder,
                 db.HrStaff.Count(s => s.TenantId == tid && s.TeamId == t.Id))).ToListAsync(ct);
         return teams;
     }
 
+    public async Task<(byte[] Data, string ContentType)?> GetPhotoAsync(Guid id, CancellationToken ct = default)
+    {
+        var tid = await AuthorizeAsync(ct);
+        var photo = await db.HrStaff.AsNoTracking().Where(s => s.TenantId == tid && s.Id == id && s.PhotoData != null)
+            .Select(s => new { s.PhotoData, s.PhotoContentType }).SingleOrDefaultAsync(ct);
+        if (photo?.PhotoData == null || photo.PhotoContentType is not ("image/jpeg" or "image/png" or "image/webp"))
+            return null;
+        return (photo.PhotoData, photo.PhotoContentType);
+    }
+
     public async Task<List<TeamStaffItem>> ListStaffAsync(CancellationToken ct = default)
     {
-        var tid = TenantId;
-        await EnsureTeamsAsync(ct);
+        var tid = await AuthorizeAsync(ct);
+        await EnsureTeamsAsync(tid, ct);
         return await db.HrStaff.AsNoTracking().Where(s => s.TenantId == tid)
             .OrderBy(s => s.FullName).Select(s => new TeamStaffItem(s.Id, s.TeamId, s.Team == null ? "Atanmamış" : s.Team.Name,
                 s.Code, s.FullName, s.Role, s.Department, s.Branch, s.Email, s.Phone, s.Bio, s.StartDate,
@@ -74,11 +85,11 @@ public sealed class TeamService(DernekDbContext db, ITenantContext tenant, ICurr
 
     public async Task SaveTeamAsync(Guid? id, TeamEditDto dto, CancellationToken ct = default)
     {
-        var tid = TenantId;
+        var tid = await AuthorizeAsync(ct);
         var name = Text(dto.Name, "Ekip adı", 128, true);
         var description = ArticleContent.Normalize(dto.Description, "Açıklama");
         if (dto.SortOrder < 0 || dto.SortOrder > 10000) throw new InvalidOperationException("Sıra değeri 0–10000 arasında olmalıdır.");
-        await EnsureTeamsAsync(ct);
+        await EnsureTeamsAsync(tid, ct);
         if ((await db.OrganizationTeams.AsNoTracking().Where(t => t.TenantId == tid && t.Id != id).Select(t => t.Name).ToListAsync(ct))
             .Any(n => string.Equals(n, name, StringComparison.CurrentCultureIgnoreCase)))
             throw new InvalidOperationException("Bu isimde bir ekip zaten var.");
@@ -99,7 +110,7 @@ public sealed class TeamService(DernekDbContext db, ITenantContext tenant, ICurr
 
     public async Task DeleteTeamAsync(Guid id, CancellationToken ct = default)
     {
-        var tid = TenantId;
+        var tid = await AuthorizeAsync(ct);
         var team = await FindTeamAsync(tid, id, ct);
         if (await db.HrStaff.AnyAsync(s => s.TenantId == tid && s.TeamId == id, ct))
             throw new InvalidOperationException("Bu ekipte personel var. Önce personeli başka bir ekibe taşıyınız.");
@@ -112,7 +123,7 @@ public sealed class TeamService(DernekDbContext db, ITenantContext tenant, ICurr
 
     public async Task SaveStaffAsync(Guid? id, StaffEditDto dto, CancellationToken ct = default)
     {
-        var tid = TenantId;
+        var tid = await AuthorizeAsync(ct);
         var name = Text(dto.FullName, "Ad soyad", 256, true);
         var role = Text(dto.Role, "Görev / unvan", 128, true);
         var department = Text(dto.Department, "Bölüm", 128);
@@ -156,7 +167,7 @@ public sealed class TeamService(DernekDbContext db, ITenantContext tenant, ICurr
 
     public async Task DeleteStaffAsync(Guid id, CancellationToken ct = default)
     {
-        var staff = await FindStaffAsync(TenantId, id, ct);
+        var staff = await FindStaffAsync(await AuthorizeAsync(ct), id, ct);
         db.HrStaff.Remove(staff);
         AuditHelper.Append(db, tenant, user, "Personel kaydı kaldırıldı", "Dernek Ekibi");
         await db.SaveChangesAsync(ct);

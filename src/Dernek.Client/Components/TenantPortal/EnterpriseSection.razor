@@ -56,12 +56,12 @@ else if (Slug == "crm")
 }
 else
 {
-    <ProductivityCalendar Tasks="@_tasks" NewTask="OpenTask" ToggleTask="ToggleTaskAsync" />
+    <ProductivityCalendar Tasks="@_tasks" NewTask="OpenTask" ToggleTask="SetCalendarTaskAsync" />
     <UiCard Title="İş Akışları" Icon="checklist" Flush="true">
         @foreach (var t in _tasks)
         {
             <div class="listrow">
-                <UiSwitch Label="@($"{t.Title} tamamlandı")" HideLabel="true" Value="@t.Completed" ValueChanged="() => ToggleTaskAsync(t.Id)" />
+                <UiSwitch Label="@($"{t.Title} tamamlandı")" HideLabel="true" Value="@t.Completed" Disabled="@_taskSaving" ValueChanged="value => SetTaskAsync(t.Id, value)" />
                 <div style="flex:1;min-width:12rem">
                     <div style="@(t.Completed ? "text-decoration:line-through" : "font-weight:500")">@t.Title</div>
                     <div class="small muted">@t.Workflow · @t.Assignee · @UiFormat.Date(t.DueDate)</div>
@@ -80,7 +80,7 @@ else
         @if (!string.IsNullOrEmpty(_taskError)) { <div class="err" role="alert">@_taskError</div> }
         <div class="ui-dialog-foot" style="border:0;padding:0">
             <UiButton Variant="Text" OnClick="() => _taskOpen = false">Vazgeç</UiButton>
-            <UiButton Variant="Primary" Icon="save" OnClick="AddTaskAsync">Ekle</UiButton>
+            <UiButton Variant="Primary" Icon="save" Disabled="@_taskSaving" OnClick="AddTaskAsync">Ekle</UiButton>
         </div>
     </UiDialog>
 }
@@ -124,7 +124,7 @@ else
     private static UiGridSchema<TrialBalanceRow> TrialSchema { get; } = new(x => (x.Account, x.Name), [new("Hesap", x => x.Account, x => x.Account),new("Ad", x => x.Name, x => x.Name),new("Borç", x => x.Debit, x => x.Debit, true),new("Alacak", x => x.Credit, x => x.Credit, true),new("Borç bakiye", x => Math.Max(0, x.Debit-x.Credit), x => Math.Max(0, x.Debit-x.Credit), true),new("Alacak bakiye", x => Math.Max(0, x.Credit-x.Debit), x => Math.Max(0, x.Credit-x.Debit), true)]);
     private List<CrmContact> _crm = [];
     private List<ProductivityTask> _tasks = [];
-    private bool _taskOpen;
+    private bool _taskOpen, _taskSaving;
     private DateTime _taskDueDate = DateTime.Today;
     private TaskPriority _taskPriority = TaskPriority.Normal;
     private string _taskAssignee = "", _taskError = "";
@@ -145,12 +145,30 @@ else
                 case "productivity": _tasks = await Service.ListTasksAsync(); break;
             }
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (Exception ex)
+        {
+            _ledger = []; _tasks = []; _crm = [];
+            _error = ex is UnauthorizedAccessException ? "Bu kayıtları görüntüleme yetkiniz yok." : "Kayıtlar yüklenemedi.";
+        }
     }
 
-    private async Task ToggleTaskAsync(Guid id) { try { await Service.ToggleTaskAsync(id); await ReloadAsync(); } catch (Exception ex) { _error = ex.Message; } }
+    private Task SetCalendarTaskAsync(Guid id) => _tasks.FirstOrDefault(t => t.Id == id) is { } item
+        ? SetTaskAsync(id, !item.Completed) : Task.CompletedTask;
+
+    private async Task SetTaskAsync(Guid id, bool completed)
+    {
+        if (_taskSaving) return;
+        _taskSaving = true;
+        _error = _message = "";
+        try { await Service.SetTaskCompletedAsync(id, completed); await ReloadAsync(); }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = "Görev durumu kaydedilemedi. Listeyi yenileyin."; }
+        finally { _taskSaving = false; }
+    }
     private async Task AddTaskAsync()
     {
+        if (_taskSaving) return;
+        _taskSaving = true;
         _taskError = "";
         try
         {
@@ -159,6 +177,8 @@ else
             _message = "Görev eklendi.";
             await ReloadAsync();
         }
-        catch (Exception ex) { _taskError = ex.Message; }
+        catch (InvalidOperationException ex) { _taskError = ex.Message; }
+        catch (Exception) { _taskError = "Görev eklenemedi. Bilgileri ve yetkinizi kontrol edin."; }
+        finally { _taskSaving = false; }
     }
 }

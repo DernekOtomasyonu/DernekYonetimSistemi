@@ -7,9 +7,56 @@ using Microsoft.Playwright;
 
 namespace Dernek.Tests;
 
+// Tarayıcı senaryoları aynı yerel portalı, derneği ve düzenlenebilir kayıtları kullanır.
+[CollectionDefinition(nameof(LocalPortalCollection), DisableParallelization = true)]
+public sealed class LocalPortalCollection { }
+
 /// <summary>Opt-in browser acceptance, only for a local disposable, development-seeded ERP.</summary>
+[Collection(nameof(LocalPortalCollection))]
 public sealed class CampaignBrowserTests
 {
+    [LocalBrowserFact]
+    public async Task CrowdfundingPermitAndDocumentedCloseOnMobile()
+    {
+        var url = new Uri(Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_URL")!);
+        Assert.True(url.IsLoopback && url.Scheme == "http");
+        var connection = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_DB");
+        await using var db = new DernekDbContext(new DbContextOptionsBuilder<DernekDbContext>().UseNpgsql(connection!).Options, new TenantContext());
+        Assert.StartsWith("dernek_codex_test_", db.Database.GetDbConnection().Database, StringComparison.OrdinalIgnoreCase);
+        var tenant = await db.Tenants.SingleAsync(x => x.Slug == "dernekotomasyonu");
+        var key = Guid.NewGuid().ToString("N")[..8];
+        var campaign = new Campaign { TenantId = tenant.Id, Code = $"CF-{key}", Title = $"Test fonu {key}", TargetTry = 1000 };
+        var permit = new EvidenceDocument { TenantId = tenant.Id, Code = $"P-{key}", Title = $"İzin {key}" };
+        var close = new EvidenceDocument { TenantId = tenant.Id, Code = $"C-{key}", Title = $"Kapanış {key}" };
+        db.AddRange(campaign, permit, close);
+        await db.SaveChangesAsync();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Headless = true, ExecutablePath = Environment.GetEnvironmentVariable("DERNEK_TEST_BROWSER_EXECUTABLE") });
+        await using var context = await browser.NewContextAsync(new() { Locale = "tr-TR", ViewportSize = new() { Width = 390, Height = 844 } });
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(new Uri(url, "/association/login").AbsoluteUri);
+        await page.Locator("form.login-form button[type=submit]").ClickAsync();
+        await page.WaitForURLAsync("**/association");
+        await page.GotoAsync(new Uri(url, "/association/modules/campaigns-funding").AbsoluteUri);
+        await Assertions.Expect(page.GetByLabel("Dil / Language")).ToBeEnabledAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Kitlesel Fonlama", Exact = true }).ClickAsync();
+        var card = page.Locator(".funding-card").Filter(new() { HasText = campaign.Title });
+        await card.GetByRole(AriaRole.Button, new() { Name = "İzin Belgesi" }).ClickAsync();
+        var dialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Yardım Toplama İzin Değerlendirmesi" });
+        await dialog.GetByLabel("Arşivdeki izin veya değerlendirme belgesi").SelectOptionAsync(permit.Id.ToString());
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Kaydet", Exact = true }).ClickAsync();
+        await Assertions.Expect(card.GetByText("İzin değerlendirmesi kayıtlı")).ToBeVisibleAsync();
+        await card.GetByRole(AriaRole.Button, new() { Name = "Kapat", Exact = true }).ClickAsync();
+        var closing = page.GetByRole(AriaRole.Dialog, new() { Name = "Kampanyayı Kapat" });
+        await closing.GetByLabel("Kapanış belgesi").SelectOptionAsync(close.Id.ToString());
+        await closing.GetByRole(AriaRole.Button, new() { Name = "Kampanyayı Kapat", Exact = true }).ClickAsync();
+        await Assertions.Expect(card.GetByText("Kapalı", new() { Exact = true })).ToBeVisibleAsync();
+        var saved = await db.Campaigns.AsNoTracking().SingleAsync(x => x.Id == campaign.Id);
+        Assert.NotNull(saved.ClosedAtUtc);
+        Assert.Equal(close.Id, saved.CloseoutEvidenceId);
+        Assert.Equal(permit.Id, saved.PermitEvidenceId);
+    }
+
     [LocalBrowserFact]
     public async Task MobileCampaignRegionAndEnglishForm()
     {
@@ -196,6 +243,11 @@ public sealed class CampaignBrowserTests
         var stock = await db.InKindInventory.AsNoTracking().SingleAsync(x => x.ItemName == name);
         Assert.Equal(15, stock.StockQty);
         Assert.Equal(2, await db.InventoryMovements.CountAsync(x => x.InventoryId == stock.Id));
+        await db.InKindInventory.Where(x => x.Id == stock.Id).ExecuteUpdateAsync(s =>
+            s.SetProperty(x => x.ExpiryDate, DateTime.UtcNow.Date.AddDays(-1)));
+        await page.ReloadAsync();
+        await Assertions.Expect(stockRow.GetByText("Tarihi geçti", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(stockRow.GetByRole(AriaRole.Button, new() { Name = "Sevk Et", Exact = true })).ToBeDisabledAsync();
     }
 
     [LocalBrowserFact]

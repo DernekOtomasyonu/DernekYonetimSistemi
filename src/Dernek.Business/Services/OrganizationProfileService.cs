@@ -25,20 +25,19 @@ public interface IOrganizationProfileService
 
 public sealed class OrganizationProfileService(DernekDbContext db, ITenantContext tenantContext, ICurrentUserContext user) : IOrganizationProfileService
 {
-    private Guid TenantId => tenantContext.TenantId ?? throw new InvalidOperationException("Önce bir dernek seçiniz.");
+    private async Task<Guid> AuthorizeAsync(CancellationToken ct) =>
+        (await PermissionPolicy.ScopeAsync(db, tenantContext, user, PermissionArea.AccessManagement, ct)).Tenant;
 
     public async Task<DonationPresets> GetDonationPresetsAsync(CancellationToken ct = default)
     {
-        var id = TenantId;
+        var (id, _) = await PermissionPolicy.FinanceScopeAsync(db, tenantContext, user, ct);
         var stored = await db.Tenants.Where(t => t.Id == id).Select(t => t.DonationAmountPresets).SingleAsync(ct);
         return new(stored, DonationPresets.Parse(stored));
     }
 
     public async Task SaveDonationPresetsAsync(string? version, decimal[] amounts, CancellationToken ct = default)
     {
-        var id = TenantId;
-        var actor = user.UserId ?? throw new UnauthorizedAccessException();
-        await PermissionPolicy.EnsureAsync(db, id, actor, PermissionArea.Finance, ct);
+        var (id, _) = await PermissionPolicy.FinanceScopeAsync(db, tenantContext, user, ct);
         if (amounts.Any(x => x <= 0 || decimal.Round(x, 2) != x) || amounts.Distinct().Count() != amounts.Length)
             throw new InvalidOperationException("Birbirinden farklı, pozitif ve en fazla iki ondalıklı tutarlar girin.");
         var stored = System.Text.Json.JsonSerializer.Serialize(amounts);
@@ -53,7 +52,7 @@ public sealed class OrganizationProfileService(DernekDbContext db, ITenantContex
 
     public async Task<OrganizationProfileDto> GetAsync(CancellationToken ct = default)
     {
-        var id = TenantId;
+        var id = await AuthorizeAsync(ct);
         var tenant = await db.Tenants.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct)
             ?? throw new InvalidOperationException("Dernek bulunamadı.");
         return new(tenant.Slug, new()
@@ -78,7 +77,7 @@ public sealed class OrganizationProfileService(DernekDbContext db, ITenantContex
 
     private async Task SaveDetailsAsync(OrganizationDetailsDto details, (string Email, string Phone)? contact, CancellationToken ct)
     {
-        var id = TenantId;
+        var id = await AuthorizeAsync(ct);
         // Validate every field before modifying the tracked entity.
         var name = Text(details.Name, "Dernek adı", 256, true);
         var legalTitle = Text(details.LegalTitle, "Resmi unvan", 256, true);
@@ -121,7 +120,7 @@ public sealed class OrganizationProfileService(DernekDbContext db, ITenantContex
 
     private async Task SaveContactAsync(OrganizationSocialProfilesDto social, (string Email, string Phone)? contact, CancellationToken ct)
     {
-        var id = TenantId;
+        var id = await AuthorizeAsync(ct);
         var website = Url(social.WebsiteUrl, "Web sitesi");
         var facebook = Url(social.FacebookUrl, "Facebook");
         var instagram = Url(social.InstagramUrl, "Instagram");

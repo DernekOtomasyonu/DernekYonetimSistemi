@@ -187,20 +187,22 @@ app.MapGet("/association/telegram/videos/{videoId:guid}", async (Guid videoId, H
 }).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { Roles=AppRoles.TenantAdmin+","+AppRoles.PlatformAdmin });
 
 // Team photos are private to the effective association; no public filesystem path.
-app.MapGet("/association/team/photos/{staffId:guid}", async (Guid staffId, HttpContext ctx, DernekDbContext db, CancellationToken ct) =>
+app.MapGet("/association/team/photos/{staffId:guid}", async (Guid staffId, HttpContext ctx, ITenantContext tc, ICurrentUserContext current, ITeamService team, CancellationToken ct) =>
 {
     var tenantClaim = ctx.User.IsInRole(AppRoles.PlatformAdmin)
         ? ctx.User.FindFirstValue(AppClaims.ImpersonatingTenantId)
         : ctx.User.FindFirstValue(AppClaims.TenantId);
-    if (!Guid.TryParse(tenantClaim, out var tenantId)) return Results.NotFound();
-    var photo = await db.HrStaff.AsNoTracking()
-        .Where(s => s.TenantId == tenantId && s.Id == staffId && s.PhotoData != null)
-        .Select(s => new { s.PhotoData, s.PhotoContentType }).SingleOrDefaultAsync(ct);
-    if (photo?.PhotoData is null || photo.PhotoContentType is not ("image/jpeg" or "image/png" or "image/webp"))
-        return Results.NotFound();
+    if (!Guid.TryParse(tenantClaim, out var tenantId) ||
+        !Guid.TryParse(ctx.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Results.NotFound();
+    tc.Set(tenantId, null, null, ctx.User.IsInRole(AppRoles.PlatformAdmin));
+    current.Set(ctx.User.Identity?.Name ?? "Yönetici", null, actor);
+    (byte[] Data, string ContentType)? photo;
+    try { photo = await team.GetPhotoAsync(staffId, ct); }
+    catch (UnauthorizedAccessException) { return Results.NotFound(); }
+    if (photo is null) return Results.NotFound();
     ctx.Response.Headers["Cache-Control"] = "private, no-store";
     ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    return Results.File(photo.PhotoData, photo.PhotoContentType);
+    return Results.File(photo.Value.Data, photo.Value.ContentType);
 }).RequireAuthorization(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute { Roles = AppRoles.TenantAdmin + "," + AppRoles.PlatformAdmin });
 
 // Private profile images: available only to the authenticated owner.

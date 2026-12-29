@@ -270,7 +270,8 @@ public sealed class MemberRegistrationUiTests
         AddAddressDirectory(db);
         var team = new OrganizationTeam { TenantId = tenant.Id, Name = "Yardım ekibi" };
         var worker = new HrStaff { TenantId = tenant.Id, FullName = "Test görevli", TeamId = team.Id };
-        db.AddRange(team, worker);
+        var alternate = new HrStaff { TenantId = tenant.Id, FullName = "Diğer görevli", TeamId = team.Id };
+        db.AddRange(team, worker, alternate);
         db.AddRange(tenant,actor);await db.SaveChangesAsync();
         await using var renderer=new TestRenderer(scope.ServiceProvider);
         await renderer.Dispatcher.InvokeAsync(async ()=>{
@@ -286,6 +287,12 @@ public sealed class MemberRegistrationUiTests
             await renderer.ClickAsync(root,"Kaydet");
             var entry=await db.SocialAidTrackings.AsNoTracking().SingleAsync();Assert.Equal(tenant.Id,entry.TenantId);Assert.Equal(500.25m,entry.AmountTry);Assert.Equal(ProofStatus.PendingApproval,entry.ProofStatus);
             Assert.True(renderer.ContainsText(root,"Test Ailesi"));
+            await renderer.ClickAsync(root, "Sorumlu Ata");
+            await renderer.ChangeByLabelAsync(root, "Saha sorumlusu", alternate.Id.ToString());
+            await renderer.ClickAsync(root, "Kaydet");
+            Assert.Equal(alternate.Id, (await db.SocialAidTrackings.AsNoTracking().SingleAsync()).CaseworkerStaffId);
+            await renderer.ClickAsync(root, "Teslim Onayla");
+            Assert.Equal(ProofStatus.Delivered, (await db.SocialAidTrackings.AsNoTracking().SingleAsync()).ProofStatus);
         });
     }
 
@@ -719,20 +726,12 @@ public sealed class MemberRegistrationUiTests
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         var tenant = new Tenant { Code = "T-1", Name = "Test Derneği", LegalTitle = "Test Derneği", Slug = "test" };
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IJSRuntime, TestJsRuntime>();
-        services.AddSingleton<ITenantContext, TenantContext>();
-        services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton<AuthenticationStateProvider>(new TestAuth(tenant.Id));
-        services.AddScoped<TenantContextInitializer>();
-        services.AddDbContext<DernekDbContext>(options => options.UseSqlite(connection));
-        services.AddDernekBusiness();
-        using var provider = services.BuildServiceProvider();
+        var admin = new AppUser { TenantId = tenant.Id, Code = "ADMIN", Email = "admin@test.invalid", Role = UserRole.TenantAdmin };
+        using var provider = RegistrationProvider(connection, admin);
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
         await db.Database.EnsureCreatedAsync();
-        db.Tenants.Add(tenant);
+        db.AddRange(tenant, admin);
         await db.SaveChangesAsync();
         await using var renderer = new TestRenderer(scope.ServiceProvider);
         await renderer.Dispatcher.InvokeAsync(async () =>
@@ -777,20 +776,12 @@ public sealed class MemberRegistrationUiTests
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         var tenant = new Tenant { Code = "T-1", Name = "Team Test", Slug = "team-test" };
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddSingleton<IJSRuntime, TestJsRuntime>();
-        services.AddSingleton<ITenantContext, TenantContext>();
-        services.AddSingleton<NavigationManager, TestNavigation>();
-        services.AddSingleton<AuthenticationStateProvider>(new TestAuth(tenant.Id));
-        services.AddScoped<TenantContextInitializer>();
-        services.AddDbContext<DernekDbContext>(options => options.UseSqlite(connection));
-        services.AddDernekBusiness();
-        using var provider = services.BuildServiceProvider();
+        var admin = new AppUser { TenantId = tenant.Id, Code = "ADMIN", Email = "admin@test.invalid", Role = UserRole.TenantAdmin };
+        using var provider = RegistrationProvider(connection, admin);
         using var scope = provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<DernekDbContext>();
         await db.Database.EnsureCreatedAsync();
-        db.Tenants.Add(tenant); await db.SaveChangesAsync();
+        db.AddRange(tenant, admin); await db.SaveChangesAsync();
         await using var renderer = new TestRenderer(scope.ServiceProvider);
         await renderer.Dispatcher.InvokeAsync(async () =>
         {

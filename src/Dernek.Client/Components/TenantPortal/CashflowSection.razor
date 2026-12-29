@@ -45,7 +45,7 @@
         <small>Arşivden seçebilir veya bu formda yeni belge yükleyebilirsiniz.</small>
     </RecordFormSection>
 </RecordFormDialog>
-<PaymentReconciliationDialog Entry="@_approval" DonationCode="@(_approval?.DonationId is Guid id && _donations.TryGetValue(id, out var item) ? item.Code : null)"
+<PaymentReconciliationDialog Entry="@_approval" Donation="@(_approval?.DonationId is Guid id ? _donations.GetValueOrDefault(id) : null)"
                              OnClose="() => _approval = null" OnSaved="ApprovalSavedAsync" OnCreateAccount="OpenAccountForPayment" />
 @code {
     private bool _expenseOpen, _accountOpen;

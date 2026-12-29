@@ -28,7 +28,7 @@ else if (_loaded)
                         <span>@c.Country</span>
                     </div>
                     <div class="funding-timing">
-                        <span>@c.DaysLeft gün kaldı</span>
+                        @if (!c.ClosedAtUtc.HasValue) { <span>@c.DaysLeft gün kaldı</span> }
                         @if (c.IsFeatured) { <span class="ui-chip ui-chip--info">Öne çıkan</span> }
                     </div>
                 </div>
@@ -63,6 +63,11 @@ else if (_loaded)
 
                 <div class="funding-actions">
                     <UiButton Variant="Text" Small="true" Icon="history" OnClick="() => OpenHistory(c)">@L("Bağış Raporu", "Donation report")</UiButton>
+                    @if (c.ClosedAtUtc == null)
+                    {
+                        <UiButton Variant="Text" Small="true" Icon="description" OnClick="() => OpenOperationPermitAsync(c.Id)">@L("İzin Belgesi", "Permit")</UiButton>
+                        <UiButton Variant="Text" Small="true" Icon="lock" OnClick="() => OpenCloseAsync(c)">@L("Kapat", "Close")</UiButton>
+                    }
                 </div>
             </UiCard>
         }
@@ -77,7 +82,14 @@ else if (_loaded)
     }
 </UiDialog>
 
-<RecordFormDialog English="@English" Visible="@(_permitCampaign is not null)" Title="@L("Yardım Toplama İzin Değerlendirmesi","Collection permit assessment")" Icon="description" SaveLabel="@L("Kaydet","Save")" Error="@_error" OnClose="() => _permitCampaign = null" OnSave="SavePermitAsync">
+<RecordFormDialog English="@English" Visible="@(_closing is not null)" Title="@L("Kampanyayı Kapat","Close campaign")" Icon="lock"
+                  SaveLabel="@L("Kampanyayı Kapat","Close campaign")" Error="@_error" Saving="@_saving" OnClose="() => _closing = null" OnSave="CloseCampaignAsync">
+    <RecordFormSection Title="@(_closing?.Title ?? "")" Icon="campaign">
+        <p>@L("Kapanıştan sonra bu kampanyaya yeni bağış alınamaz. Önce bekleyen ödemeleri sonuçlandırın.", "Closing stops new donations. Resolve pending payments first.")</p>
+        <UiEvidencePicker English="@English" Label="@L("Kapanış belgesi","Closeout evidence")" Items="@EvidenceItems" @bind-Value="_closeEvidence" Required="true" />
+    </RecordFormSection>
+</RecordFormDialog>
+<RecordFormDialog English="@English" Visible="@(_permitCampaign is not null)" Title="@L("Yardım Toplama İzin Değerlendirmesi","Collection permit assessment")" Icon="description" SaveLabel="@L("Kaydet","Save")" Error="@_error" Saving="@_saving" OnClose="() => _permitCampaign = null" OnSave="SavePermitAsync">
     <RecordFormSection Title="@(_permitCampaign?.Title ?? "")" Icon="campaign">
         <UiSwitch Label="@L("Yardım toplama iznine tabi","Collection permit required")" @bind-Value="_required" />
         @if (_required) { <UiTextField Label="@L("İzin numarası","Permit number")" @bind-Value="_permitNo" Required="true" /><UiTextField Label="@L("Başlangıç","Start")" Type="date" @bind-Value="_permitStart" /><UiTextField Label="@L("Bitiş","End")" Type="date" @bind-Value="_permitEnd" /> }
@@ -106,13 +118,37 @@ else if (_loaded)
     private static readonly UiSelect.SelectItem[] LanguageItems=[new("tr","Türkçe"),new("en","English")];
     private string L(string tr,string en)=>English?en:tr;
     private int _operationRefresh;
-    private Campaign? _permitCampaign;
+    private Campaign? _permitCampaign, _closing;
+    private bool _saving;
+    private string _closeEvidence = "";
+    private async Task OpenCloseAsync(Campaign item)
+    {
+        _error = _message = _closeEvidence = "";
+        try { _files = await Compliance.ListEvidenceAsync(); _closing = item; }
+        catch (Exception) { _error = L("Kapanış belgeleri yüklenemedi.", "Could not load closeout evidence."); }
+    }
+    private async Task CloseCampaignAsync()
+    {
+        if (_closing is not { } item || _saving) return;
+        _saving = true;
+        try
+        {
+            await FinanceService.CloseCampaignAsync(item.Id, RecordFormValues.RequiredGuid(_closeEvidence, L("Kapanış belgesi", "Closeout evidence"), English));
+            _closing = null;
+            _message = L("Kampanya kapatıldı.", "Campaign closed.");
+            await ReloadAsync();
+        }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = L("Kampanya kapatılamadı. Listeyi yenileyin.", "Could not close campaign. Refresh the list."); }
+        finally { _saving = false; }
+    }
     private List<ComplianceService.EvidenceInfo> _files = [];
     private bool _required;
     private string _permitNo = "", _permitStart = "", _permitEnd = "", _permitEvidence = "";
     private IEnumerable<UiSelect.SelectItem> EvidenceItems => new[] { new UiSelect.SelectItem("", L("Belge seçiniz","Select evidence")) }.Concat(_files.Select(f => new UiSelect.SelectItem(f.Id.ToString(), f.Title)));
     private async Task OpenOperationPermitAsync(Guid id)
     {
+        _error = _message = "";
         if (_campaigns.FirstOrDefault(c => c.Id == id) is not { } campaign) return;
         try
         {
@@ -128,18 +164,22 @@ else if (_loaded)
     }
     private async Task SavePermitAsync()
     {
-        if (_permitCampaign is null) return;
+        if (_permitCampaign is null || _saving) return;
+        _saving = true;
         try
         {
             await FinanceService.SetCampaignPermitAsync(_permitCampaign.Id, _required, _permitNo,
-                _required ? DateTime.Parse(_permitStart) : null, _required ? DateTime.Parse(_permitEnd) : null,
+                _required ? RecordFormValues.OptionalDate(_permitStart, "Başlangıç") : null,
+                _required ? RecordFormValues.OptionalDate(_permitEnd, "Bitiş") : null,
                 RecordFormValues.RequiredGuid(_permitEvidence, "Arşiv belgesi"));
             _permitCampaign = null;
             _operationRefresh++;
-            _message = "Kampanya belge kaydı güncellendi.";
+            _message = L("Kampanya belge kaydı güncellendi.", "Campaign evidence updated.");
             await ReloadAsync();
         }
-        catch (Exception ex) { _error = ex.Message; }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception) { _error = L("Belge kaydedilemedi. Yetkinizi ve bilgileri kontrol edin.", "Could not save. Check your permissions and inputs."); }
+        finally { _saving = false; }
     }
 
     private bool _loaded;

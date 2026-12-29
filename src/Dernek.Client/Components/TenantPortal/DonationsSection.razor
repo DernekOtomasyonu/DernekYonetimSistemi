@@ -22,7 +22,7 @@
         <CampaignOrdersSection Changed="ReloadAsync" />
     }
 </div>
-<PaymentReconciliationDialog Entry="@_reconciliation" DonationCode="@_reconcilingDonation?.Code"
+<PaymentReconciliationDialog Entry="@_reconciliation" Donation="@_reconcilingDonation"
                              OnClose="CloseReconciliation" OnSaved="ReconciliationSavedAsync" />
 
 <RecordFormDialog Visible="@(_correcting is not null)" Title="Bağış Kaydını Düzelt" Icon="edit" Wide="false"

@@ -133,7 +133,43 @@ public sealed class CampaignProviderTests(Xunit.Abstractions.ITestOutputHelper o
             await QurbaniDistributionTests.RunAsync(builder.Options, scenario);
         await QurbaniDistributionTests.ReviewAsync(builder.Options);
         await VerifySimultaneousDonationsAsync(builder.Options, scope, tenantId, actorId);
+        await VerifyOperationalRetriesAsync(builder.Options, scope, tenantId, actorId);
         await VerifyLargePlanAsync(builder.Options, scope, tenantId);
+    }
+
+    private static async Task VerifyOperationalRetriesAsync(DbContextOptions<DernekDbContext> options, TenantContext scope,
+        Guid tenantId, Guid actorId)
+    {
+        await using var left = new DernekDbContext(options, scope);
+        await using var right = new DernekDbContext(options, scope);
+        var actor = new CurrentUserContext();
+        actor.Set("Test", null, actorId);
+        AidService Aid(DernekDbContext db) => new(db, scope, actor, new FinanceService(db, scope, actor));
+        var service = Aid(left);
+        await service.AddInventoryAsync(new("Gıda", "Depo", InventoryCategory.FoodParcel, 20, "adet", "TEST-LOT", DateTime.UtcNow.AddDays(1)));
+        var item = Assert.Single(await service.ListInventoryAsync(), x => x.LotCode == "TEST-LOT");
+        var command = Guid.NewGuid();
+        await Task.WhenAll(service.DispatchStockAsync(item.Id, 7, "Test", commandId: command),
+            Aid(right).DispatchStockAsync(item.Id, 7, "Test", commandId: command));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DispatchStockAsync(item.Id, 4, "Test", commandId: command));
+        Assert.Equal(13, (await service.ListInventoryAsync()).Single(x => x.Id == item.Id).StockQty);
+        Assert.Single(await service.ListInventoryMovementsAsync(), m => m.InventoryId == item.Id && m.Kind == InventoryMovementKind.Dispatch);
+        var staff = new HrStaff { TenantId = tenantId, Code = "SA-TEST", FullName = "Test" };
+        left.Add(staff);
+        await left.SaveChangesAsync();
+        await service.AddSocialAidAsync(new(AidKind.InKindAid, "Grup", "Gıda", "Türkiye", "Ankara", "1 adet",
+            100, DateTime.UtcNow, staff.Id, "TEST-SA"));
+        var row = Assert.Single(await service.ListSocialAidAsync(), x => x.ReceiptNo == "TEST-SA");
+        await Task.WhenAll(service.ConfirmSocialAidAsync(row.Id), Aid(right).ConfirmSocialAidAsync(row.Id));
+        Assert.Equal(ProofStatus.Delivered, (await service.ListSocialAidAsync()).Single(x => x.Id == row.Id).ProofStatus);
+        Assert.Equal(2, await left.AuditLogs.CountAsync(x => x.TenantId == tenantId && x.Action.StartsWith(row.Code)));
+        var tasks = new DigitalEnterpriseService(left, scope, actor);
+        await tasks.AddTaskAsync("İnceleme", "Teslim");
+        var task = Assert.Single(await tasks.ListTasksAsync(), x => x.Title == "İnceleme");
+        await Task.WhenAll(tasks.SetTaskCompletedAsync(task.Id, true),
+            new DigitalEnterpriseService(right, scope, actor).SetTaskCompletedAsync(task.Id, true));
+        Assert.True((await tasks.ListTasksAsync()).Single(x => x.Id == task.Id).Completed);
+        Assert.Single(await left.AuditLogs.Where(x => x.TenantId == tenantId && x.Action.StartsWith(task.Code) && x.Action.EndsWith("tamamlandı")).ToListAsync());
     }
 
     private static async Task VerifySimultaneousDonationsAsync(DbContextOptions<DernekDbContext> options, TenantContext scope,

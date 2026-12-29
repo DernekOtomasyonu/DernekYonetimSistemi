@@ -35,7 +35,7 @@ public sealed class QurbaniDistributionTests
     public enum MovementCase
     {
         Valid, DuplicatePending, DifferentMember, DifferentAccount, DifferentAccountId,
-        MissingEvidence, DifferentReference, OtherTenant, ForeignAccount
+        MissingEvidence, DifferentReference, OtherTenant, ForeignAccount, DifferentChannel
     }
 
     [Theory]
@@ -48,6 +48,7 @@ public sealed class QurbaniDistributionTests
     [InlineData(MovementCase.DifferentReference)]
     [InlineData(MovementCase.OtherTenant)]
     [InlineData(MovementCase.ForeignAccount)]
+    [InlineData(MovementCase.DifferentChannel)]
     public async Task DirectReceiptsToFieldPlanAndPrivatePortal(MovementCase scenario)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:");
@@ -197,6 +198,9 @@ public sealed class QurbaniDistributionTests
         var peer = new Tenant { Code = $"PEER-{(int)scenario}", Slug = $"peer-{(int)scenario}" };
         switch (scenario)
         {
+            case MovementCase.DifferentChannel:
+                (await writer.Donations.SingleAsync(d => d.TenantId == cash.TenantId && d.Id == donationId)).Channel = DonationChannel.BankTransfer;
+                break;
             case MovementCase.DuplicatePending:
             case MovementCase.OtherTenant:
                 if (scenario == MovementCase.OtherTenant) writer.Add(peer);

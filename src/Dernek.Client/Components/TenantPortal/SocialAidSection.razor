@@ -13,7 +13,13 @@
         <td>@UiFormat.Date(s.DeliveredDate)</td>
         <td>@s.Caseworker</td>
         <td><StatusBadge Text="@DisplayNames.Of(s.ProofStatus)" /></td>
-        <td style="text-align:right">@if (s.ProofStatus != ProofStatus.Delivered) { <UiButton Variant="Tonal" Small="true" Icon="check" OnClick="() => ConfirmAsync(s.Id)">Teslim Onayla</UiButton> }</td>
+        <td style="text-align:right">
+            @if (s.ProofStatus != ProofStatus.Delivered)
+            {
+                <UiButton Variant="Text" Small="true" Icon="person" Disabled="@_newSaving" OnClick="() => OpenAssignmentAsync(s)">Sorumlu Ata</UiButton>
+                <UiButton Variant="Tonal" Small="true" Icon="check" Disabled="@(_newSaving || !s.CaseworkerStaffId.HasValue || s.DeliveredDate.Date > DateTime.UtcNow.Date)" OnClick="() => ConfirmAsync(s.Id)">Teslim Onayla</UiButton>
+            }
+        </td>
     </RowTemplate>
 </UiGrid>
 
@@ -32,21 +38,58 @@
     </RecordFormSection>
 </RecordFormDialog>
 
+<RecordFormDialog Visible="@(_assignment != null)" Title="Sorumlu Ata" Icon="person" Error="@_newError" Saving="@_newSaving"
+                  OnClose="() => _assignment = null" OnSave="SaveAssignmentAsync">
+    <RecordFormSection Title="Teslimat sorumlusu" Icon="assignment_ind">
+        <p>@_assignment?.ProgramName · @_assignment?.ReceiptNo</p>
+        <UiSelect Label="Saha sorumlusu" Items="@_caseworkers" @bind-Value="_caseworker" Required="true" />
+    </RecordFormSection>
+</RecordFormDialog>
+
 @code {
+    private SocialAidTracking? _assignment;
     private bool _newOpen, _newSaving;
     private string _newError="";
     private string _kind="",_beneficiary="",_program="",_country="",_region="",_quantity="",_amount="",_date="",_caseworker="",_receipt="";
     private List<UiSelect.SelectItem> _caseworkers = [];
-    private async Task OpenNew()
+    private async Task<bool> LoadCaseworkersAsync()
     {
-        _error = "";
+        _error = _message = _newError = "";
         try
         {
             var staff = await AidService.ListCaseworkersAsync();
             _caseworkers = [new("", staff.Count == 0 ? "Aktif personel bulunamadı" : "Personel seçin"),
                 .. staff.Select(x => new UiSelect.SelectItem(x.Id.ToString(), x.Name))];
         }
-        catch (Exception) { _error = "Personel listesi yüklenemedi. Lütfen tekrar deneyin."; return; }
+        catch (Exception) { _error = "Personel listesi yüklenemedi. Lütfen tekrar deneyin."; return false; }
+        return true;
+    }
+    private async Task OpenAssignmentAsync(SocialAidTracking row)
+    {
+        if (!await LoadCaseworkersAsync()) return;
+        _assignment = row;
+        _caseworker = _caseworkers.Any(x => x.Value == row.CaseworkerStaffId?.ToString()) ? row.CaseworkerStaffId.ToString() ?? "" : "";
+    }
+    private async Task SaveAssignmentAsync()
+    {
+        if (_newSaving || _assignment is not { } row) return;
+        _newSaving = true;
+        _newError = "";
+        try
+        {
+            var staff = RecordFormValues.RequiredGuid(_caseworker, "Saha sorumlusu");
+            await AidService.AssignCaseworkerAsync(row.Id, row.CaseworkerStaffId, staff);
+            _assignment = null;
+            _message = "Teslimat sorumlusu kaydedildi.";
+            await ReloadAsync();
+        }
+        catch (InvalidOperationException ex) { _newError = ex.Message; }
+        catch (Exception) { _newError = "Sorumlu kaydedilemedi. Listeyi yenileyin."; }
+        finally { _newSaving = false; }
+    }
+    private async Task OpenNew()
+    {
+        if (!await LoadCaseworkersAsync()) return;
         _kind=nameof(AidKind.InKindAid);_beneficiary=_program=_region=_quantity=_caseworker=_receipt="";_country="Türkiye";_amount="0";_date=DateTime.UtcNow.ToString("yyyy-MM-dd"); _newError=""; _newOpen=true; }
     private void CloseNew() { if(!_newSaving)_newOpen=false; }
     private async Task SaveNewAsync()

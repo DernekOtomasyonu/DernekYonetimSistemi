@@ -69,6 +69,17 @@ internal static class CommandTransaction
     }
 }
 
+internal static class FinancialState
+{
+    // Portalın uzun yaşayan DbContext'inde önceki ekrandan kalan tutar ve durumlarla teyit yapılmaz.
+    internal static void RefreshFinancialState(this DernekDbContext db)
+    {
+        if (db.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Mali işlemden önce kaydedilmemiş değişiklikleri tamamlayın.");
+        db.ChangeTracker.Clear();
+    }
+}
+
 internal static class CodeHelper
 {
     // İşlem kodu resmî makbuz numarası değildir. Kayıt sayımı eşzamanlı yazımlarda aynı kodu üretir.
